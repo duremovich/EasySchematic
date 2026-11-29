@@ -804,6 +804,9 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     const size = validateRoomSize(width, height);
     if (!size.ok) throw new CommandError(size.error);
     if (!size.size) throw new CommandError("width and height are both required for resize_room.");
+    // Hoisted to a const: TS narrowing of size.size doesn't survive into the map
+    // closure below.
+    const newSize = size.size;
     const before = new Map(deviceNodes().map((n) => [n.id, n.parentId ?? null] as const));
     // The same gesture the UI's resizer drag makes: snapshot at gesture start, write
     // the size silently — onRoomResizeEnd's own pushUndo then consumes the pending
@@ -812,7 +815,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     useSchematicStore.setState({
       nodes: st().nodes.map((n) =>
         n.id === roomId
-          ? { ...n, style: { ...n.style, width: size.size.width, height: size.size.height } }
+          ? { ...n, style: { ...n.style, width: newSize.width, height: newSize.height } }
           : n,
       ),
     });
@@ -826,7 +829,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     const detachedDeviceIds = deviceNodes()
       .filter((n) => (n.parentId ?? null) !== roomId && before.get(n.id) === roomId)
       .map((n) => n.id);
-    return { roomId, size: size.size, detachedDeviceIds };
+    return { roomId, size: newSize, detachedDeviceIds };
   },
 
   delete_room: (params) => {
