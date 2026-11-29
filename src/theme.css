@@ -92,4 +92,42 @@
   --color-power-l1: #e5e5e5;
   /* Canvas origin overlay — slightly lighter than bg to mark non-printable zone */
   --color-canvas-origin: #1e293b;
+
+  /* ===== Dark-mode tint tokens (Nov 2026 toolbar audit) =====
+     The .dark utility overrides in index.css re-map the light Tailwind tint
+     scales (blue/violet/sky/amber/red/green/yellow/emerald/purple -50..-300
+     backgrounds, 600+ texts, 200/300 borders/rings) onto these tokens so chrome
+     surfaces stay dark. Two grades per hue: "bg" for the -50 washes, "bg-strong"
+     for the -100/-200 selected states. Texts become the hue's -300 step so
+     they read on dark; borders become translucent hue accents.
+     The light values these replace live in the [data-export-capturing] and
+     @media print reset blocks in index.css — never let a dark tint reach an
+     exported image or the paper. */
+  --tint-blue-bg: rgb(30 58 138 / 0.30);
+  --tint-blue-bg-strong: rgb(30 58 138 / 0.50);
+  --tint-blue-text: #93c5fd;
+  --tint-blue-border: rgb(59 130 246 / 0.45);
+  --tint-violet-bg: rgb(76 29 149 / 0.30);
+  --tint-violet-bg-strong: rgb(76 29 149 / 0.50);
+  --tint-violet-text: #c4b5fd;
+  --tint-sky-bg: rgb(7 89 133 / 0.30);
+  --tint-sky-bg-strong: rgb(7 89 133 / 0.50);
+  --tint-sky-text: #7dd3fc;
+  --tint-amber-bg: rgb(120 53 15 / 0.35);
+  --tint-amber-bg-strong: rgb(120 53 15 / 0.55);
+  --tint-amber-text: #fcd34d;
+  --tint-amber-border: rgb(245 158 11 / 0.45);
+  --tint-red-bg: rgb(127 29 29 / 0.35);
+  --tint-red-text: #fca5a5;
+  --tint-red-border: rgb(248 113 113 / 0.45);
+  --tint-green-bg-strong: rgb(20 83 45 / 0.50);
+  --tint-green-text: #86efac;
+  --tint-yellow-bg: rgb(113 63 18 / 0.35);
+  --tint-yellow-bg-strong: rgb(113 63 18 / 0.55);
+  --tint-yellow-text: #fde047;
+  --tint-emerald-bg-strong: rgb(6 78 59 / 0.50);
+  --tint-emerald-text: #6ee7b7;
+  --tint-purple-bg-strong: rgb(88 28 135 / 0.50);
+  --tint-purple-bg-stronger: rgb(88 28 135 / 0.65);
+  --tint-purple-text: #d8b4fe;
 }
