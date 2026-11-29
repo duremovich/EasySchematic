@@ -38,8 +38,11 @@ interface Pending {
 // every per-connection resource is bounded and released on disconnect.
 // ---------------------------------------------------------------------------
 /** Version of the peer_* message shapes below (independent of PROTOCOL_VERSION,
- *  which both sides must also agree on since the owner forwards to the tab). */
-export const PEER_PROTOCOL_VERSION = 1;
+ *  which both sides must also agree on since the owner forwards to the tab).
+ *  Bumped alongside PROTOCOL_VERSION when the command vocabulary changes: an old
+ *  relaying instance would forward commands the app no longer knows (or miss new
+ *  ones), so mixed versions refuse to pair with a rebuild message instead. */
+export const PEER_PROTOCOL_VERSION = 2;
 /** Max concurrent no-Origin (peer) sockets on the owner, authenticated or not. */
 export const MAX_PEERS = 16;
 /** Max tool calls one peer may have in flight through the owner at once. */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer as createNetServer } from "node:net";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { AppBridge, type BridgeMode, MAX_PEER_CALL_BYTES, MAX_PEER_HELLO_BYTES } from "./bridge.js";
+import { AppBridge, type BridgeMode, MAX_PEER_CALL_BYTES, MAX_PEER_HELLO_BYTES, PEER_PROTOCOL_VERSION } from "./bridge.js";
 import { PROTOCOL_VERSION } from "./protocol.generated.js";
 
 const TOKEN = "test-token-0123456789abcdef";
@@ -225,7 +225,7 @@ test("bridge security: a browser (Origin) socket can't pose as a peer; a no-Orig
     // Browser-style socket (allowed Origin) sending peer_hello with the RIGHT token:
     // it is on the tab path, so anything but `hello` closes it with no ack.
     const browser = await rawSocket(port, TAB_ORIGIN);
-    browser.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: 1 }));
+    browser.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION }));
     await browser.closed;
     assert.deepEqual(browser.received, []);
 
@@ -251,20 +251,20 @@ test("bridge security: a browser (Origin) socket can't pose as a peer; a no-Orig
 
     // Oversized pre-auth message: dropped without an answer.
     const big = await rawSocket(port);
-    big.ws.send(JSON.stringify({ type: "peer_hello", token: "x".repeat(MAX_PEER_HELLO_BYTES), protocolVersion: PROTOCOL_VERSION, peerProtocol: 1 }));
+    big.ws.send(JSON.stringify({ type: "peer_hello", token: "x".repeat(MAX_PEER_HELLO_BYTES), protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION }));
     await big.closed;
     assert.deepEqual(big.received, []);
 
     // Wrong token over the raw peer path: explicit refusal, then closed.
     const bad = await rawSocket(port);
-    bad.ws.send(JSON.stringify({ type: "peer_hello", token: "nope", protocolVersion: PROTOCOL_VERSION, peerProtocol: 1 }));
+    bad.ws.send(JSON.stringify({ type: "peer_hello", token: "nope", protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION }));
     await bad.closed;
     assert.deepEqual(bad.received, [{ type: "peer_hello_ack", ok: false, reason: "invalid pairing token" }]);
 
     // An authenticated peer: malformed call ids are ignored, bad commands/params are
     // refused without reaching the tab; a valid call is relayed.
     const good = await rawSocket(port);
-    good.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: 1 }));
+    good.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION }));
     await waitFor(() => good.received.length === 1, "peer ack");
     assert.deepEqual(good.received[0], { type: "peer_hello_ack", ok: true });
     good.ws.send(JSON.stringify({ type: "peer_call", callId: "../../x y", command: "get_schematic", params: {} }));
@@ -280,6 +280,36 @@ test("bridge security: a browser (Origin) socket can't pose as a peer; a no-Orig
     assert.deepEqual(tab.commands, ["list_devices"]);
     good.ws.close();
     tab.ws.close();
+  } finally {
+    await owner.stop();
+  }
+});
+
+test("bridge: a peer running a different protocol version is refused with a rebuild message, never bound", async () => {
+  const port = await freePort();
+  const owner = makeBridge(port);
+  try {
+    await owner.start();
+
+    // Right token, old peer_* shape version: explicit refusal naming the rebuild.
+    const oldPeer = await rawSocket(port);
+    oldPeer.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION - 1 }));
+    await oldPeer.closed;
+    assert.deepEqual(oldPeer.received, [
+      { type: "peer_hello_ack", ok: false, reason: "version mismatch — rebuild both MCP server instances from the same version" },
+    ]);
+
+    // Right peer shape version, old app protocol: same refusal — the owner forwards
+    // to the tab, so a stale PROTOCOL_VERSION is just as unusable.
+    const oldApp = await rawSocket(port);
+    oldApp.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION - 1, peerProtocol: PEER_PROTOCOL_VERSION }));
+    await oldApp.closed;
+    assert.deepEqual(oldApp.received, [
+      { type: "peer_hello_ack", ok: false, reason: "version mismatch — rebuild both MCP server instances from the same version" },
+    ]);
+
+    // Neither attempt reached the tab or bound a relay.
+    assert.equal(owner.connected, false);
   } finally {
     await owner.stop();
   }
@@ -404,7 +434,7 @@ test("bridge: ws enforces the peer socket's size cap before buffering (pre-auth 
 
     // Same after auth.
     const post = await rawSocket(port);
-    post.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: 1 }));
+    post.ws.send(JSON.stringify({ type: "peer_hello", token: TOKEN, protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION }));
     await waitFor(() => post.received.length === 1, "ack");
     const postCode = new Promise<number>((r) => post.ws.once("close", (code) => r(code)));
     post.ws.send("x".repeat(MAX_PEER_CALL_BYTES + 1));

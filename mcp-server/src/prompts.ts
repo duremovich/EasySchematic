@@ -21,6 +21,7 @@ Golden rules:
 - Use search_templates to get a templateId before adding a Device — never invent ids.
 - Prefer the batch tools (add_devices, connect_devices_batch, install_card_batch, place_device_in_rack_batch) over repeated single calls; each reports per-item success so you can retry only what failed.
 - Re-read get_device after a structural change (e.g. installing a card) before wiring the new Ports.
+- Rooms are editable after creation too: move_room, resize_room, rename_room and delete_room mirror the editor's room gestures — use them to clean up layout instead of recreating rooms.
 
 Three prompts hold step-by-step playbooks: "build-schematic" (lay out and wire a system), "rack-elevation" (build and populate a rack), and "modular-chassis" (fit cards into a chassis).`;
 
@@ -55,9 +56,10 @@ const BUILD_SCHEMATIC = `You are building or extending an AV signal-flow schemat
 2. Find each Device you need with search_templates and use the templateId it returns — never invent a templateId.
 3. Add Devices with add_devices (the batch tool), not repeated add_device calls. Lay them out left-to-right by signal flow: sources and inputs on the left, switchers/processors in the middle, displays and outputs on the right.
 4. If the brief names rooms or areas, create them with create_room BEFORE placing Devices, then place Devices with place_device_in_room. Creating a room on top of Devices that already exist absorbs them and makes their coordinates room-relative — if that happens, call get_schematic again before reusing any old position.
-5. Make Connections with connect_devices_batch. For two-sided Ports give the face: bidirectional Ports use "in"/"out", passthrough Ports use "rear"/"front"; plain Ports need no face. Connections are validated, so read the per-item results and retry only the failures.
-6. After any structural change that adds Ports (e.g. installing a card) re-read get_device before wiring the new Ports.
-7. In anything you say to the user, use the AV terms Device, Connection and Port.`;
+5. Rooms are not one-shot: if the layout ends up wrong, fix it with move_room (contents travel with the room; devices falling inside are absorbed, falling-out ones are reported), resize_room (children pushed out are reported in detachedDeviceIds), rename_room, or delete_room with mode "keep-children" (contents survive at absolute positions) or "with-children". Never recreate a room just to move it.
+6. Make Connections with connect_devices_batch. For two-sided Ports give the face: bidirectional Ports use "in"/"out", passthrough Ports use "rear"/"front"; plain Ports need no face. Connections are validated, so read the per-item results and retry only the failures.
+7. After any structural change that adds Ports (e.g. installing a card) re-read get_device before wiring the new Ports.
+8. In anything you say to the user, use the AV terms Device, Connection and Port.`;
 
 const RACK_ELEVATION = `You are creating or populating an equipment rack elevation in EasySchematic through the live MCP bridge. Rack elevations are a separate view from the schematic canvas. Work in this order:
 

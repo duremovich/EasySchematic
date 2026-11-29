@@ -15,8 +15,9 @@
 export const DEFAULT_BRIDGE_PORT = 8765;
 
 /** Bumped when the message shapes change incompatibly, so a mismatched server/app pair
- *  refuses to pair instead of misbehaving. */
-export const PROTOCOL_VERSION = 1;
+ *  refuses to pair instead of misbehaving. v2: the four Ship-10 "room edit" tools
+ *  (move_room, resize_room, delete_room, rename_room) join the command set. */
+export const PROTOCOL_VERSION = 2;
 
 /** The bridge tools: the eight Ship-1 "working core" tools, the two Ship-2
  *  "editing & layout" tools (move_device, delete_connection), the two Ship-3
@@ -26,8 +27,9 @@ export const PROTOCOL_VERSION = 1;
  *  tools (list_slot_cards, install_card, remove_card), and the four Ship-7
  *  "racks / rack elevation" tools (list_racks, create_rack, place_device_in_rack,
  *  remove_device_from_rack), the two Ship-8 "notes" tools (update_note,
- *  delete_note — get_schematic also now reports rooms + notes), and the two Ship-9
- *  "batch structural" tools (install_card_batch, place_device_in_rack_batch). */
+ *  delete_note — get_schematic also now reports rooms + notes), the two Ship-9
+ *  "batch structural" tools (install_card_batch, place_device_in_rack_batch), and the
+ *  four Ship-10 "room edit" tools (move_room, resize_room, delete_room, rename_room). */
 export type CommandType =
   | "get_schematic"
   | "list_devices"
@@ -54,7 +56,11 @@ export type CommandType =
   | "update_note"
   | "delete_note"
   | "install_card_batch"
-  | "place_device_in_rack_batch";
+  | "place_device_in_rack_batch"
+  | "move_room"
+  | "resize_room"
+  | "delete_room"
+  | "rename_room";
 
 /** Max items accepted by a single batch tool call (input arrives over the bridge,
  *  so it is capped). The mcp-server tool schemas mirror this as `maxItems`. */
@@ -208,6 +214,43 @@ export interface PlaceDeviceInRoomParams {
    *  device's center must land inside the room or the call fails (nothing changes). */
   x?: number;
   y?: number;
+}
+
+export interface MoveRoomParams {
+  /** The room id, from get_schematic / create_room. */
+  roomId: string;
+  /** New top-left position in the SAME coordinate space get_schematic reports for
+   *  this room: canvas coordinates, or coordinates relative to the parent room when
+   *  the room is nested. Snapped to the grid. Children travel with the room (their
+   *  positions are room-relative and unchanged). */
+  x: number;
+  y: number;
+}
+
+export interface ResizeRoomParams {
+  /** The room id, from get_schematic / create_room. */
+  roomId: string;
+  /** New width; both dimensions are required (a resize always sets both).
+   *  Minimums mirror the editor's room resizer: 200x150. */
+  width: number;
+  /** New height; see width. */
+  height: number;
+}
+
+export interface DeleteRoomParams {
+  /** The room id, from get_schematic / create_room. */
+  roomId: string;
+  /** The two UI menu semantics: "keep-children" — Delete Room: the room goes, its
+   *  contents survive, released at absolute canvas positions. "with-children" —
+   *  Delete Room & Contents: everything nested inside is deleted with the room. */
+  mode: "keep-children" | "with-children";
+}
+
+export interface RenameRoomParams {
+  /** The room id, from get_schematic / create_room. */
+  roomId: string;
+  /** New name, trimmed on the way in (same semantics as the in-editor rename). */
+  label: string;
 }
 
 export interface AddNoteParams {
