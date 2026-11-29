@@ -815,7 +815,18 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     useSchematicStore.setState({
       nodes: st().nodes.map((n) =>
         n.id === roomId
-          ? { ...n, style: { ...n.style, width: newSize.width, height: newSize.height } }
+          ? {
+              ...n,
+              style: { ...n.style, width: newSize.width, height: newSize.height },
+              // React Flow does NOT re-measure external style writes (found live,
+              // Nov 30 2026): the rendered DOM follows the new style, but
+              // node.measured keeps the old size, so roomSummary (get_schematic),
+              // absRect and the reparent containment math all keep seeing the
+              // pre-resize room. A fresh room's first resize looks correct only
+              // because measured is absent. Write it ourselves; the DOM already
+              // renders at the new size, so any later RF measurement confirms it.
+              measured: { ...n.measured, width: newSize.width, height: newSize.height },
+            }
           : n,
       ),
     });

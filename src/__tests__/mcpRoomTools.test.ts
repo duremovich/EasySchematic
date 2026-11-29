@@ -266,6 +266,26 @@ describe("resize_room handler", () => {
     expect(node("device-1").parentId).toBe("room-1");
     expect(node("device-1").position).toEqual({ x: 416, y: 288 });
   });
+
+  it("updates the room's measured size too (React Flow does not re-measure external style writes)", () => {
+    // Found live (Nov 30 2026): the rendered DOM follows the new style, but React Flow
+    // leaves node.measured at the OLD size, so roomSummary (get_schematic), absRect
+    // and the reparent containment math all keep seeing the pre-resize room. The
+    // first resize of a fresh room looks correct only because measured is absent.
+    useSchematicStore.setState({
+      nodes: [
+        { ...roomNode("room-1", 96, 96, 208, 160), measured: { width: 208, height: 160 } } as SchematicNode,
+      ],
+      edges: [],
+    });
+    const res = handlers.resize_room({ roomId: "room-1", width: 320, height: 208 }) as {
+      size: { width: number; height: number };
+    };
+    expect(res.size).toEqual({ width: 320, height: 208 });
+    const room = node("room-1");
+    expect(room.style).toMatchObject({ width: 320, height: 208 });
+    expect(room.measured).toMatchObject({ width: 320, height: 208 }); // no longer stale
+  });
 });
 
 // ---------------------------------------------------------------------------
