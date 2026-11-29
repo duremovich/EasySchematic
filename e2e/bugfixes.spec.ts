@@ -400,3 +400,69 @@ test("#194 bulk-add creates a numbered range of expansion slots", async ({ page 
   await expect(slotLabels.nth(0)).toHaveValue("Slot 1");
   await expect(slotLabels.nth(3)).toHaveValue("Slot 4");
 });
+
+/**
+ * Dark-mode toolbar audit (Nov 2026 session report): the .dark override map in
+ * src/index.css covered only the gray-*/neutral-* scales, so every chrome
+ * surface styled with another tint rendered light in dark mode. Confirmed
+ * instances: the print sheet tab toolbar and its Landscape/Portrait chip
+ * (bg-blue-50), the Print View bar on the Schematic tab (bg-blue-50), the
+ * sheet canvas zoom control (bg-white/90), and the inactive print-sheet /
+ * patch-bay page-tab chips (bg-violet-50 / bg-sky-50). This walks each surface
+ * in dark mode and asserts the computed background is actually dark.
+ */
+test("dark mode: tab toolbars, zoom control and page-tab chips render dark", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("easyschematic-theme", "dark");
+    localStorage.setItem("easyschematic-skip-landing", "1");
+  });
+  await page.goto("/");
+  await expect(page.locator(".react-flow")).toBeVisible({ timeout: 30_000 });
+
+  // Perceptual lightness of an element's computed background: oklch() reports
+  // its first channel directly; rgb() falls back to relative luminance.
+  const bgLightness = (el: import("@playwright/test").Locator) =>
+    el.evaluate((node) => {
+      const bg = getComputedStyle(node).backgroundColor;
+      const oklch = /^oklch\(([\d.]+)/.exec(bg);
+      if (oklch) {
+        const l = parseFloat(oklch[1]);
+        return l > 1 ? l / 100 : l;
+      }
+      const rgb = /^rgba?\((\d+), (\d+), (\d+)/.exec(bg);
+      if (rgb) return (0.2126 * +rgb[1] + 0.7152 * +rgb[2] + 0.0722 * +rgb[3]) / 255;
+      return 1;
+    });
+
+  // Open a print sheet tab via the page-tab strip's 📄+ button.
+  await page.locator('[title="Add print sheet"]').click();
+  await page.waitForTimeout(500);
+
+  // 1. The print sheet toolbar (the reported bug).
+  const sheetToolbar = page.locator('[data-print-hide][class*="bg-blue-50"]').first();
+  await expect(sheetToolbar).toBeVisible();
+  expect(await bgLightness(sheetToolbar), "print sheet toolbar must render dark").toBeLessThan(0.55);
+
+  // 2. Its Landscape/Portrait active chip.
+  const orientationChip = page.locator('button[class*="bg-blue-50"]', { hasText: /Landscape|Portrait/ }).first();
+  await expect(orientationChip).toBeVisible();
+  expect(await bgLightness(orientationChip), "orientation chip must render dark").toBeLessThan(0.55);
+
+  // 3. The sheet canvas zoom control (bg-white/90 defeats .dark .bg-white).
+  const zoomControl = page.locator('[data-print-hide][class*="bg-white/90"]').first();
+  await expect(zoomControl).toBeVisible();
+  expect(await bgLightness(zoomControl), "sheet zoom control must render dark").toBeLessThan(0.55);
+
+  // 4. Back on the Schematic tab: the inactive print-sheet chip.
+  await page.locator("[data-print-hide] button", { hasText: "Schematic" }).first().click();
+  await page.waitForTimeout(300);
+  const sheetTab = page.locator("[data-print-hide] button", { hasText: /Sheet 1/ }).first();
+  await expect(sheetTab).toBeVisible();
+  expect(await bgLightness(sheetTab), "inactive print-sheet tab chip must render dark").toBeLessThan(0.55);
+
+  // 5. The Print View bar (F9) above the schematic canvas.
+  await page.keyboard.press("F9");
+  const printViewBar = page.locator('[data-print-hide][class*="h-10"][class*="bg-blue-50"]').first();
+  await expect(printViewBar).toBeVisible();
+  expect(await bgLightness(printViewBar), "Print View bar must render dark").toBeLessThan(0.55);
+});
