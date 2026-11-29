@@ -403,11 +403,11 @@ test("#194 bulk-add creates a numbered range of expansion slots", async ({ page 
 
 /**
  * Dark-mode toolbar audit (Nov 2026 session report): the .dark override map in
- * src/index.css covered only the gray-*/neutral-* scales, so every chrome
+ * src/index.css covered only the gray and neutral scales, so every chrome
  * surface styled with another tint rendered light in dark mode. Confirmed
  * instances: the print sheet tab toolbar and its Landscape/Portrait chip
  * (bg-blue-50), the Print View bar on the Schematic tab (bg-blue-50), the
- * sheet canvas zoom control (bg-white/90), and the inactive print-sheet /
+ * sheet canvas zoom control (bg-white/90), and the inactive print-sheet and
  * patch-bay page-tab chips (bg-violet-50 / bg-sky-50). This walks each surface
  * in dark mode and asserts the computed background is actually dark.
  */
