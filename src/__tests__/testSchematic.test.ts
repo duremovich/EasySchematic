@@ -22,7 +22,11 @@ import {
   needsAdapter,
 } from "../connectorTypes";
 import { DEVICE_TEMPLATES } from "../deviceLibrary";
-import type { ConnectorType, DeviceData, Port, SchematicNode } from "../types";
+import { inferRackForm, inferRackHeightU } from "../rackUtils";
+import { computePoeBudget } from "../networkReport";
+import { computePackList } from "../packList";
+import { findPortByHandle } from "../portHandles";
+import type { ConnectorType, DeviceData, Port, RackElevationPage, RoomData, SchematicNode } from "../types";
 
 const fixture = buildTestSchematic();
 const devices = fixture.nodes.filter((n) => n.type === "device") as (SchematicNode & { data: DeviceData })[];
@@ -382,12 +386,172 @@ describe("test schematic — #368 adapter-bench spacing", () => {
   });
 });
 
+describe("test schematic — layout", () => {
+  it("never overlaps two rooms, or a room and a roomless device (#368, #407)", () => {
+    // Each bench is its own clear area; a tester should never have to drag a room
+    // or device aside before starting. Per-room device overlap is guarded above.
+    const topLevel = fixture.nodes.filter((n) => !n.parentId);
+    const box = (n: SchematicNode) => ({
+      x: n.position.x, y: n.position.y, w: n.measured?.width ?? 0, h: n.measured?.height ?? 0,
+    });
+    for (const [i, a] of topLevel.entries()) {
+      for (const b of topLevel.slice(i + 1)) {
+        const p = box(a);
+        const q = box(b);
+        const overlaps = p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+        expect(overlaps, `${a.id} overlaps ${b.id}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe("test schematic — #410 racks", () => {
+  const page = (fixture.pages ?? []).find((p) => p.type === "rack-elevation") as RackElevationPage | undefined;
+  const dataOf = (id: string) => devices.find((d) => d.id === id)!.data;
+
+  it("carries a rack page with a populated rack linked to BOH Rack Room", () => {
+    expect(page, "no rack-elevation page").toBeDefined();
+    const rack = page!.racks.find((r) => r.label === "BOH Rack A")!;
+    expect(rack).toBeDefined();
+    const room = rooms.find((r) => r.id === rack.linkedRoomId)!;
+    expect((room.data as RoomData).label).toBe("BOH Rack Room");
+    // Both halves of the link, as linkRoomToRack writes them.
+    expect((room.data as RoomData).linkedRackPageId).toBe(page!.id);
+    expect((room.data as RoomData).linkedRackId).toBe(rack.id);
+  });
+
+  it("places the README's devices at the README's U positions", () => {
+    // README.md quotes this table; keep the two in step.
+    const rack = page!.racks.find((r) => r.label === "BOH Rack A")!;
+    const rows = page!.placements
+      .filter((p) => p.rackId === rack.id)
+      .map((p) => {
+        const d = dataOf(p.deviceNodeId);
+        const top = p.uPosition + inferRackHeightU(d) - 1;
+        return [d.label, inferRackForm(d), p.uPosition, top, p.halfRackSide ?? (p.mountedOnShelfId ? "shelf" : "")];
+      });
+    expect(rows).toEqual([
+      ["Rack UPS", "full", 1, 2, ""],
+      ["Amp", "full", 3, 4, ""],
+      ["UK Media Player (BS 1363)", "half", 6, 6, "left"],
+      ["USB Hub (USB-A)", "shelf-only", 8, 8, "shelf"],
+      ["Core Switch 48-Port", "full", 10, 10, ""],
+      ["PP-01", "full", 11, 11, ""],
+    ]);
+  });
+
+  it("mixes full, half and shelf-only devices, and one Rack Form override", () => {
+    const placed = page!.placements.map((p) => dataOf(p.deviceNodeId));
+    const forms = new Set<string>(placed.map((d) => inferRackForm(d)));
+    for (const f of ["full", "half", "shelf-only"]) expect(forms.has(f), `no ${f} device racked`).toBe(true);
+    // The override must actually change the answer, or it isn't exercised.
+    const overridden = placed.filter((d) => d.rackForm && inferRackForm({ ...d, rackForm: undefined }) !== d.rackForm);
+    expect(overridden.map((d) => d.label)).toEqual(["Rack UPS"]);
+  });
+
+  it("mounts every placement where the rack builder would accept it", () => {
+    const shelves = new Map(page!.accessories.filter((a) => a.type === "shelf").map((a) => [a.id, a]));
+    const occupied: { id: string; rackId: string; face: string; lo: number; hi: number; side?: string }[] =
+      page!.accessories.map((a) => ({ id: a.id, rackId: a.rackId, face: a.face, lo: a.uPosition, hi: a.uPosition + a.heightU - 1 }));
+    for (const p of page!.placements) {
+      const d = dataOf(p.deviceNodeId);
+      const form = inferRackForm(d);
+      const rack = page!.racks.find((r) => r.id === p.rackId);
+      expect(rack, `${p.id} on unknown rack`).toBeDefined();
+      if (form === "shelf-only") {
+        const shelf = shelves.get(p.mountedOnShelfId!);
+        expect(shelf, `${p.id}: shelf-only device not on a shelf`).toBeDefined();
+        expect([shelf!.rackId, shelf!.uPosition, shelf!.face]).toEqual([p.rackId, p.uPosition, p.face]);
+        continue;
+      }
+      expect(p.mountedOnShelfId).toBeUndefined();
+      expect(Boolean(p.halfRackSide), `${p.id}: half-rack side`).toBe(form === "half");
+      const lo = p.uPosition;
+      const hi = lo + inferRackHeightU(d) - 1;
+      expect(lo).toBeGreaterThanOrEqual(1);
+      expect(hi).toBeLessThanOrEqual(rack!.heightU);
+      for (const o of occupied) {
+        if (o.rackId !== p.rackId || o.face !== p.face || o.hi < lo || hi < o.lo) continue;
+        expect(Boolean(o.side && p.halfRackSide && o.side !== p.halfRackSide), `${p.id} collides with ${o.id}`).toBe(true);
+      }
+      occupied.push({ id: p.id, rackId: p.rackId, face: p.face, lo, hi, side: p.halfRackSide });
+    }
+  });
+
+  it("keeps one deliberately empty 12U rack, costed in the BOQ", () => {
+    const empty = page!.racks.filter(
+      (r) => !page!.placements.some((p) => p.rackId === r.id) && !page!.accessories.some((a) => a.rackId === r.id),
+    );
+    expect(empty.map((r) => [r.label, r.heightU])).toEqual([["Spare 12U", 12]]);
+    const boq = computePackList(fixture.nodes, fixture.edges, fixture.pages).racks;
+    expect(boq.map((r) => [r.label, r.heightU, r.room, r.unitCost])).toEqual([
+      ["Spare 12U", 12, "", 380],
+      ["BOH Rack A", 24, "BOH Rack Room", 1450],
+    ]);
+  });
+});
+
+describe("test schematic — #407 PoE bench", () => {
+  const dataOf = (id: string) => devices.find((d) => d.id === id)!.data;
+
+  it("covers each PoE billing case", () => {
+    const wired = usedPortIds();
+    // Device-level draw, no per-port figure.
+    const ap = dataOf("device-28");
+    expect(ap.poeDrawW).toBeGreaterThan(0);
+    expect(ap.ports.some((p) => p.poeDrawW)).toBe(false);
+    // Per-port draws on two ports, one wired and one not.
+    const codecPorts = dataOf("device-29").ports.filter((p) => p.poeDrawW);
+    expect(codecPorts.map((p) => wired.has(p.id))).toEqual([true, false]);
+    // Device-level draw AND a wired DC barrel input.
+    const cam = dataOf("device-30");
+    expect(cam.poeDrawW).toBeGreaterThan(0);
+    expect(cam.ports.some((p) => p.signalType === "power" && p.connectorType === "barrel" && wired.has(p.id))).toBe(true);
+    // A PoE-powered switch with a budget of its own, fed by the mains-fed one.
+    const ds = dataOf("device-32");
+    expect(ds.poeDrawW).toBeGreaterThan(0);
+    expect(ds.poeBudgetW).toBeGreaterThan(0);
+    expect(dataOf("device-27").poeDrawW).toBeUndefined();
+    expect(fixture.edges.some((e) => e.source === "device-27" && e.target === "device-32")).toBe(true);
+    // ...and a PoE-powered source of its own, wired to it. Its edge must come BEFORE the
+    // downstream switch's uplink edge, so "first candidate wins" would pick the wrong one.
+    const ext = dataOf("device-33");
+    expect(ext.poeDrawW).toBeGreaterThan(0);
+    expect(ext.poeBudgetW).toBeGreaterThan(0);
+    const extIdx = fixture.edges.findIndex((e) => e.source === "device-32" && e.target === "device-33");
+    const uplinkIdx = fixture.edges.findIndex((e) => e.source === "device-27" && e.target === "device-32");
+    expect(extIdx).toBeGreaterThanOrEqual(0);
+    expect(extIdx).toBeLessThan(uplinkIdx);
+  });
+
+  it("produces the PoE budget the README quotes", () => {
+    // Computed by the real network report. README.md quotes these figures, so a
+    // change to computePoeBudget that moves them fails here first.
+    const rows = computePoeBudget(fixture.nodes, fixture.edges)
+      .map((r) => [r.deviceLabel, r.budgetW, r.loadW, r.remainingW, r.overBudget]);
+    expect(rows).toEqual([
+      ["Core Switch 48-Port", 370, 0, 370, false],
+      // AP 13 + Codec LAN 1 12 + Downstream PoE Switch 20. Codec LAN 2 is unwired and
+      // the camera runs off its PSU, so neither is billed.
+      ["PoE Switch 8-Port", 120, 45, 75, false],
+      // Its own 20W is billed upstream to the PoE Switch, never downstream to the
+      // extender it feeds; it carries only the extender's 8W.
+      ["Downstream PoE Switch", 60, 8, 52, false],
+      ["PoE Extender", 30, 0, 30, false],
+    ]);
+  });
+});
+
 /** Port ids with at least one connection on them. */
 function usedPortIds(): Set<string> {
   const used = new Set<string>();
+  const byId = new Map(devices.map((d) => [d.id, d.data]));
   for (const e of fixture.edges) {
-    for (const handle of [e.sourceHandle, e.targetHandle]) {
-      if (handle) used.add(handle.replace(/-(in|out|rear|front)$/, ""));
+    for (const [nodeId, handle] of [[e.source, e.sourceHandle], [e.target, e.targetHandle]] as const) {
+      // Resolved the way the app does (#355): a port id that itself ends in "-in",
+      // like the camera's "cam-dc-in", must not lose that suffix.
+      const port = handle ? findPortByHandle(byId.get(nodeId)!, handle) : undefined;
+      if (port) used.add(port.id);
     }
   }
   return used;

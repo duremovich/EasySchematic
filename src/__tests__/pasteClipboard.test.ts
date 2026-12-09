@@ -185,7 +185,7 @@ describe("select all → copy → paste (#395)", () => {
     const copied = new Set(
       before.nodes.filter((n) => !DERIVED.has(n.type!) && (n.type !== "room" || hasKids(n.id))).map((n) => n.id),
     );
-    expect(S().nodes.filter((n) => n.type === "room").length).toBe(6);
+    expect(S().nodes.filter((n) => n.type === "room").length).toBe(8);
     const { nodeMap, newNodes, newEdges } = pairUp(before, copied);
     const pastedIds = new Set(newNodes.map((n) => n.id));
     const origIds = new Set(before.nodes.map((n) => n.id));
@@ -539,8 +539,8 @@ describe("partial selections (#395)", () => {
     S().pasteClipboard();
     const beforeIds = new Set(before.nodes.map((n) => n.id));
     const added = S().nodes.filter((n) => !beforeIds.has(n.id));
-    // room-1 and room-2 come along; room-3 (one child left behind) does not.
-    expect(added.filter((n) => n.type === "room").length).toBe(2);
+    // room-1, room-2 and room-4 come along; room-3 (one child left behind) does not.
+    expect(added.filter((n) => n.type === "room").length).toBe(3);
     for (const n of added) {
       if (!n.parentId) continue;
       expect(beforeIds.has(n.parentId), `${n.id} parented to original ${n.parentId}`).toBe(false);

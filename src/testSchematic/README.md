@@ -110,6 +110,48 @@ the fixture, a test fails rather than a test pass quietly losing coverage.
   template-family actions (Update as Custom, Save as Preset, Revert to
   Template) have nothing to render for. One of its ports is hidden relative
   to the template so it also opens dirty, reaching Revert to Template.
+- **Racks (#410).** One rack page, **Racks**, with two racks. **BOH Rack A**
+  (24U floor-standing, 800mm deep, $1,450) is linked to `BOH Rack Room` and
+  populated, front face, bottom up:
+
+  | U | Device | Rack form | Why |
+  | --- | --- | --- | --- |
+  | 1–2 | `Rack UPS` | full | **Rack Form override.** 432mm wide by its dimensions, which `inferRackForm` alone calls shelf-only |
+  | 3–4 | `Amp` | full | by dimensions (483 × 88.9mm). Lives in `main Hall` on the canvas, the room has no amp |
+  | 6 | `UK Media Player (BS 1363)` | half, left | by dimensions (215 × 44.45mm). The right half of U6 is free |
+  | 8 | `USB Hub (USB-A)` on a 1U shelf | shelf-only | by dimensions (120 × 25mm), centred on the shelf |
+  | 10 | `Core Switch 48-Port` | full | by dimensions (442 × 44.45mm) |
+  | 11 | `PP-01` | full | by dimensions (482.6 × 44.45mm) |
+
+  U5, U7, U9 and U12–24 are empty. Rack stats read 8U of 24 used, 1020W
+  (Amp 900 + Core Switch 120). The room's other devices (both speakers,
+  `Utility Bar`, `Euro Power Strip`, `EU PSU`) stay unracked, so the sidebar's
+  "From BOH Rack Room" group has something in it. **Spare 12U** (wall-mount,
+  $380, no linked room) is empty on purpose: empty-rack rendering, and a BOQ
+  rack line with a blank room. The BOQ racks table shows both, `Spare 12U` first.
+- **PoE bench (#407).** Its own room, `PoE Bench`, right of `TECH TABLE`.
+  `PoE Switch 8-Port` (120W budget, AC In, no PoE draw of its own) feeds:
+  `Wireless AP` (device-level "Powered by PoE" 13W, no per-port figure),
+  `Dual-PoE Codec` (per-port 12W on LAN 1, wired, and 6W on LAN 2, unwired),
+  `PTZ Camera (PoE + DC)` (device-level 25W, but its DC barrel input is wired to
+  `Camera PSU (12V DC)`, so it is not billed to the switch), and
+  `Downstream PoE Switch` (60W budget, device-level 20W, powered from the first
+  switch), which in turn feeds `PoE Extender` (30W budget, device-level 8W) from
+  its own port 1. The extender's connection is listed before the downstream
+  switch's uplink on purpose: the downstream switch then has two candidate
+  sources, and the tie-break must bill it to the switch feeding it, never to the
+  extender it feeds. The bench's AC inputs are unwired and its sinks carry no
+  mains draw, so #404 testing will need to add both. Network report ▸ PoE Budget, as computed by `computePoeBudget`:
+
+  | Switch | Budget | Load | Remaining | Status |
+  | --- | --- | --- | --- | --- |
+  | `Core Switch 48-Port` | 370 | 0 | 370 | OK |
+  | `PoE Switch 8-Port` | 120 | 45 (AP 13 + Codec LAN 1 12 + Downstream switch 20) | 75 | OK |
+  | `Downstream PoE Switch` | 60 | 8 (Extender; its own 20W is billed upstream) | 52 | OK |
+  | `PoE Extender` | 30 | 0 (its own 8W is billed to the Downstream switch) | 30 | OK |
+
+  Both tables above are asserted by `testSchematic.test.ts`, so they can't
+  drift from the code.
 
 ## Adding to it
 

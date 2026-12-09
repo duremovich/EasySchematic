@@ -363,6 +363,9 @@
         "manufacturer": "Powersoft",
         "modelNumber": "T604A",
         "powerDrawW": 900,
+        "heightMm": 88.9,
+        "widthMm": 483,
+        "depthMm": 380,
         "auxiliaryData": [
           {
             "text": "{{deviceType}}",
@@ -428,7 +431,9 @@
       },
       "data": {
         "label": "BOH Rack Room",
-        "locked": true
+        "locked": true,
+        "linkedRackPageId": "rackpage-1",
+        "linkedRackId": "rack-1"
       },
       "style": {
         "width": 2224,
@@ -557,6 +562,9 @@
         "powerDrawW": 120,
         "poeBudgetW": 370,
         "unitCost": 2400,
+        "heightMm": 44.45,
+        "widthMm": 442,
+        "depthMm": 300,
         "serialNumber": "TS-SW-001",
         "dhcpServer": {
           "enabled": true,
@@ -678,6 +686,10 @@
         "manufacturer": "TestCo",
         "modelNumber": "UPS-1500",
         "powerCapacityW": 1500,
+        "heightMm": 88.9,
+        "widthMm": 432,
+        "depthMm": 450,
+        "rackForm": "full",
         "voltage": "120V",
         "unitCost": 890,
         "auxiliaryData": [
@@ -729,6 +741,9 @@
         "model": "USB Hub (USB-A)",
         "manufacturer": "TestCo",
         "modelNumber": "HUB-4A",
+        "heightMm": 25,
+        "widthMm": 120,
+        "depthMm": 80,
         "auxiliaryData": [
           {
             "text": "{{deviceType}}",
@@ -901,6 +916,9 @@
         "manufacturer": "TestCo",
         "modelNumber": "PP-8U",
         "unitCost": 240,
+        "heightMm": 44.45,
+        "widthMm": 482.6,
+        "depthMm": 50,
         "auxiliaryData": [
           {
             "text": "{{deviceType}}",
@@ -1028,6 +1046,9 @@
         "model": "UK Media Player (BS 1363)",
         "manufacturer": "TestCo",
         "modelNumber": "MP-UK-4K",
+        "heightMm": 44.45,
+        "widthMm": 215,
+        "depthMm": 200,
         "auxiliaryData": [
           {
             "text": "{{deviceType}}",
@@ -1517,6 +1538,355 @@
       }
     },
     {
+      "id": "room-4",
+      "type": "room",
+      "position": {
+        "x": 4768,
+        "y": 0
+      },
+      "data": {
+        "label": "PoE Bench",
+        "locked": true
+      },
+      "style": {
+        "width": 1232,
+        "height": 944
+      },
+      "zIndex": -1,
+      "measured": {
+        "width": 1232,
+        "height": 944
+      }
+    },
+    {
+      "id": "device-27",
+      "type": "device",
+      "position": {
+        "x": 32,
+        "y": 96
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 144
+      },
+      "data": {
+        "label": "PoE Switch 8-Port",
+        "ports": [
+          {
+            "id": "poesw-port-1",
+            "label": "Port 1 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "poesw-port-2",
+            "label": "Port 2 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "poesw-port-3",
+            "label": "Port 3 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "poesw-port-4",
+            "label": "Port 4 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "poesw-port-5",
+            "label": "Port 5 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "poesw-power",
+            "label": "AC In",
+            "signalType": "power",
+            "direction": "input",
+            "connectorType": "iec"
+          }
+        ],
+        "deviceType": "network-switch",
+        "model": "PoE Switch 8-Port",
+        "manufacturer": "TestCo",
+        "modelNumber": "SW-8P-POE",
+        "hostname": "poe-sw",
+        "powerDrawW": 40,
+        "poeBudgetW": 120,
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "device-31",
+      "type": "device",
+      "position": {
+        "x": 32,
+        "y": 400
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 64
+      },
+      "data": {
+        "label": "Camera PSU (12V DC)",
+        "ports": [
+          {
+            "id": "campsu-ac-in",
+            "label": "AC In",
+            "signalType": "power",
+            "direction": "input",
+            "connectorType": "iec"
+          },
+          {
+            "id": "campsu-dc-out",
+            "label": "DC Out",
+            "signalType": "power",
+            "direction": "output",
+            "connectorType": "barrel"
+          }
+        ],
+        "deviceType": "power-supply",
+        "model": "Camera PSU (12V DC)",
+        "manufacturer": "TestCo",
+        "modelNumber": "PSU-12-3A",
+        "powerCapacityW": 36,
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "device-28",
+      "type": "device",
+      "position": {
+        "x": 528,
+        "y": 96
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 64
+      },
+      "data": {
+        "label": "Wireless AP",
+        "ports": [
+          {
+            "id": "ap-lan",
+            "label": "LAN (PoE In)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          }
+        ],
+        "deviceType": "access-point",
+        "model": "Wireless AP",
+        "manufacturer": "TestCo",
+        "modelNumber": "AP-6E",
+        "poeDrawW": 13,
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "device-29",
+      "type": "device",
+      "position": {
+        "x": 528,
+        "y": 320
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 80
+      },
+      "data": {
+        "label": "Dual-PoE Codec",
+        "ports": [
+          {
+            "id": "codec-lan-1",
+            "label": "LAN 1 (PoE In)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45",
+            "poeDrawW": 12
+          },
+          {
+            "id": "codec-lan-2",
+            "label": "LAN 2 (PoE In)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45",
+            "poeDrawW": 6
+          }
+        ],
+        "deviceType": "codec",
+        "model": "Dual-PoE Codec",
+        "manufacturer": "TestCo",
+        "modelNumber": "CD-2P",
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "device-30",
+      "type": "device",
+      "position": {
+        "x": 528,
+        "y": 560
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 80
+      },
+      "data": {
+        "label": "PTZ Camera (PoE + DC)",
+        "ports": [
+          {
+            "id": "cam-lan",
+            "label": "LAN (PoE In)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "cam-dc-in",
+            "label": "DC In",
+            "signalType": "power",
+            "direction": "input",
+            "connectorType": "barrel"
+          }
+        ],
+        "deviceType": "ptz-camera",
+        "model": "PTZ Camera (PoE + DC)",
+        "manufacturer": "TestCo",
+        "modelNumber": "PTZ-20X",
+        "poeDrawW": 25,
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "device-32",
+      "type": "device",
+      "position": {
+        "x": 528,
+        "y": 800
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 96
+      },
+      "data": {
+        "label": "Downstream PoE Switch",
+        "ports": [
+          {
+            "id": "dssw-uplink",
+            "label": "Uplink (PoE In)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "dssw-port-1",
+            "label": "Port 1 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          },
+          {
+            "id": "dssw-port-2",
+            "label": "Port 2 (PoE)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          }
+        ],
+        "deviceType": "network-switch",
+        "model": "Downstream PoE Switch",
+        "manufacturer": "TestCo",
+        "modelNumber": "SW-3P-PD",
+        "hostname": "poe-sw-ds",
+        "poeDrawW": 20,
+        "poeBudgetW": 60,
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
+      "id": "device-33",
+      "type": "device",
+      "position": {
+        "x": 1024,
+        "y": 96
+      },
+      "parentId": "room-4",
+      "measured": {
+        "width": 176,
+        "height": 64
+      },
+      "data": {
+        "label": "PoE Extender",
+        "ports": [
+          {
+            "id": "poeext-uplink",
+            "label": "Uplink (PoE In)",
+            "signalType": "ethernet",
+            "direction": "bidirectional",
+            "connectorType": "rj45"
+          }
+        ],
+        "deviceType": "network-switch",
+        "model": "PoE Extender",
+        "manufacturer": "TestCo",
+        "modelNumber": "EXT-1P-PD",
+        "poeDrawW": 8,
+        "poeBudgetW": 30,
+        "auxiliaryData": [
+          {
+            "text": "{{deviceType}}",
+            "position": "header"
+          }
+        ]
+      }
+    },
+    {
       "id": "device-19",
       "type": "device",
       "position": {
@@ -1804,6 +2174,90 @@
         "stroke": "var(--color-power)",
         "strokeWidth": 2
       }
+    },
+    {
+      "id": "edge-13",
+      "source": "device-27",
+      "sourceHandle": "poesw-port-1-out",
+      "target": "device-28",
+      "targetHandle": "ap-lan-in",
+      "data": {
+        "signalType": "ethernet"
+      },
+      "style": {
+        "stroke": "var(--color-ethernet)",
+        "strokeWidth": 2
+      }
+    },
+    {
+      "id": "edge-14",
+      "source": "device-27",
+      "sourceHandle": "poesw-port-2-out",
+      "target": "device-29",
+      "targetHandle": "codec-lan-1-in",
+      "data": {
+        "signalType": "ethernet"
+      },
+      "style": {
+        "stroke": "var(--color-ethernet)",
+        "strokeWidth": 2
+      }
+    },
+    {
+      "id": "edge-15",
+      "source": "device-27",
+      "sourceHandle": "poesw-port-3-out",
+      "target": "device-30",
+      "targetHandle": "cam-lan-in",
+      "data": {
+        "signalType": "ethernet"
+      },
+      "style": {
+        "stroke": "var(--color-ethernet)",
+        "strokeWidth": 2
+      }
+    },
+    {
+      "id": "edge-16",
+      "source": "device-31",
+      "sourceHandle": "campsu-dc-out",
+      "target": "device-30",
+      "targetHandle": "cam-dc-in",
+      "data": {
+        "signalType": "power"
+      },
+      "style": {
+        "stroke": "var(--color-power)",
+        "strokeWidth": 2
+      }
+    },
+    {
+      "id": "edge-17",
+      "source": "device-32",
+      "sourceHandle": "dssw-port-1-out",
+      "target": "device-33",
+      "targetHandle": "poeext-uplink-in",
+      "data": {
+        "signalType": "ethernet"
+      },
+      "style": {
+        "stroke": "var(--color-ethernet)",
+        "strokeWidth": 2
+      }
+    },
+    {
+      "id": "edge-18",
+      "source": "device-27",
+      "sourceHandle": "poesw-port-4-out",
+      "target": "device-32",
+      "targetHandle": "dssw-uplink-in",
+      "data": {
+        "signalType": "ethernet"
+      },
+      "style": {
+        "stroke": "var(--color-ethernet)",
+        "strokeWidth": 2
+      }
     }
   ],
   "ownedGear": [
@@ -1932,6 +2386,102 @@
           }
         ]
       }
+    }
+  ],
+  "pages": [
+    {
+      "id": "rackpage-1",
+      "label": "Racks",
+      "type": "rack-elevation",
+      "racks": [
+        {
+          "id": "rack-1",
+          "label": "BOH Rack A",
+          "rackType": "floor-19",
+          "heightU": 24,
+          "depthMm": 800,
+          "widthClass": "19in",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "linkedRoomId": "room-2",
+          "unitCost": 1450
+        },
+        {
+          "id": "rack-2",
+          "label": "Spare 12U",
+          "rackType": "wall-mount",
+          "heightU": 12,
+          "depthMm": 600,
+          "widthClass": "19in",
+          "position": {
+            "x": 400,
+            "y": 0
+          },
+          "unitCost": 380
+        }
+      ],
+      "placements": [
+        {
+          "id": "rp-1",
+          "rackId": "rack-1",
+          "deviceNodeId": "device-11",
+          "uPosition": 1,
+          "face": "front"
+        },
+        {
+          "id": "rp-2",
+          "rackId": "rack-1",
+          "deviceNodeId": "device-6",
+          "uPosition": 3,
+          "face": "front"
+        },
+        {
+          "id": "rp-3",
+          "rackId": "rack-1",
+          "deviceNodeId": "device-24",
+          "uPosition": 6,
+          "face": "front",
+          "halfRackSide": "left"
+        },
+        {
+          "id": "rp-4",
+          "rackId": "rack-1",
+          "deviceNodeId": "device-10",
+          "uPosition": 8,
+          "face": "front",
+          "mountedOnShelfId": "ra-1",
+          "shelfOffsetMm": {
+            "x": 165.9541666666667,
+            "y": 0
+          }
+        },
+        {
+          "id": "rp-5",
+          "rackId": "rack-1",
+          "deviceNodeId": "device-9",
+          "uPosition": 10,
+          "face": "front"
+        },
+        {
+          "id": "rp-6",
+          "rackId": "rack-1",
+          "deviceNodeId": "device-8",
+          "uPosition": 11,
+          "face": "front"
+        }
+      ],
+      "accessories": [
+        {
+          "id": "ra-1",
+          "rackId": "rack-1",
+          "type": "shelf",
+          "uPosition": 8,
+          "heightU": 1,
+          "face": "front"
+        }
+      ]
     }
   ],
   "titleBlock": {

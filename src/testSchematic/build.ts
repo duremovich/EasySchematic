@@ -34,6 +34,10 @@
  *     cloned with templatePortId, one port hidden so it opens dirty) — every
  *     other device here is synthetic, so without this one the device
  *     editor's template-family actions have nothing to render for (#332)
+ *   - a rack page: BOH Rack A holding full-width, half-rack, shelf-mounted and
+ *     Rack Form override devices, plus an empty 12U rack (#410)
+ *   - a PoE bench room: a mains-fed PoE switch feeding a device-level draw, a
+ *     per-port draw, a camera on a DC PSU, and a PoE-powered switch (#407)
  *
  * Positions are computed from the real DeviceNode height contract
  * (`deviceContentHeight`), so devices never overlap and rooms always fit their
@@ -46,6 +50,7 @@ import { CURRENT_SCHEMA_VERSION } from "../migrations";
 import { GRID_SIZE } from "../gridConstants";
 import { deviceContentHeight } from "../routingHarness/deviceHandleLayout";
 import { DEVICE_TEMPLATES } from "../deviceLibrary";
+import { shelfInnerWidthMm } from "../rackUtils";
 import type {
   ConnectionData,
   ConnectionEdge,
@@ -55,6 +60,7 @@ import type {
   OwnedGearItem,
   Port,
   PortDirection,
+  RackElevationPage,
   SchematicFile,
   SchematicNode,
   SignalType,
@@ -357,6 +363,28 @@ const BMD_AUDIO_EMBEDDER = DEVICE_TEMPLATES.find((t) => t.id === "c0a80101-0031-
 const bmdPorts = cloneTemplatePorts(BMD_AUDIO_EMBEDDER, "device-21");
 const bmdHiddenPortId = bmdPorts.find((p) => p.label === "S/PDIF Out")!.id;
 
+// PoE bench (#407). Each powered device exercises one branch of computePoeBudget.
+const poeSwPorts = [1, 2, 3, 4, 5].map((n) => port(`poesw-port-${n}`, `Port ${n} (PoE)`, "ethernet", "bidirectional", "rj45"));
+const poeSwPower = port("poesw-power", "AC In", "power", "input", "iec");
+// Device-level "Powered by PoE" draw, no per-port figure.
+const apLan = port("ap-lan", "LAN (PoE In)", "ethernet", "bidirectional", "rj45");
+// Per-port draws: LAN 1 is wired to the switch, LAN 2 deliberately is not.
+const codecLan1 = port("codec-lan-1", "LAN 1 (PoE In)", "ethernet", "bidirectional", "rj45", { poeDrawW: 12 });
+const codecLan2 = port("codec-lan-2", "LAN 2 (PoE In)", "ethernet", "bidirectional", "rj45", { poeDrawW: 6 });
+// Device-level draw, but its DC barrel is wired to a PSU, so it isn't drawing PoE.
+const camLan = port("cam-lan", "LAN (PoE In)", "ethernet", "bidirectional", "rj45");
+const camDcIn = port("cam-dc-in", "DC In", "power", "input", "barrel");
+const psuAcIn = port("campsu-ac-in", "AC In", "power", "input", "iec");
+const psuDcOut = port("campsu-dc-out", "DC Out", "power", "output", "barrel");
+// PoE-powered switch: billed to the switch upstream, never to itself.
+const dsUplink = port("dssw-uplink", "Uplink (PoE In)", "ethernet", "bidirectional", "rj45");
+const dsPort1 = port("dssw-port-1", "Port 1 (PoE)", "ethernet", "bidirectional", "rj45");
+const dsPort2 = port("dssw-port-2", "Port 2 (PoE)", "ethernet", "bidirectional", "rj45");
+// A PoE-powered source hung off the downstream switch, so the chain tie-break is
+// really exercised: the downstream switch has two candidate sources and must bill
+// the one feeding it (see edge-17 / edge-18 ordering below).
+const extUplink = port("poeext-uplink", "Uplink (PoE In)", "ethernet", "bidirectional", "rj45");
+
 // ─── Rooms ───────────────────────────────────────────────────────────
 
 /** Mixed case on purpose: "main Hall" is the only spelling that tells As-typed
@@ -469,6 +497,10 @@ const mainHall: RoomSpec = {
           manufacturer: "Powersoft",
           modelNumber: "T604A",
           powerDrawW: 900,
+          // Racked in BOH Rack A (#410) — 2U full-width by dimensions.
+          heightMm: 88.9,
+          widthMm: 483,
+          depthMm: 380,
           auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
         },
       },
@@ -539,6 +571,10 @@ const rackRoom: RoomSpec = {
           powerDrawW: 120,
           poeBudgetW: 370,
           unitCost: 2400,
+          // Racked in BOH Rack A (#410) — 1U full-width by dimensions.
+          heightMm: 44.45,
+          widthMm: 442,
+          depthMm: 300,
           serialNumber: "TS-SW-001",
           dhcpServer: {
             enabled: true,
@@ -591,6 +627,12 @@ const rackRoom: RoomSpec = {
           manufacturer: "TestCo",
           modelNumber: "UPS-1500",
           powerCapacityW: 1500,
+          // Racked in BOH Rack A (#410). 432mm is the chassis without its ears, which
+          // inferRackForm reads as shelf-only; the Rack Form override makes it full.
+          heightMm: 88.9,
+          widthMm: 432,
+          depthMm: 450,
+          rackForm: "full",
           voltage: "120V",
           unitCost: 890,
           auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
@@ -610,6 +652,10 @@ const rackRoom: RoomSpec = {
           model: "USB Hub (USB-A)",
           manufacturer: "TestCo",
           modelNumber: "HUB-4A",
+          // Racked on a shelf in BOH Rack A (#410) — shelf-only by dimensions.
+          heightMm: 25,
+          widthMm: 120,
+          depthMm: 80,
           auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
         },
       },
@@ -645,6 +691,10 @@ const rackRoom: RoomSpec = {
           manufacturer: "TestCo",
           modelNumber: "PP-8U",
           unitCost: 240,
+          // Racked in BOH Rack A (#410) — 1U full-width by dimensions.
+          heightMm: 44.45,
+          widthMm: 482.6,
+          depthMm: 50,
           auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
         },
       },
@@ -693,6 +743,10 @@ const rackRoom: RoomSpec = {
           model: "UK Media Player (BS 1363)",
           manufacturer: "TestCo",
           modelNumber: "MP-UK-4K",
+          // Racked in BOH Rack A (#410) — 1U half-rack by dimensions.
+          heightMm: 44.45,
+          widthMm: 215,
+          depthMm: 200,
           auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
         },
       },
@@ -836,6 +890,116 @@ const techTable: RoomSpec = {
   ],
 };
 
+/** PoE bench (#407), its own room right of the others so it can't crowd an
+ *  existing bench. Everything flows left to right: sources in column 0. */
+const poeBench: RoomSpec = {
+  id: "room-4",
+  label: "PoE Bench",
+  columns: [
+    [
+      {
+        id: "device-27",
+        label: "PoE Switch 8-Port",
+        ports: [...poeSwPorts, poeSwPower],
+        data: {
+          deviceType: "network-switch",
+          model: "PoE Switch 8-Port",
+          manufacturer: "TestCo",
+          modelNumber: "SW-8P-POE",
+          hostname: "poe-sw",
+          powerDrawW: 40,
+          poeBudgetW: 120,
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+      {
+        id: "device-31",
+        label: "Camera PSU (12V DC)",
+        ports: [psuAcIn, psuDcOut],
+        data: {
+          deviceType: "power-supply",
+          model: "Camera PSU (12V DC)",
+          manufacturer: "TestCo",
+          modelNumber: "PSU-12-3A",
+          powerCapacityW: 36,
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+    ],
+    [
+      {
+        id: "device-28",
+        label: "Wireless AP",
+        ports: [apLan],
+        data: {
+          deviceType: "access-point",
+          model: "Wireless AP",
+          manufacturer: "TestCo",
+          modelNumber: "AP-6E",
+          poeDrawW: 13,
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+      {
+        id: "device-29",
+        label: "Dual-PoE Codec",
+        ports: [codecLan1, codecLan2],
+        data: {
+          deviceType: "codec",
+          model: "Dual-PoE Codec",
+          manufacturer: "TestCo",
+          modelNumber: "CD-2P",
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+      {
+        id: "device-30",
+        label: "PTZ Camera (PoE + DC)",
+        ports: [camLan, camDcIn],
+        data: {
+          deviceType: "ptz-camera",
+          model: "PTZ Camera (PoE + DC)",
+          manufacturer: "TestCo",
+          modelNumber: "PTZ-20X",
+          poeDrawW: 25,
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+      {
+        id: "device-32",
+        label: "Downstream PoE Switch",
+        ports: [dsUplink, dsPort1, dsPort2],
+        data: {
+          deviceType: "network-switch",
+          model: "Downstream PoE Switch",
+          manufacturer: "TestCo",
+          modelNumber: "SW-3P-PD",
+          hostname: "poe-sw-ds",
+          poeDrawW: 20,
+          poeBudgetW: 60,
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+    ],
+    [
+      {
+        id: "device-33",
+        label: "PoE Extender",
+        ports: [extUplink],
+        data: {
+          deviceType: "network-switch",
+          model: "PoE Extender",
+          manufacturer: "TestCo",
+          modelNumber: "EXT-1P-PD",
+          poeDrawW: 8,
+          poeBudgetW: 30,
+          auxiliaryData: [{ text: "{{deviceType}}", position: "header" }],
+        },
+      },
+    ],
+  ],
+};
+
 /** Devices with no parent room — the blank-room sentinel in every report. */
 const ROOMLESS: DeviceSpec[] = [
   {
@@ -866,6 +1030,68 @@ const ROOMLESS: DeviceSpec[] = [
     },
   },
 ];
+
+// ─── Racks (#410) ────────────────────────────────────────────────────
+//
+// BOH Rack A is linked to BOH Rack Room and holds that room's rack gear plus the
+// Amp from main Hall, one of each rack form: full-width by dimensions (Amp, Core
+// Switch, PP-01), full by Rack Form override (Rack UPS, which inferRackForm alone
+// would call shelf-only), half-rack (UK Media Player) and shelf-only (USB Hub, on
+// a shelf). The 12U rack is empty on purpose, for empty-rack rendering and a rack
+// line with nothing in it in the BOQ.
+
+const RACK_A_ID = "rack-1";
+const RACK_SHELF_ID = "ra-1";
+const USB_HUB_WIDTH_MM = 120;
+
+const RACK_PAGE: RackElevationPage = {
+  id: "rackpage-1",
+  label: "Racks",
+  type: "rack-elevation",
+  racks: [
+    {
+      id: RACK_A_ID,
+      label: "BOH Rack A",
+      rackType: "floor-19",
+      heightU: 24,
+      depthMm: 800,
+      widthClass: "19in",
+      position: { x: 0, y: 0 },
+      linkedRoomId: rackRoom.id,
+      unitCost: 1450,
+    },
+    {
+      id: "rack-2",
+      label: "Spare 12U",
+      rackType: "wall-mount",
+      heightU: 12,
+      depthMm: 600,
+      widthClass: "19in",
+      position: { x: 400, y: 0 },
+      unitCost: 380,
+    },
+  ],
+  placements: [
+    { id: "rp-1", rackId: RACK_A_ID, deviceNodeId: "device-11", uPosition: 1, face: "front" }, // Rack UPS, 2U
+    { id: "rp-2", rackId: RACK_A_ID, deviceNodeId: "device-6", uPosition: 3, face: "front" }, // Amp, 2U
+    { id: "rp-3", rackId: RACK_A_ID, deviceNodeId: "device-24", uPosition: 6, face: "front", halfRackSide: "left" },
+    {
+      id: "rp-4",
+      rackId: RACK_A_ID,
+      deviceNodeId: "device-10",
+      uPosition: 8,
+      face: "front",
+      mountedOnShelfId: RACK_SHELF_ID,
+      // Centred, the offset addPlacementSmart gives a shelf-only drop.
+      shelfOffsetMm: { x: (shelfInnerWidthMm() - USB_HUB_WIDTH_MM) / 2, y: 0 },
+    },
+    { id: "rp-5", rackId: RACK_A_ID, deviceNodeId: "device-9", uPosition: 10, face: "front" }, // Core Switch, 1U
+    { id: "rp-6", rackId: RACK_A_ID, deviceNodeId: "device-8", uPosition: 11, face: "front" }, // PP-01, 1U
+  ],
+  accessories: [
+    { id: RACK_SHELF_ID, rackId: RACK_A_ID, type: "shelf", uPosition: 8, heightU: 1, face: "front" },
+  ],
+};
 
 // ─── Owned gear ──────────────────────────────────────────────────────
 //
@@ -920,6 +1146,10 @@ export function buildTestSchematic(): SchematicFile {
   let x = 0;
   for (const spec of [mainHall, rackRoom, techTable]) {
     const laid = layoutRoom(spec, x, 0);
+    // Both halves of the room ↔ rack link, as linkRoomToRack writes them (#410).
+    if (spec === rackRoom) {
+      Object.assign(laid.nodes[0].data, { linkedRackPageId: RACK_PAGE.id, linkedRackId: RACK_A_ID });
+    }
     nodes.push(...laid.nodes);
     x += laid.width + ROOM_GAP;
   }
@@ -929,6 +1159,9 @@ export function buildTestSchematic(): SchematicFile {
   const roomlessY = Math.max(
     ...nodes.filter((n) => n.type === "room").map((n) => n.position.y + (n.measured?.height ?? 0)),
   ) + 160;
+  // Laid out after roomlessY is measured: the PoE bench sits right of the
+  // roomless band, and must not shift devices older test reports locate by position.
+  nodes.push(...layoutRoom(poeBench, x, 0).nodes);
   ROOMLESS.forEach((spec, i) => {
     nodes.push(device(spec, undefined, i * (DEVICE_W + COL_GAP), roomlessY));
   });
@@ -967,6 +1200,16 @@ export function buildTestSchematic(): SchematicFile {
     // Power: two loads on the UPS, so the distro shows real loading.
     edge("edge-11", { ...from("device-11", upsEdisonOut1), ...to("device-7", monPower) }, "power"),
     edge("edge-12", { ...from("device-11", upsEdisonOut2), ...to("device-5", projPower) }, "power"),
+
+    // PoE bench (#407).
+    edge("edge-13", { ...from("device-27", poeSwPorts[0]), ...to("device-28", apLan) }, "ethernet"),
+    edge("edge-14", { ...from("device-27", poeSwPorts[1]), ...to("device-29", codecLan1) }, "ethernet"),
+    edge("edge-15", { ...from("device-27", poeSwPorts[2]), ...to("device-30", camLan) }, "ethernet"),
+    edge("edge-16", { ...from("device-31", psuDcOut), ...to("device-30", camDcIn) }, "power"),
+    // The extender's connection is listed BEFORE the downstream switch's uplink, so a
+    // tie-break that just takes the first candidate would bill the wrong switch.
+    edge("edge-17", { ...from("device-32", dsPort1), ...to("device-33", extUplink) }, "ethernet"),
+    edge("edge-18", { ...from("device-27", poeSwPorts[3]), ...to("device-32", dsUplink) }, "ethernet"),
   ];
 
   return {
@@ -975,6 +1218,7 @@ export function buildTestSchematic(): SchematicFile {
     nodes,
     edges,
     ownedGear: OWNED_GEAR,
+    pages: [RACK_PAGE],
     titleBlock: {
       showName: "EasySchematic Test Fixture",
       venue: ROOM_MIXED,
