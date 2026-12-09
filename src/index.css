@@ -50,6 +50,87 @@
 .dark .hover\:text-neutral-700:hover { color: var(--color-text) !important; }
 .dark .hover\:text-neutral-600:hover { color: var(--color-text) !important; }
 
+/* ===== Tint-scale dark overrides (Nov 2026 toolbar audit) =====
+   The gray/neutral rules above only cover components styled with those two
+   scales. The audit found every other light tint rendering light-on-dark —
+   most visibly the Print View bar and the print sheet tab toolbar (bg-blue-50),
+   the sheet zoom control (bg-white/90) and the inactive page-tab chips
+   (bg-violet-50 / bg-sky-50). Each tint scale now maps onto --tint-* tokens
+   from theme.css: -50 washes get the subtle grade, -100/-200 selected states
+   the strong one, 600+ texts lift to the hue's -300 step, 200/300 borders and
+   rings become translucent accents. Amber is special: NoteNode's sticky notes
+   are canvas DRAWING content, deliberately amber on both themes, so every
+   amber rule is scoped :not(.react-flow__node *) to leave the note paper
+   alone while UI surfaces (banners, badges, warnings) still get tinted. */
+
+/* Blue — the selection/active accent: Print View + print sheet toolbars,
+   orientation chip, device-library chips, dialog hint bars, menu hovers. */
+.dark .bg-blue-50, .dark .bg-blue-50\/60, .dark .bg-blue-50\/30,
+.dark .hover\:bg-blue-50:hover, .dark .hover\:bg-blue-50\/30:hover { background-color: var(--tint-blue-bg) !important; }
+.dark .bg-blue-100, .dark .bg-blue-100\/60,
+.dark .hover\:bg-blue-100:hover, .dark .hover\:bg-blue-200:hover { background-color: var(--tint-blue-bg-strong) !important; }
+.dark .text-blue-600, .dark .text-blue-700, .dark .text-blue-800, .dark .text-blue-900,
+.dark .hover\:text-blue-600:hover, .dark .hover\:text-blue-700:hover, .dark .hover\:text-blue-800:hover { color: var(--tint-blue-text) !important; }
+.dark .border-blue-200, .dark .border-blue-200\/60, .dark .border-blue-300,
+.dark .hover\:border-blue-200:hover, .dark .hover\:border-blue-300:hover { border-color: var(--tint-blue-border) !important; }
+.dark .ring-blue-300 { --tw-ring-color: var(--tint-blue-border) !important; }
+
+/* Violet — the print-sheet page-tab accent (inactive chip + add button hover). */
+.dark .bg-violet-50, .dark .hover\:bg-violet-100:hover { background-color: var(--tint-violet-bg) !important; }
+.dark .text-violet-600, .dark .text-violet-900, .dark .hover\:text-violet-700:hover { color: var(--tint-violet-text) !important; }
+
+/* Sky — the patch-bay page-tab accent. */
+.dark .bg-sky-50, .dark .hover\:bg-sky-100:hover { background-color: var(--tint-sky-bg) !important; }
+.dark .text-sky-600, .dark .text-sky-900, .dark .hover\:text-sky-700:hover { color: var(--tint-sky-text) !important; }
+
+/* Amber — UI warnings/badges tinted; sticky-note canvas content keeps its
+   paper look via the :not(.react-flow__node *) scope on every rule. */
+.dark .bg-amber-50:not(.react-flow__node *), .dark .bg-amber-50\/40:not(.react-flow__node *),
+.dark .hover\:bg-amber-50:hover:not(.react-flow__node *) { background-color: var(--tint-amber-bg) !important; }
+.dark .bg-amber-100:not(.react-flow__node *), .dark .bg-amber-100\/60:not(.react-flow__node *),
+.dark .bg-amber-300\/60:not(.react-flow__node *), .dark .bg-amber-300\/80:not(.react-flow__node *),
+.dark .hover\:bg-amber-100:hover:not(.react-flow__node *), .dark .hover\:bg-amber-200:hover:not(.react-flow__node *),
+.dark .hover\:bg-amber-200\/60:hover:not(.react-flow__node *) { background-color: var(--tint-amber-bg-strong) !important; }
+.dark .text-amber-600:not(.react-flow__node *), .dark .text-amber-700:not(.react-flow__node *),
+.dark .text-amber-800:not(.react-flow__node *), .dark .text-amber-950:not(.react-flow__node *) { color: var(--tint-amber-text) !important; }
+.dark .border-amber-200:not(.react-flow__node *), .dark .border-amber-300:not(.react-flow__node *),
+.dark .border-amber-300\/40:not(.react-flow__node *), .dark .border-amber-300\/60:not(.react-flow__node *) { border-color: var(--tint-amber-border) !important; }
+.dark .ring-amber-200:not(.react-flow__node *) { --tw-ring-color: var(--tint-amber-border) !important; }
+
+/* Red — destructive hovers and error boxes. */
+.dark .bg-red-50, .dark .bg-red-50\/40, .dark .hover\:bg-red-50:hover { background-color: var(--tint-red-bg) !important; }
+.dark .text-red-600, .dark .text-red-700, .dark .text-red-800,
+.dark .hover\:text-red-600:hover, .dark .hover\:text-red-700:hover { color: var(--tint-red-text) !important; }
+.dark .border-red-200, .dark .hover\:border-red-200:hover, .dark .hover\:border-red-300:hover { border-color: var(--tint-red-border) !important; }
+
+/* Green / emerald — success states and spare-gear chips. */
+.dark .bg-green-100 { background-color: var(--tint-green-bg-strong) !important; }
+.dark .text-green-600, .dark .text-green-700 { color: var(--tint-green-text) !important; }
+.dark .bg-emerald-100 { background-color: var(--tint-emerald-bg-strong) !important; }
+.dark .text-emerald-600, .dark .text-emerald-700 { color: var(--tint-emerald-text) !important; }
+
+/* Yellow — CSV match-quality chips and dupe flags. */
+.dark .bg-yellow-50 { background-color: var(--tint-yellow-bg) !important; }
+.dark .bg-yellow-100 { background-color: var(--tint-yellow-bg-strong) !important; }
+.dark .text-yellow-700 { color: var(--tint-yellow-text) !important; }
+
+/* Purple — port badges in the device editor. */
+.dark .bg-purple-100 { background-color: var(--tint-purple-bg-strong) !important; }
+.dark .hover\:bg-purple-200:hover { background-color: var(--tint-purple-bg-stronger) !important; }
+.dark .text-purple-600, .dark .text-purple-700 { color: var(--tint-purple-text) !important; }
+
+/* White opacity variants — bg-white/90 (sheet zoom control) and /50 (fill-series
+   zebra) are opaque enough to read as light panels; low-alpha whites (/15../30)
+   are deliberate tints on already-dark hosts and stay as-is. */
+.dark .bg-white\/90 { background-color: var(--color-surface) !important; }
+.dark .bg-white\/50 { background-color: var(--color-surface-hover) !important; }
+
+/* Gray stragglers the original map missed: a pressed-state background, a
+   hairline border and one hover-text shade. */
+.dark .bg-gray-200 { background-color: var(--color-surface-hover) !important; }
+.dark .border-gray-100 { border-color: var(--color-surface-hover) !important; }
+.dark .hover\:text-gray-700:hover { color: var(--color-text) !important; }
+
 @font-face {
   font-family: 'Inter';
   font-weight: 400;
@@ -320,6 +401,37 @@ html, body, #root {
   --color-canvas-origin: #e5e5e5;
   --color-power-neutral: #808080;
   --color-power-l1: #000000;
+  /* Tint tokens back to their light-mode values — the .dark utility overrides
+     above read these, so without the reset a dark-selected chip or tinted bar
+     would bleed into the captured image. (Amber node content is untouched:
+     its rules never apply inside .react-flow__node.) */
+  --tint-blue-bg: #eff6ff;
+  --tint-blue-bg-strong: #dbeafe;
+  --tint-blue-text: #1d4ed8;
+  --tint-blue-border: #bfdbfe;
+  --tint-violet-bg: #f5f3ff;
+  --tint-violet-bg-strong: #ede9fe;
+  --tint-violet-text: #5b21b6;
+  --tint-sky-bg: #f0f9ff;
+  --tint-sky-bg-strong: #e0f2fe;
+  --tint-sky-text: #0369a1;
+  --tint-amber-bg: #fffbeb;
+  --tint-amber-bg-strong: #fef3c7;
+  --tint-amber-text: #92400e;
+  --tint-amber-border: #fde68a;
+  --tint-red-bg: #fef2f2;
+  --tint-red-text: #b91c1c;
+  --tint-red-border: #fecaca;
+  --tint-green-bg-strong: #dcfce7;
+  --tint-green-text: #15803d;
+  --tint-yellow-bg: #fefce8;
+  --tint-yellow-bg-strong: #fef9c3;
+  --tint-yellow-text: #a16207;
+  --tint-emerald-bg-strong: #d1fae5;
+  --tint-emerald-text: #047857;
+  --tint-purple-bg-strong: #f3e8ff;
+  --tint-purple-bg-stronger: #e9d5ff;
+  --tint-purple-text: #7e22ce;
 }
 
 /* ===== Print ===== */
@@ -342,6 +454,35 @@ html, body, #root {
     --color-canvas-origin: #e5e5e5;
     --color-power-neutral: #808080;
     --color-power-l1: #000000;
+    /* Tint tokens back to their light-mode values (see the export-capture
+       block above for why) */
+    --tint-blue-bg: #eff6ff;
+    --tint-blue-bg-strong: #dbeafe;
+    --tint-blue-text: #1d4ed8;
+    --tint-blue-border: #bfdbfe;
+    --tint-violet-bg: #f5f3ff;
+    --tint-violet-bg-strong: #ede9fe;
+    --tint-violet-text: #5b21b6;
+    --tint-sky-bg: #f0f9ff;
+    --tint-sky-bg-strong: #e0f2fe;
+    --tint-sky-text: #0369a1;
+    --tint-amber-bg: #fffbeb;
+    --tint-amber-bg-strong: #fef3c7;
+    --tint-amber-text: #92400e;
+    --tint-amber-border: #fde68a;
+    --tint-red-bg: #fef2f2;
+    --tint-red-text: #b91c1c;
+    --tint-red-border: #fecaca;
+    --tint-green-bg-strong: #dcfce7;
+    --tint-green-text: #15803d;
+    --tint-yellow-bg: #fefce8;
+    --tint-yellow-bg-strong: #fef9c3;
+    --tint-yellow-text: #a16207;
+    --tint-emerald-bg-strong: #d1fae5;
+    --tint-emerald-text: #047857;
+    --tint-purple-bg-strong: #f3e8ff;
+    --tint-purple-bg-stronger: #e9d5ff;
+    --tint-purple-text: #7e22ce;
   }
 
   /* Neutralize .dark utility overrides for print */
