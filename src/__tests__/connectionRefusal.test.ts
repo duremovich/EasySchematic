@@ -161,7 +161,7 @@ describe("connectionRefusal names the rule that refused a connection (#439)", ()
     expect(r?.code).toBe("connector");
     // Refused here so React Flow won't wire it directly; onConnect still takes it into
     // the adapter flow like any other port (#449, passThroughAdapter.test.ts).
-    expect(r?.message).toBe("Connector mismatch: XLR-3 won't mate with DB25. An adapter is needed between them.");
+    expect(r?.message).toBe("Connector mismatch: XLR-3 won't mate with DB25.");
   });
 
   it("explains a pass-through signal mismatch", () => {

@@ -425,7 +425,9 @@ interface SchematicState {
   explainConnectionRefusal: (connection: Connection) => ConnectionRefusal | null;
   /** True when a refused connection is a pass-through jack face that only won't mate,
    *  so onConnect takes it into the adapter flow (#449). The drag preview shows exactly
-   *  these green; a "connector" refusal on a stub leg's re-route is NOT one of them. */
+   *  these green. Never true during a re-route drag (a cable's end or a stub leg): a
+   *  re-route onto a jack that won't mate is refused, and only a new connection gets the
+   *  adapter flow. */
   opensJackAdapterFlow: (connection: Connection) => boolean;
   /** onConnect for a release the user aimed at a port. When the store refuses it
    *  outright (no connection, no adapter, no dialog), a toast says why (#439). A
@@ -2079,7 +2081,7 @@ export function connectionRefusal(
       // areConnectorsCompatible passes when either is missing, so both are set here.
       return refuse(
         "connector",
-        `Connector mismatch: ${connectorLabel(srcFace!)} won't mate with ${connectorLabel(tgtFace!)}. An adapter is needed between them.`,
+        `Connector mismatch: ${connectorLabel(srcFace!)} won't mate with ${connectorLabel(tgtFace!)}.`,
       );
     }
 
@@ -2246,6 +2248,21 @@ export function passThroughMismatchPorts(
       signalType: tgtUnresolved && !srcUnresolved ? srcSignal : tgtSignal,
     },
   };
+}
+
+/** passThroughMismatchPorts for a NEW connection only. A re-route drag (the reconnecting
+ *  id is set) never takes the jack adapter flow: React Flow doesn't fire onReconnect for
+ *  a refused port, so the App goes on to disconnect the dragged end, and an adapter
+ *  inserted first would land as a separate undo step beside a deleted cable. The drag
+ *  preview (opensJackAdapterFlow) and onConnect both read this, so a re-route onto a jack
+ *  that won't mate previews red and is refused with a toast, as before #449. */
+function jackAdapterFlowPorts(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  connection: Connection,
+): { sourcePort: Port; targetPort: Port } | null {
+  if (_reconnectingEdgeId !== null) return null;
+  return passThroughMismatchPorts(nodes, edges, connection, null);
 }
 
 /** A valid connection between two ordinary ports of one device — the self-loop the
@@ -2703,7 +2720,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       // other port (#449): one match auto-inserts, otherwise the dialog opens — with
       // Connect Anyway when nothing matches. The adapter's legs run device → adapter →
       // jack, so it sits on the device side of the panel.
-      const found = passThroughMismatchPorts(state.nodes, state.edges, connection, _reconnectingEdgeId);
+      const found = jackAdapterFlowPorts(state.nodes, state.edges, connection);
       // A drag that starts at the jack and ends on a device output runs against the
       // signal: turn it round so the adapter is matched and placed output → adapter → jack.
       const turn = found?.targetPort.direction === "output" && found.sourcePort.direction === "passthrough";
@@ -3716,7 +3733,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   opensJackAdapterFlow: (connection) => {
     const state = get();
-    return passThroughMismatchPorts(state.nodes, state.edges, connection, _reconnectingEdgeId) !== null;
+    return jackAdapterFlowPorts(state.nodes, state.edges, connection) !== null;
   },
 
   connectOrExplain: (connection, opts) => {
@@ -3734,7 +3751,12 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const dialogOpened = !!after.pendingIncompatibleConnection &&
       after.pendingIncompatibleConnection !== before.pendingIncompatibleConnection;
     if (dialogOpened || after.edges !== before.edges) return;
-    after.addToast(opts?.rerouting ? `Can't re-route to that port. ${refusal.message}` : refusal.message, "error");
+    // A jack that won't mate takes the adapter flow only for a new connection, so the
+    // re-route toast says how to get one rather than promising it.
+    const message = opts?.rerouting
+      ? `Can't re-route to that port. ${refusal.message}${refusal.code === "connector" ? " Re-routing can't add an adapter: draw a new connection to that port instead." : ""}`
+      : refusal.message;
+    after.addToast(message, "error");
   },
 
   needsSelfConnectionConfirm: (connection) => {

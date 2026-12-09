@@ -1165,8 +1165,8 @@ function SchematicCanvas() {
 
         // A pass-through jack whose face won't mate still reaches the adapter flow on
         // release (#449), so it previews green like a connector mismatch anywhere else.
-        // Only that case: a stub leg re-routed onto a jack that won't mate the far device
-        // is refused on release, so its ghost stays red.
+        // Only for a new connection: a re-route (a cable's end or a stub leg) onto a jack
+        // that won't mate is refused on release, so its ghost stays red.
         const valid = accepted || state2.opensJackAdapterFlow(connection as Connection);
 
         // Check if an adapter exists for this mismatch (yellow indicator)

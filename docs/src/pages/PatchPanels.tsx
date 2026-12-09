@@ -144,7 +144,8 @@ export default function PatchPanelsPage() {
         <li>
           Drawing a connection onto a jack on the schematic is less strict: a connector that won't mate
           the jack offers an adapter on the device side of the jack, or <strong>Connect Anyway</strong>,
-          like any other port (see <em>Connections → Adapters</em>).
+          like any other port (see <em>Connections → Adapters</em>). Dragging the end of an existing
+          connection onto such a jack is refused instead: draw a new connection to the jack to get the adapter.
         </li>
         <li>Estimated lengths (from room distances) apply to whole runs, not per-segment; enter segment lengths via the label override editor or the cable schedule.</li>
         <li>Audio patchbay normalling (full/half-normal) isn't modeled yet — the schedule reports it as "None".</li>
