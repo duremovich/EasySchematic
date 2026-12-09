@@ -48,8 +48,13 @@ import {
   type DeleteNoteParams,
   type InstallCardBatchParams,
   type PlaceDeviceInRackBatchParams,
+  type MoveRoomParams,
+  type ResizeRoomParams,
+  type DeleteRoomParams,
+  type RenameRoomParams,
   type PortFace,
 } from "./mcp/protocol";
+import { GRID_SIZE } from "./gridConstants";
 import {
   classifyDeviceProperties,
   resolveHandleFromCandidates,
@@ -144,6 +149,34 @@ function requireNote(noteId: string): SchematicNode {
   if (!node) throw new CommandError(`No note found with id "${noteId}".`);
   if (node.type !== "note") throw new CommandError(`Node "${noteId}" is not a note.`);
   return node;
+}
+
+/** Find a room (container) node by id, or throw a readable CommandError (mirrors
+ *  requireDevice/requireNote). Used by the Ship-10 room edit tools. */
+function requireRoom(roomId: string): SchematicNode {
+  const node = st().nodes.find((n) => n.id === roomId);
+  if (!node) throw new CommandError(`No room found with id "${roomId}".`);
+  if (node.type !== "room") throw new CommandError(`Node "${roomId}" is not a room.`);
+  return node;
+}
+
+/** Absolute-canvas offset of a (possibly nested) room's origin: the sum of its parent
+ *  rooms' positions. Top-level rooms report {0,0}. Room positions are parent-relative,
+ *  but the grid the rest of the app aligns to (routing, reload snap) is absolute, so
+ *  move_room snaps in absolute space via this offset. */
+function roomOriginOffset(room: SchematicNode): { x: number; y: number } {
+  const byId = new Map(st().nodes.map((n) => [n.id, n] as const));
+  let x = 0;
+  let y = 0;
+  let cur = room;
+  while (cur.parentId) {
+    const parent = byId.get(cur.parentId);
+    if (!parent) break;
+    x += parent.position.x;
+    y += parent.position.y;
+    cur = parent;
+  }
+  return { x, y };
 }
 
 /** Compact view of a device's modular slot, for get_device. `filled` is the quick
@@ -706,6 +739,162 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
       );
     }
     return { nodeId: deviceId, roomId, position: rel };
+  },
+
+  move_room: (params) => {
+    const { roomId, x, y } = params as unknown as MoveRoomParams;
+    const room = requireRoom(roomId);
+    // Mirrors the UI: a locked room is not draggable (toggleRoomLock sets
+    // draggable:false), so the bridge refuses too. Delete/rename stay available —
+    // the editor's context menu and double-click rename have no lock gate.
+    if ((room.data as { locked?: boolean }).locked) {
+      throw new CommandError(
+        `Room "${roomId}" is locked. Unlock it in the editor (right-click → Unlock Room) first.`,
+      );
+    }
+    const pos = validatePosition(x, y);
+    if (!pos.ok) throw new CommandError(pos.error);
+    const before = new Map(deviceNodes().map((n) => [n.id, n.parentId ?? null] as const));
+    // The same gesture the UI's room drag makes (App.tsx onNodeDragStart/Stop):
+    // snapshot at gesture start, mutate silently, flush the undo step at the end.
+    st().setPendingUndoSnapshot();
+    // Snap in ABSOLUTE space: a nested room's position is parent-relative, but the
+    // grid the rest of the app aligns to is absolute (same concern the drag path's
+    // snapRoomChildrenToGrid comment describes).
+    const off = roomOriginOffset(room);
+    const snapped = {
+      x: Math.round((pos.position.x + off.x) / GRID_SIZE) * GRID_SIZE - off.x,
+      y: Math.round((pos.position.y + off.y) / GRID_SIZE) * GRID_SIZE - off.y,
+    };
+    useSchematicStore.setState({
+      nodes: st().nodes.map((n) => (n.id === roomId ? { ...n, position: snapped } : n)),
+    });
+    // Re-evaluate containment exactly like the drag-stop path: devices that now fall
+    // inside the moved room become its children (coords rewritten room-relative),
+    // ones that fell out get unparented. The room's own children already travelled
+    // with it via relative coords.
+    st().reparentAllDevices({ skipUndo: true });
+    // An off-grid origin would knock every child off the absolute grid — the same
+    // correction the drag path applies.
+    st().snapRoomChildrenToGrid(roomId);
+    st().flushPendingSnapshot();
+    st().saveToLocalStorage();
+    const absorbedDeviceIds = deviceNodes()
+      .filter((n) => (n.parentId ?? null) === roomId && before.get(n.id) !== roomId)
+      .map((n) => n.id);
+    const detachedDeviceIds = deviceNodes()
+      .filter((n) => (n.parentId ?? null) !== roomId && before.get(n.id) === roomId)
+      .map((n) => n.id);
+    return { roomId, position: snapped, absorbedDeviceIds, detachedDeviceIds };
+  },
+
+  resize_room: (params) => {
+    const { roomId, width, height } = params as unknown as ResizeRoomParams;
+    const room = requireRoom(roomId);
+    // Mirrors the UI: the room resizer is hidden on locked rooms (RoomNode.tsx).
+    if ((room.data as { locked?: boolean }).locked) {
+      throw new CommandError(
+        `Room "${roomId}" is locked. Unlock it in the editor (right-click → Unlock Room) first.`,
+      );
+    }
+    // Unlike create_room (optional pair, defaults 400x300), a resize always sets both.
+    if (width === undefined || height === undefined) {
+      throw new CommandError("width and height are both required for resize_room.");
+    }
+    const size = validateRoomSize(width, height);
+    if (!size.ok) throw new CommandError(size.error);
+    if (!size.size) throw new CommandError("width and height are both required for resize_room.");
+    // Hoisted to a const: TS narrowing of size.size doesn't survive into the map
+    // closure below.
+    const newSize = size.size;
+    const before = new Map(deviceNodes().map((n) => [n.id, n.parentId ?? null] as const));
+    // The same gesture the UI's resizer drag makes: snapshot at gesture start, write
+    // the size silently — onRoomResizeEnd's own pushUndo then consumes the pending
+    // (pre-resize) snapshot, exactly as it does for a hand drag.
+    st().setPendingUndoSnapshot();
+    useSchematicStore.setState({
+      nodes: st().nodes.map((n) =>
+        n.id === roomId
+          ? {
+              ...n,
+              style: { ...n.style, width: newSize.width, height: newSize.height },
+              // React Flow does NOT re-measure external style writes (found live,
+              // Nov 30 2026): the rendered DOM follows the new style, but
+              // node.measured keeps the old size, so roomSummary (get_schematic),
+              // absRect and the reparent containment math all keep seeing the
+              // pre-resize room. A fresh room's first resize looks correct only
+              // because measured is absent. Write it ourselves; the DOM already
+              // renders at the new size, so any later RF measurement confirms it.
+              measured: { ...n.measured, width: newSize.width, height: newSize.height },
+            }
+          : n,
+      ),
+    });
+    // The resizer's commit (RoomNode.tsx handleResizeEnd → store.onRoomResizeEnd):
+    // reparent membership — children pushed out detach at absolute positions — and
+    // re-align children onto the absolute grid.
+    st().onRoomResizeEnd(roomId);
+    // onRoomResizeEnd's reparent/snap save only when they had updates; the new size
+    // itself must persist regardless (a hand drag saves via onNodesChange).
+    st().saveToLocalStorage();
+    const detachedDeviceIds = deviceNodes()
+      .filter((n) => (n.parentId ?? null) !== roomId && before.get(n.id) === roomId)
+      .map((n) => n.id);
+    return { roomId, size: newSize, detachedDeviceIds };
+  },
+
+  delete_room: (params) => {
+    const { roomId, mode } = params as unknown as DeleteRoomParams;
+    requireRoom(roomId);
+    // Locked rooms stay deletable — the editor's context menu offers both Delete
+    // items on locked rooms too (RoomContextMenu opens via the room header).
+    if (mode !== "keep-children" && mode !== "with-children") {
+      throw new CommandError(
+        'mode is required: "keep-children" (the editor\'s Delete Room — contents ' +
+          'survive, released at absolute positions) or "with-children" (the editor\'s ' +
+          "Delete Room & Contents — everything nested inside is deleted with the room).",
+      );
+    }
+    if (mode === "keep-children") {
+      // Exactly the RoomContextMenu "Delete Room" item: deleteNode → removeSelected
+      // reparents the room's direct children (devices, notes, nested rooms) at
+      // absolute canvas positions, walking the full parent chain.
+      const releasedIds = st().nodes.filter((n) => n.parentId === roomId).map((n) => n.id);
+      st().deleteNode(roomId);
+      return { deleted: true, roomId, mode, releasedIds };
+    }
+    // The "Delete Room & Contents" item: the room plus every nested descendant
+    // (deleteNodeAndChildren collects the same recursive set; we compute it here only
+    // to report what went).
+    const toDelete = new Set<string>([roomId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of st().nodes) {
+        if (!toDelete.has(n.id) && n.parentId && toDelete.has(n.parentId)) {
+          toDelete.add(n.id);
+          changed = true;
+        }
+      }
+    }
+    st().deleteNodeAndChildren(roomId);
+    return { deleted: true, roomId, mode, deletedIds: [...toDelete] };
+  },
+
+  rename_room: (params) => {
+    const { roomId, label } = params as unknown as RenameRoomParams;
+    const room = requireRoom(roomId);
+    if (typeof label !== "string" || label.trim() === "") {
+      throw new CommandError("label is required (a non-empty room name).");
+    }
+    const trimmed = label.trim();
+    // Same no-change rule as the in-room label editor's commit(): renaming to the
+    // current name is ignored — no write, no empty undo step.
+    if (trimmed === (room.data as { label?: string }).label) {
+      return { roomId, label: trimmed, changed: false };
+    }
+    st().updateRoomLabel(roomId, trimmed);
+    return { roomId, label: trimmed, changed: true };
   },
 
   add_note: (params) => {

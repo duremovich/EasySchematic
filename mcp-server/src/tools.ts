@@ -7,7 +7,8 @@
  * Ship-7 "racks / rack elevation" tools (list_racks, create_rack, place_device_in_rack,
  * remove_device_from_rack), the Ship-8 "notes" tools (update_note, delete_note;
  * get_schematic also reports rooms + notes), and the Ship-9 "batch structural" tools
- * (install_card_batch, place_device_in_rack_batch). Each entry is a plain JSON-Schema tool
+ * (install_card_batch, place_device_in_rack_batch), and the four Ship-10 "room edit"
+ * tools (move_room, resize_room, delete_room, rename_room). Each entry is a plain JSON-Schema tool
  * definition; the call is relayed verbatim to the editor over the bridge, which validates
  * and executes it against the live store.
  *
@@ -238,6 +239,68 @@ export const TOOLS: ToolDef[] = [
         y: { type: "number", description: "Optional Y relative to the room's top-left corner (default 16)." },
       },
       required: ["deviceId", "roomId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "move_room",
+    description:
+      "Move a room on the canvas. Its contents travel with it (their positions are room-relative and unchanged). x and y are the room's new top-left position in the same coordinate space get_schematic reports (canvas coordinates, or relative to the parent room when the room is nested), snapped to the grid. Devices that end up inside the moved room are absorbed into it and listed in absorbedDeviceIds (their coordinates become room-relative — re-read them before reusing old positions); ones that fall out are listed in detachedDeviceIds. Locked rooms are refused — unlock the room in the editor first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string", description: "The room id (from get_schematic or create_room)." },
+        x: { type: "number", description: "New top-left X position, same coordinate space get_schematic reports for the room." },
+        y: { type: "number", description: "New top-left Y position, same coordinate space get_schematic reports for the room." },
+      },
+      required: ["roomId", "x", "y"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "resize_room",
+    description:
+      "Resize a room. Both width and height are required (a resize always sets both; minimums 200x150, same as the editor's resizer). Children whose centers fall outside the new bounds are released at absolute canvas positions and listed in detachedDeviceIds — re-read them before reusing old coordinates. Locked rooms are refused — unlock the room in the editor first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string", description: "The room id (from get_schematic or create_room)." },
+        width: { type: "number", description: "New room width (minimum 200)." },
+        height: { type: "number", description: "New room height (minimum 150)." },
+      },
+      required: ["roomId", "width", "height"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_room",
+    description:
+      "Delete a room. mode \"keep-children\" is the editor's Delete Room: the room goes, its contents survive and are released at absolute canvas positions (listed in releasedIds — their coordinates changed, re-read them). mode \"with-children\" is the editor's Delete Room & Contents: the room and everything nested inside it are deleted (listed in deletedIds). Connections between surviving Devices are kept; Connections to deleted Devices go with them. Locked rooms can be deleted, same as in the editor.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string", description: "The room id (from get_schematic or create_room)." },
+        mode: {
+          type: "string",
+          enum: ["keep-children", "with-children"],
+          description: "\"keep-children\": contents survive at absolute positions. \"with-children\": contents are deleted with the room.",
+        },
+      },
+      required: ["roomId", "mode"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "rename_room",
+    description:
+      "Rename a room. The label is trimmed on the way in (same as renaming in the editor); renaming to the same name is a reported no-op. Works on locked rooms too.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string", description: "The room id (from get_schematic or create_room)." },
+        label: { type: "string", description: "The room's new name, shown on the canvas." },
+      },
+      required: ["roomId", "label"],
       additionalProperties: false,
     },
   },
