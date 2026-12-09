@@ -13,7 +13,7 @@
     "build": "tsc",
     "typecheck": "node scripts/sync-protocol.mjs && tsc --noEmit",
     "pretest": "npm run build",
-    "test": "node --test dist/*.test.js"
+    "test": "node --test --test-timeout=60000 dist/*.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.10.0",

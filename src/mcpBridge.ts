@@ -8,9 +8,10 @@
  * listening socket and only connects when the user turns on the Beta setting and
  * supplies the pairing token.
  *
- * Security: the connection is gated by a pairing token (sent in the handshake)
- * and the server additionally checks the request Origin. Both must pass before
- * any command runs.
+ * Security: the connection is gated by a pairing token, proven in a mutual
+ * challenge-response (#448) — the token itself never crosses the socket, and the
+ * server must prove it holds the token before the tab proves anything or runs any
+ * command. The server additionally checks the request Origin.
  */
 import { useEffect } from "react";
 import type { Connection } from "@xyflow/react";
@@ -19,12 +20,17 @@ import { getPortAbsolutePositions } from "./snapUtils";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates } from "./templateApi";
 import { inferRackForm, inferRackHeightU } from "./rackUtils";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
+import { authProof, hasWebCrypto, newNonce, proofMatches, refusalText, WEAK_TOKEN_TEXT } from "./mcp/handshake";
 import {
   DEFAULT_BRIDGE_PORT,
   PROTOCOL_VERSION,
+  HANDSHAKE_TIMEOUT_MS,
+  TAB_AUTH_LABEL,
+  authTranscript,
   MAX_BATCH_ITEMS,
   type CommandType,
-  type BridgeServerMessage,
+  type CommandMessage,
+  type HelloAck,
   type AddDeviceParams,
   type AddDevicesParams,
   type SetDevicePropertyParams,
@@ -1131,7 +1137,14 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 // ---------------------------------------------------------------------------
 // Connection controller — a singleton driven by the useMcpBridge() hook.
 // ---------------------------------------------------------------------------
-class BridgeController {
+export class BridgeController {
+  /** The tab waits a bit longer than the server's own handshake limit, so the
+   *  server's verdict normally arrives first. Overridable for tests. */
+  private readonly handshakeTimeoutMs: number;
+  constructor(handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS + 2000) {
+    this.handshakeTimeoutMs = handshakeTimeoutMs;
+  }
+
   private ws: WebSocket | null = null;
   private enabled = false;
   private token = "";
@@ -1181,8 +1194,19 @@ class BridgeController {
     this.backoffMs = Math.min(this.backoffMs * 2, 15000);
   }
 
+  /**
+   * One connection attempt, running the v3 handshake (see protocol.ts): send our
+   * nonce, verify the server's proof, only then send ours, and only after the
+   * server's ack run commands. Nothing derived from the token is sent to a listener
+   * that hasn't proved it holds the token, and nothing is executed for one.
+   */
   private connect() {
     if (!this.enabled || this.halted) return;
+    if (!hasWebCrypto()) {
+      this.halted = true;
+      setStatus("error", "The AI connection needs a secure page: open EasySchematic over https, or on localhost.");
+      return;
+    }
     setStatus("connecting");
     let ws: WebSocket;
     try {
@@ -1193,26 +1217,109 @@ class BridgeController {
       return;
     }
     this.ws = ws;
+    const token = this.token;
+    const port = this.port;
+    const nonce = newNonce();
+    let stage: "hello" | "verifying" | "awaiting_ack" | "connected" = "hello";
 
+    // Drop this socket with a status message: halt for a refusal or a failed proof
+    // (retrying can't fix it), otherwise retry with backoff.
+    const abandon = (detail: string, halt: boolean) => {
+      clearTimeout(timer);
+      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+      try {
+        ws.close();
+      } catch {
+        /* ignore */
+      }
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (halt) this.halted = true;
+      setStatus("error", detail);
+      if (!halt) this.scheduleReconnect();
+    };
+    const notBridge = `Something on port ${port} answered, but not as the EasySchematic MCP server.`;
+    const timer = setTimeout(() => {
+      if (stage !== "connected") {
+        abandon(`The MCP server on port ${port} didn't finish pairing. Make sure it's the EasySchematic MCP server and up to date.`, false);
+      }
+    }, this.handshakeTimeoutMs);
+
+    // Only what version negotiation and the handshake need: the listener is unverified.
     ws.onopen = () => {
-      ws.send(
-        JSON.stringify({
-          type: "hello",
-          token: this.token,
-          protocolVersion: PROTOCOL_VERSION,
-          clientId: this.clientId,
-          schematicName: st().schematicName,
-        }),
-      );
+      ws.send(JSON.stringify({ type: "hello", protocolVersion: PROTOCOL_VERSION, nonce }));
     };
 
-    ws.onmessage = (ev) => this.onMessage(ev);
+    ws.onmessage = async (ev) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(typeof ev.data === "string" ? ev.data : "");
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
+
+      if (stage === "connected") {
+        if (msg.type === "superseded") {
+          this.halted = true;
+          setStatus("error", "Another tab took the AI connection.");
+        } else if (msg.type === "command") {
+          await this.runCommand(ws, msg as unknown as CommandMessage);
+        }
+        return;
+      }
+
+      if (stage === "hello" && msg.type === "challenge") {
+        stage = "verifying";
+        const serverNonce = msg.nonce;
+        const verified =
+          typeof serverNonce === "string" &&
+          serverNonce !== nonce &&
+          // Bound to the port we dialled, so a real server on another port can't vouch.
+          (await proofMatches(msg.proof, token, authTranscript(TAB_AUTH_LABEL, "server", port, nonce, serverNonce)));
+        // Stopped, restarted, or abandoned (e.g. another message arrived) meanwhile.
+        if (this.ws !== ws) return;
+        if (!verified) {
+          abandon(
+            `Pairing failed: the program on port ${port} couldn't prove it has this pairing token. Copy the token the MCP server printed into the field above again. If it already matches, another program may be using port ${port}.`,
+            true,
+          );
+          return;
+        }
+        const proof = await authProof(token, authTranscript(TAB_AUTH_LABEL, "tab", port, nonce, serverNonce as string));
+        if (this.ws !== ws) return;
+        stage = "awaiting_ack";
+        ws.send(
+          JSON.stringify({ type: "auth", proof, clientId: this.clientId, schematicName: st().schematicName.slice(0, 200) }),
+        );
+        return;
+      }
+
+      if ((stage === "hello" || stage === "awaiting_ack") && msg.type === "hello_ack") {
+        if (msg.ok === true && stage === "awaiting_ack") {
+          stage = "connected";
+          clearTimeout(timer);
+          this.backoffMs = 1000;
+          setStatus("connected", msg.weakToken === true ? WEAK_TOKEN_TEXT : undefined);
+        } else if (msg.ok !== true) {
+          abandon(refusalText(msg as Partial<HelloAck>), true);
+        } else {
+          abandon(notBridge, false);
+        }
+        return;
+      }
+
+      // Anything else before the handshake completes (a command, a second challenge,
+      // a message while we're still verifying) is a protocol violation.
+      abandon(notBridge, false);
+    };
 
     ws.onerror = () => {
       setStatus("error", "Connection error — is the MCP server running?");
     };
 
     ws.onclose = () => {
+      clearTimeout(timer);
       if (this.ws === ws) this.ws = null;
       if (this.enabled && !this.halted) {
         setStatus("connecting", "Reconnecting…");
@@ -1221,44 +1328,22 @@ class BridgeController {
     };
   }
 
-  private async onMessage(ev: MessageEvent) {
-    let msg: BridgeServerMessage;
+  private async runCommand(ws: WebSocket, msg: CommandMessage) {
+    const { requestId, command, params } = msg;
+    const reply = (ok: boolean, payload: { result?: unknown; error?: string }) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", requestId, ok, ...payload }));
+    };
+    const handler = handlers[command];
+    if (!handler) {
+      reply(false, { error: `Unknown command "${command}".` });
+      return;
+    }
     try {
-      msg = JSON.parse(typeof ev.data === "string" ? ev.data : "");
-    } catch {
-      return;
-    }
-    if (msg.type === "hello_ack") {
-      if (msg.ok) {
-        this.backoffMs = 1000;
-        setStatus("connected");
-      } else {
-        this.halted = true;
-        setStatus("error", msg.reason ?? "Pairing refused.");
-      }
-      return;
-    }
-    if (msg.type === "superseded") {
-      this.halted = true;
-      setStatus("error", msg.reason ?? "Another tab took the AI connection.");
-      return;
-    }
-    if (msg.type === "command") {
-      const { requestId, command, params } = msg;
-      const reply = (ok: boolean, payload: { result?: unknown; error?: string }) =>
-        this.ws?.send(JSON.stringify({ type: "response", requestId, ok, ...payload }));
-      const handler = handlers[command];
-      if (!handler) {
-        reply(false, { error: `Unknown command "${command}".` });
-        return;
-      }
-      try {
-        const result = await handler(params ?? {});
-        reply(true, { result });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        reply(false, { error: message });
-      }
+      const result = await handler(params ?? {});
+      reply(true, { result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      reply(false, { error: message });
     }
   }
 }

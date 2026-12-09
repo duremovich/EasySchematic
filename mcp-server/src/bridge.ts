@@ -1,13 +1,15 @@
 import { createServer, STATUS_CODES, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { classifyHandshake, tokensMatch } from "./security.js";
-import { PROTOCOL_VERSION } from "./protocol.generated.js";
+import { authProof, classifyHandshake, isAuthHex, newNonce, proofMatches } from "./security.js";
+import { HANDSHAKE_TIMEOUT_MS, MIN_TOKEN_LENGTH, PROTOCOL_VERSION, TAB_AUTH_LABEL, authTranscript } from "./protocol.generated.js";
 
 export interface BridgeOptions {
   port: number;
   token: string;
   allowedOrigins: string[];
   requestTimeoutMs?: number;
+  /** How long a tab socket may sit unauthenticated (default HANDSHAKE_TIMEOUT_MS). */
+  handshakeTimeoutMs?: number;
   log: (msg: string) => void;
   /** Called every time this instance becomes the port owner — on the first bind
    *  (`takeover` false) and when it takes the port over later (`takeover` true) —
@@ -41,8 +43,19 @@ interface Pending {
  *  which both sides must also agree on since the owner forwards to the tab).
  *  Bumped alongside PROTOCOL_VERSION when the command vocabulary changes: an old
  *  relaying instance would forward commands the app no longer knows (or miss new
- *  ones), so mixed versions refuse to pair with a rebuild message instead. */
-export const PEER_PROTOCOL_VERSION = 2;
+ *  ones), so mixed versions refuse to pair with a rebuild message instead.
+ *  v3: challenge-response relay handshake (#448). */
+export const PEER_PROTOCOL_VERSION = 3;
+/** Transcript label for the relay handshake — distinct from TAB_AUTH_LABEL, so a
+ *  proof made in one handshake type is useless in the other. Relay wire order
+ *  (the owner, i.e. the listener, proves itself first, as in the tab handshake):
+ *    peer -> owner  peer_hello      { protocolVersion, peerProtocol, nonce: Np }
+ *    owner -> peer  peer_challenge  { nonce: No, proof: HMAC(token, T(label, "owner", port, Np, No)) }
+ *    peer -> owner  peer_auth       { proof: HMAC(token, T(label, "peer", port, Np, No)) }
+ *    owner -> peer  peer_hello_ack  { ok: true }   (peer_call / peer_result follow)
+ *  `port`: the one the peer dialled / the owner listens on, so a same-token owner on
+ *  another port can't be relayed through whatever squats on ours. */
+export const PEER_AUTH_LABEL = `easyschematic-mcp/peer-auth/v${PROTOCOL_VERSION}.${PEER_PROTOCOL_VERSION}`;
 /** Max concurrent no-Origin (peer) sockets on the owner, authenticated or not. */
 export const MAX_PEERS = 16;
 /** Max tool calls one peer may have in flight through the owner at once. */
@@ -51,9 +64,11 @@ export const MAX_INFLIGHT_PER_PEER = 32;
 export const MAX_PENDING_TAB = 256;
 /** Max calls a peer instance may have waiting on the owner. */
 export const MAX_PENDING_PEER = 64;
-/** The first (pre-auth) message on a peer socket must be at most this big (checked
- *  after receipt; the hard ws-enforced ceiling on a peer socket is MAX_PEER_CALL_BYTES). */
+/** Each pre-auth message on a peer socket must be at most this big (checked after
+ *  receipt; the hard ws-enforced ceiling on a peer socket is MAX_PEER_CALL_BYTES). */
 export const MAX_PEER_HELLO_BYTES = 4 * 1024;
+/** Same for a tab socket's pre-auth messages (auth carries the schematic name). */
+export const MAX_TAB_HELLO_BYTES = 16 * 1024;
 /** Largest message accepted on a peer socket (a relayed tool call): enforced by ws
  *  as that socket's maxPayload, so nothing bigger is ever buffered. */
 export const MAX_PEER_CALL_BYTES = 1024 * 1024;
@@ -73,6 +88,11 @@ const RETRY_MAX_MS = 30000;
 const CALL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const COMMAND_RE = /^[a-z_]{1,64}$/;
 
+/** A pairing token short enough to be guessable offline (see index.ts). */
+export function isWeakToken(token: string): boolean {
+  return token.length < MIN_TOKEN_LENGTH;
+}
+
 function rawSize(data: WebSocket.RawData): number {
   if (Array.isArray(data)) return data.reduce((n, b) => n + b.length, 0);
   return data instanceof ArrayBuffer ? data.byteLength : data.length;
@@ -87,12 +107,22 @@ function parse(data: WebSocket.RawData): Record<string, unknown> | null {
   }
 }
 
+/** Hello-ack refusal text for a tab older than this server. Pre-v3 tabs display a
+ *  refusal's `reason` verbatim, so this is what an un-reloaded editor shows. */
+const TAB_TOO_OLD =
+  "Your EasySchematic MCP server is newer than this editor. Reload EasySchematic to update it. If it still says this after a reload, the site hasn't been updated yet: run an MCP server from the same release as the site.";
+/** Refusal text for a tab newer than this server (same wording pre-v3 servers used). */
+const SERVER_TOO_OLD = "Protocol version mismatch — update the MCP server.";
+
+/** The relay handshake can't tell a different-token instance from an impostor (both
+ *  fail to prove the token), so the text names the likely case without asserting it. */
+const DIFFERENT_TOKEN =
+  "it could not prove it has this instance's pairing token — most likely another EasySchematic MCP server instance with a different pairing token, so tool calls can't be relayed through it. Give every instance the same EASYSCHEMATIC_MCP_TOKEN, or stop the extra one";
+
 /** Fixed-text explanation for a peer_hello_ack refusal (the owner's own text is
  *  untrusted — whatever holds the port wrote it). */
 function refusalReason(reason: unknown): string {
-  if (reason === "invalid pairing token") {
-    return "another EasySchematic MCP server instance is running there with a different pairing token, so tool calls can't be relayed through it. Give every instance the same EASYSCHEMATIC_MCP_TOKEN, or stop the extra one";
-  }
+  if (reason === "invalid pairing token") return DIFFERENT_TOKEN;
   if (typeof reason === "string" && reason.startsWith("version mismatch")) {
     return "another EasySchematic MCP server instance is running there from a different version — rebuild both from the same version, or stop the extra one";
   }
@@ -103,16 +133,22 @@ type PeerConnectResult = { ok: true; ws: WebSocket } | { ok: false; reason: stri
 
 /**
  * Hosts the localhost WebSocket the editor dials into, and relays MCP tool calls
- * to the single bound tab. Enforces the token + origin handshake and a one-active-
- * connection model (a new authenticated tab supersedes the previous one).
+ * to the single bound tab. Enforces the origin check plus the mutual challenge-response
+ * handshake (see protocol.ts) and a one-active-connection model (a new authenticated
+ * tab supersedes the previous one).
  *
  * If the port is already held (a second instance of this server — Claude desktop
  * starts two), the instance becomes a *peer*: it dials the owner as a localhost
- * client with no Origin header, proves itself with the same pairing token
- * (`peer_hello`), and relays its tool calls (`peer_call` / `peer_result`) through
+ * client with no Origin header, runs the relay challenge-response with the same
+ * pairing token (PEER_AUTH_LABEL), and relays its tool calls (`peer_call` / `peer_result`) through
  * the owner to the tab. If the owner goes away the peer retries binding the port
  * itself, with backoff.
  */
+/** A port the bridge can listen on and bind into its handshake proofs. */
+export function isValidBridgePort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
 export class AppBridge {
   /** Owner side: the HTTP server holding the port, and one ws server per socket
    *  kind so each gets its own maxPayload (peers: 1 MiB, tabs: 64 MiB). */
@@ -135,14 +171,21 @@ export class AppBridge {
 
   /** Owner side: every no-Origin socket (authenticated or not). */
   private readonly peerSockets = new Set<WebSocket>();
-  private lastPeerRejectLog = 0;
+  private readonly lastHandshakeFailureLog = new Map<"tab" | "peer", number>();
 
   /** Peer side: our socket to the owner and our calls awaiting its results. */
   private ownerSocket: WebSocket | null = null;
   private readonly peerPending = new Map<string, Pending>();
   private peerSeq = 0;
 
-  constructor(private readonly opts: BridgeOptions) {}
+  constructor(private readonly opts: BridgeOptions) {
+    // Every handshake MACs this port (authTranscript), so it must be a real, fixed
+    // port: refuse 0 (ephemeral) or an out-of-range value here, at construction,
+    // rather than letting authTranscript throw inside a socket message listener.
+    if (!isValidBridgePort(opts.port)) {
+      throw new RangeError(`Invalid EasySchematic MCP bridge port: ${opts.port} (must be an integer 1-65535).`);
+    }
+  }
 
   /** Bind the port (or, if it's taken, connect to the holder as a peer). Resolves
    *  once the first attempt has a definite outcome — see `mode`. */
@@ -358,28 +401,71 @@ export class AppBridge {
       ws.close();
       return;
     }
-    let helloed = false;
+    // "hello": waiting for the tab's nonce; "auth": our challenge is out, waiting for
+    // the tab's proof; "bound": authenticated. The nonces live only for one attempt.
+    let stage: "hello" | "auth" | "bound" = "hello";
+    let tabNonce = "";
+    let serverNonce = "";
+    const handshakeTimer = setTimeout(() => {
+      if (stage !== "bound") ws.terminate();
+    }, this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS);
+    const refuse = (ack: Record<string, unknown>) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "hello_ack", ok: false, ...ack }));
+      ws.close();
+    };
 
     ws.on("message", (data: WebSocket.RawData) => {
+      if (stage !== "bound" && rawSize(data) > MAX_TAB_HELLO_BYTES) {
+        ws.terminate();
+        return;
+      }
       const msg = parse(data);
       if (!msg) return;
 
-      if (!helloed) {
+      if (stage === "hello") {
         if (msg.type !== "hello") {
           ws.close();
           return;
         }
+        // Checked before anything else, so a pre-v3 tab's `hello` (which carries the
+        // raw token) is refused without its token ever being read.
         if (msg.protocolVersion !== PROTOCOL_VERSION) {
-          ws.send(JSON.stringify({ type: "hello_ack", ok: false, reason: "Protocol version mismatch — update the MCP server." }));
+          const tabOlder = typeof msg.protocolVersion !== "number" || msg.protocolVersion < PROTOCOL_VERSION;
+          this.opts.log(
+            tabOlder
+              ? "Refused an EasySchematic tab running an older bridge protocol — it needs a reload (or this server is newer than the site)."
+              : "Refused an EasySchematic tab running a newer bridge protocol — update this MCP server.",
+          );
+          refuse({ code: "version", protocolVersion: PROTOCOL_VERSION, reason: tabOlder ? TAB_TOO_OLD : SERVER_TOO_OLD });
+          return;
+        }
+        if (!isAuthHex(msg.nonce)) {
           ws.close();
           return;
         }
-        if (!tokensMatch(String(msg.token ?? ""), this.opts.token)) {
-          ws.send(JSON.stringify({ type: "hello_ack", ok: false, reason: "Invalid pairing token." }));
+        tabNonce = msg.nonce;
+        serverNonce = newNonce();
+        stage = "auth";
+        // Bound to the port we actually listen on (see authTranscript).
+        const proof = authProof(this.opts.token, authTranscript(TAB_AUTH_LABEL, "server", this.opts.port, tabNonce, serverNonce));
+        ws.send(JSON.stringify({ type: "challenge", nonce: serverNonce, proof }));
+        return;
+      }
+
+      if (stage === "auth") {
+        if (msg.type !== "auth") {
           ws.close();
           return;
         }
-        helloed = true;
+        const ok = proofMatches(msg.proof, this.opts.token, authTranscript(TAB_AUTH_LABEL, "tab", this.opts.port, tabNonce, serverNonce));
+        tabNonce = serverNonce = "";
+        if (!ok) {
+          this.logHandshakeFailure("tab", "Rejected an EasySchematic tab: its pairing proof didn't verify.");
+          refuse({ code: "auth", reason: "Pairing failed." });
+          return;
+        }
+        stage = "bound";
+        clearTimeout(handshakeTimer);
         // Single active binding: supersede any previously bound tab.
         if (this.active && this.active !== ws) {
           try {
@@ -391,8 +477,10 @@ export class AppBridge {
           this.rejectAll(this.pending, new Error("Connection superseded by a new tab."));
         }
         this.active = ws;
-        ws.send(JSON.stringify({ type: "hello_ack", ok: true }));
-        this.opts.log(`EasySchematic connected (schematic: ${String(msg.schematicName ?? "untitled")}).`);
+        ws.send(JSON.stringify({ type: "hello_ack", ok: true, ...(isWeakToken(this.opts.token) ? { weakToken: true } : {}) }));
+        // Tab details arrive only in `auth`, i.e. after we proved ourselves.
+        const schematicName = typeof msg.schematicName === "string" && msg.schematicName ? msg.schematicName.slice(0, 200) : "untitled";
+        this.opts.log(`EasySchematic connected (schematic: ${schematicName}).`);
         return;
       }
 
@@ -407,6 +495,14 @@ export class AppBridge {
     });
 
     ws.on("close", () => {
+      clearTimeout(handshakeTimer);
+      // A v3 tab that can't verify our proof (its token differs) just hangs up.
+      if (stage === "auth") {
+        this.logHandshakeFailure(
+          "tab",
+          "An EasySchematic tab hung up during pairing — its pairing token probably doesn't match this server's (Preferences → AI (Beta)).",
+        );
+      }
       if (this.active === ws) {
         this.active = null;
         this.rejectAll(this.pending, new Error("EasySchematic disconnected."));
@@ -418,11 +514,21 @@ export class AppBridge {
     });
   }
 
+  /** Log a failed pairing at most once a minute: a mismatched instance retries with
+   *  backoff, and anything local can open sockets in a loop. */
+  private logHandshakeFailure(kind: "tab" | "peer", msg: string): void {
+    const now = Date.now();
+    if (now - (this.lastHandshakeFailureLog.get(kind) ?? 0) < 60_000) return;
+    this.lastHandshakeFailureLog.set(kind, now);
+    this.opts.log(`${msg} (Logged at most once a minute.)`);
+  }
+
   /**
-   * A no-Origin loopback socket: only ever a peer instance, never a tab. It must
-   * send a valid `peer_hello` (token, constant-time compared) as its first message
-   * within PEER_HELLO_TIMEOUT_MS; afterwards it may only send `peer_call`s, whose
-   * results go back on this socket alone, keyed by the peer's own call id.
+   * A no-Origin loopback socket: only ever a peer instance, never a tab. Within
+   * PEER_HELLO_TIMEOUT_MS it must complete the relay challenge-response (peer_hello →
+   * our peer_challenge → its peer_auth, proof constant-time compared); afterwards it
+   * may only send `peer_call`s, whose results go back on this socket alone, keyed by
+   * the peer's own call id.
    */
   private onPeerConnection(ws: WebSocket): void {
     ws.on("error", () => {
@@ -435,6 +541,9 @@ export class AppBridge {
     }
     this.peerSockets.add(ws);
     let authed = false;
+    let challenged = false;
+    let peerNonce = "";
+    let ownerNonce = "";
     const inflight = new Set<string>();
     const helloTimer = setTimeout(() => {
       if (!authed) ws.terminate();
@@ -452,22 +561,37 @@ export class AppBridge {
           return;
         }
         const msg = parse(data);
-        if (!msg || msg.type !== "peer_hello") {
-          ws.close();
-          return;
-        }
-        if (msg.protocolVersion !== PROTOCOL_VERSION || msg.peerProtocol !== PEER_PROTOCOL_VERSION) {
-          sendIfOpen({ type: "peer_hello_ack", ok: false, reason: "version mismatch — rebuild both MCP server instances from the same version" });
-          ws.close();
-          return;
-        }
-        if (!tokensMatch(typeof msg.token === "string" ? msg.token : "", this.opts.token)) {
-          // A mismatched instance retries with backoff — don't log every attempt.
-          const now = Date.now();
-          if (now - this.lastPeerRejectLog > 60_000) {
-            this.lastPeerRejectLog = now;
-            this.opts.log("Rejected another EasySchematic MCP server instance: invalid pairing token (it keeps retrying; logged at most once a minute).");
+        if (!challenged) {
+          if (!msg || msg.type !== "peer_hello") {
+            ws.close();
+            return;
           }
+          // Versions first: a pre-v3 peer_hello carries the raw token, which is
+          // never read.
+          if (msg.protocolVersion !== PROTOCOL_VERSION || msg.peerProtocol !== PEER_PROTOCOL_VERSION) {
+            sendIfOpen({ type: "peer_hello_ack", ok: false, reason: "version mismatch — rebuild both MCP server instances from the same version" });
+            ws.close();
+            return;
+          }
+          if (!isAuthHex(msg.nonce)) {
+            ws.close();
+            return;
+          }
+          peerNonce = msg.nonce;
+          ownerNonce = newNonce();
+          challenged = true;
+          const proof = authProof(this.opts.token, authTranscript(PEER_AUTH_LABEL, "owner", this.opts.port, peerNonce, ownerNonce));
+          sendIfOpen({ type: "peer_challenge", nonce: ownerNonce, proof });
+          return;
+        }
+        if (!msg || msg.type !== "peer_auth") {
+          ws.close();
+          return;
+        }
+        const ok = proofMatches(msg.proof, this.opts.token, authTranscript(PEER_AUTH_LABEL, "peer", this.opts.port, peerNonce, ownerNonce));
+        peerNonce = ownerNonce = "";
+        if (!ok) {
+          this.logHandshakeFailure("peer", "Rejected another EasySchematic MCP server instance: its pairing proof didn't verify.");
           sendIfOpen({ type: "peer_hello_ack", ok: false, reason: "invalid pairing token" });
           ws.close();
           return;
@@ -516,6 +640,14 @@ export class AppBridge {
       this.peerSockets.delete(ws);
       inflight.clear();
       if (authed) this.opts.log("A relay peer instance disconnected.");
+      // A peer that can't verify our proof (different token) just hangs up — and
+      // keeps retrying with backoff.
+      else if (challenged && peerNonce) {
+        this.logHandshakeFailure(
+          "peer",
+          "Another EasySchematic MCP server instance hung up during the relay handshake — it probably has a different pairing token (EASYSCHEMATIC_MCP_TOKEN).",
+        );
+      }
     });
   }
 
@@ -552,19 +684,37 @@ export class AppBridge {
       ws.on("unexpected-response", (_req, res) =>
         finish({ ok: false, reason: `${notBridge} — it answered HTTP ${res.statusCode}` }),
       );
+      // Single-use: one nonce per dial. Nothing derived from the token is sent until
+      // the port holder has proved it holds the token (peer_challenge).
+      const peerNonce = newNonce();
+      let ownerVerified = false;
       ws.on("open", () => {
-        ws.send(
-          JSON.stringify({ type: "peer_hello", token: this.opts.token, protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION }),
-        );
+        ws.send(JSON.stringify({ type: "peer_hello", protocolVersion: PROTOCOL_VERSION, peerProtocol: PEER_PROTOCOL_VERSION, nonce: peerNonce }));
       });
       ws.on("message", (data) => {
         const msg = parse(data);
+        if (msg && msg.type === "peer_challenge" && !ownerVerified) {
+          const ownerNonce = msg.nonce;
+          if (
+            !isAuthHex(ownerNonce) ||
+            ownerNonce === peerNonce ||
+            !proofMatches(msg.proof, this.opts.token, authTranscript(PEER_AUTH_LABEL, "owner", port, peerNonce, ownerNonce))
+          ) {
+            finish({ ok: false, reason: DIFFERENT_TOKEN });
+            return;
+          }
+          ownerVerified = true;
+          const proof = authProof(this.opts.token, authTranscript(PEER_AUTH_LABEL, "peer", port, peerNonce, ownerNonce));
+          ws.send(JSON.stringify({ type: "peer_auth", proof }));
+          return;
+        }
         if (!msg || msg.type !== "peer_hello_ack") {
           finish({ ok: false, reason: `${notBridge} — unexpected reply to the relay handshake` });
           return;
         }
         if (msg.ok === true) {
-          finish({ ok: true, ws });
+          // Only an owner that has proved itself can accept us.
+          finish(ownerVerified ? { ok: true, ws } : { ok: false, reason: `${notBridge} — unexpected reply to the relay handshake` });
           return;
         }
         // Never splice the port holder's text into our errors (it lands in the

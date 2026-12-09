@@ -18,15 +18,25 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { AppBridge } from "./bridge.js";
+import { AppBridge, isValidBridgePort, isWeakToken } from "./bridge.js";
 import { TOOLS } from "./tools.js";
 import { PROMPTS, getPrompt, SERVER_INSTRUCTIONS } from "./prompts.js";
-import { DEFAULT_BRIDGE_PORT } from "./protocol.generated.js";
+import { DEFAULT_BRIDGE_PORT, MIN_TOKEN_LENGTH } from "./protocol.generated.js";
 
 const log = (msg: string) => process.stderr.write(`[easyschematic-mcp] ${msg}\n`);
 
 const port = Number(process.env.EASYSCHEMATIC_MCP_PORT) || DEFAULT_BRIDGE_PORT;
+if (!isValidBridgePort(port)) {
+  log(`EASYSCHEMATIC_MCP_PORT must be a port number from 1 to 65535 (got ${JSON.stringify(process.env.EASYSCHEMATIC_MCP_PORT)}).`);
+  process.exit(1);
+}
 const token = process.env.EASYSCHEMATIC_MCP_TOKEN || randomBytes(16).toString("hex");
+// Anything local that can open a socket to the port gets one HMAC of the token per
+// connection to guess against offline, so a short chosen token is weak (the default
+// is 128 random bits). The paired editor shows the same warning (hello_ack.weakToken).
+if (isWeakToken(token)) {
+  log(`Warning: EASYSCHEMATIC_MCP_TOKEN is short. Use a long random value (${MIN_TOKEN_LENGTH}+ characters) — it is the bridge's only secret.`);
+}
 const allowedOrigins = (process.env.EASYSCHEMATIC_MCP_ORIGINS || "")
   .split(",")
   .map((s) => s.trim())

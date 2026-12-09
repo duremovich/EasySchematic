@@ -19,8 +19,15 @@ Claude (MCP client)  ──stdio──▶  easyschematic-mcp  ──ws://127.0.0
 ```
 
 The server never listens on the public network — the WebSocket binds to
-`127.0.0.1` only — and a tab must present a **pairing token** (and an allowed
-Origin) before any command runs.
+`127.0.0.1` only — and a tab must come from an allowed Origin and prove it holds
+the **pairing token** before any command runs. The token itself never crosses the
+socket: the two sides run a challenge-response (each sends a random nonce and
+answers with an HMAC-SHA-256 keyed by the token), and the server proves itself
+first. A program that grabbed the port never receives the token or anything
+derived from it (only the protocol version and a random nonce, nothing about the
+tab or the schematic), and the tab runs no commands for it. The proofs also
+cover the port number, so a real server on a different port can't be used to
+vouch for whatever sits on this one.
 
 ## Build
 
@@ -45,7 +52,7 @@ on. If the port is already taken, it says so instead (see *More than one instanc
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `EASYSCHEMATIC_MCP_PORT` | `8765` | WebSocket port (must match the app's setting). |
-| `EASYSCHEMATIC_MCP_TOKEN` | random | Fixed pairing token (otherwise a new one each run). |
+| `EASYSCHEMATIC_MCP_TOKEN` | random | Fixed pairing token (otherwise a new one each run). Use a long random value; under 16 characters, the server logs a warning and the editor shows one under its status. |
 | `EASYSCHEMATIC_MCP_ORIGINS` | — | Comma-separated extra allowed Origins for self-hosted editors on a non-localhost domain. |
 
 ### More than one instance
@@ -68,7 +75,30 @@ is connected". It keeps retrying in the background.
 
 Relaying instances are accepted only from `127.0.0.1`, only without an Origin
 header (browsers always send one, so a web page can't pose as an instance), and
-only after the pairing token matches. They can never bind as the editor tab.
+only after the same kind of challenge-response proves both hold the same token
+(the instance holding the port proves itself first). They can never bind as the
+editor tab.
+
+### Keep the server and the editor on the same version
+
+The editor and the server speak a versioned bridge protocol, and a mismatched pair
+refuses to connect with a message saying which side to update, instead of failing
+silently. Protocol 3 (the challenge-response handshake) does not pair with
+earlier versions in either direction:
+
+- **Server older than the editor:** the editor shows *"Your EasySchematic MCP
+  server is older than this editor"*. Pull the latest EasySchematic, run
+  `npm run build` here, and restart your AI assistant.
+- **Server newer than the editor:** the editor shows *"Your EasySchematic MCP
+  server is newer than this editor. Reload EasySchematic…"*. Reload the tab. If that doesn't help, the site
+  hasn't been updated yet: use an MCP server from the same release as the site.
+- **Two server instances from different versions:** the extra instance's tool
+  calls fail with "from a different version — rebuild both".
+
+The handshake needs WebCrypto, which browsers only offer on secure pages:
+easyschematic.live, `http://localhost`, and `http://127.0.0.1` all qualify. A
+self-hosted editor served over plain `http` from another address does not —
+put it behind https (see the self-hosting docs).
 
 ## Connect the editor
 
@@ -123,7 +153,7 @@ The text lives in `src/prompts.ts`.
 
 ```bash
 npm run typecheck   # regenerate protocol + tsc --noEmit
-npm test            # build + node --test (origin/token, multi-instance relay tests)
+npm test            # build + node --test (origin, handshake, multi-instance relay tests)
 ```
 
 The wire protocol is defined once in `../src/mcp/protocol.ts` and copied here as

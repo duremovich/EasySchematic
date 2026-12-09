@@ -19,8 +19,8 @@ export default function AiAssistantPage() {
         <em>MCP server</em> runs on your own computer. The assistant talks to that
         server, and the server talks to your open EasySchematic tab over a
         connection that stays on your machine (<code>127.0.0.1</code> only). Your
-        drawing is reachable only while you turn the setting on, and only after a
-        one-time <strong>pairing token</strong> is matched.
+        drawing is reachable only while you turn the setting on, and only after
+        both sides prove they share the same <strong>pairing token</strong>.
       </div>
 
       <h2>1. Start the MCP server</h2>
@@ -91,6 +91,34 @@ node dist/index.js`}</code>
         Only one tab is connected at a time — the most recent tab where you turn
         the setting on takes over, and any earlier tab shows <em>Not connected</em>.
       </p>
+
+      <p>
+        If the status shows an error instead, the message says what to do:
+      </p>
+      <ul>
+        <li>
+          <em>“Pairing failed”</em> — the token in Preferences doesn't match the
+          one the server printed. Copy it again. If it already matches, another
+          program may be using the port. The port in Preferences must be the
+          server's own port; forwarding one port to another isn't supported.
+        </li>
+        <li>
+          <em>“Your EasySchematic MCP server is older than this editor”</em> —
+          pull the latest EasySchematic, run <code>npm run build</code> in{" "}
+          <code>mcp-server</code>, and restart your assistant.
+        </li>
+        <li>
+          <em>“Your EasySchematic MCP server is newer than this editor”</em> —
+          reload the EasySchematic tab. If that doesn't help, the site hasn't been
+          updated yet, so use a server from the same release as the site.
+        </li>
+        <li>
+          <em>“needs a secure page”</em> — the connection only works when
+          EasySchematic is opened over <code>https</code> or on{" "}
+          <code>localhost</code>. A self-hosted copy on a plain{" "}
+          <code>http</code> address needs to go behind https.
+        </li>
+      </ul>
 
       <h2>3. Register the server with your assistant</h2>
 
@@ -219,9 +247,15 @@ node dist/index.js`}</code>
         role="note"
       >
         <strong>Security:</strong> the connection never leaves your computer, is
-        off until you enable it, and requires the pairing token. If you self-host
-        EasySchematic on a non-localhost address, set{" "}
-        <code>EASYSCHEMATIC_MCP_ORIGINS</code> on the server to allow that origin.
+        off until you enable it, and requires the pairing token. The token is
+        never sent over the connection: the editor and the server each prove they
+        have it, and the server goes first. So the editor never hands the token
+        to, or takes instructions from, a program that can't prove it has it, and
+        tells it nothing about you or your schematic. If you set your own token,
+        make it long and random (EasySchematic warns under its status if it's
+        short). If you self-host EasySchematic on
+        a non-localhost address, set <code>EASYSCHEMATIC_MCP_ORIGINS</code> on the
+        server to allow that origin.
       </div>
     </>
   );

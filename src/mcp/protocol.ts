@@ -7,7 +7,7 @@
  *
  * It MUST stay dependency-free (no imports from the rest of `src/`) so the server's
  * own TypeScript build can include this exact file without pulling in the app. Keep it
- * to plain types + constants.
+ * to plain types + constants (plus the one pure transcript builder both sides MAC).
  */
 
 /** Default localhost port the MCP server listens on and the app dials. Both sides
@@ -16,8 +16,10 @@ export const DEFAULT_BRIDGE_PORT = 8765;
 
 /** Bumped when the message shapes change incompatibly, so a mismatched server/app pair
  *  refuses to pair instead of misbehaving. v2: the four Ship-10 "room edit" tools
- *  (move_room, resize_room, delete_room, rename_room) join the command set. */
-export const PROTOCOL_VERSION = 2;
+ *  (move_room, resize_room, delete_room, rename_room) join the command set. v3: the
+ *  handshake becomes a mutual HMAC challenge-response, so the pairing token never
+ *  crosses the socket and the server proves itself to the tab first (#448). */
+export const PROTOCOL_VERSION = 3;
 
 /** The bridge tools: the eight Ship-1 "working core" tools, the two Ship-2
  *  "editing & layout" tools (move_device, delete_connection), the two Ship-3
@@ -76,17 +78,79 @@ export type PortFace = "in" | "out" | "rear" | "front";
 export const RACK_TYPES = ["floor-19", "wall-mount", "desktop", "open-2post", "open-4post"] as const;
 
 // ---------------------------------------------------------------------------
-// App -> server: handshake. The app proves it is the real editor (token) and the
-// server validates token + Origin before accepting any commands.
+// Handshake (v3, #448): mutual challenge-response. Neither side ever sends the
+// pairing token; each proves it holds it with HMAC-SHA-256 (key = the token's UTF-8
+// bytes, message = authTranscript(...)). Order on the wire:
+//
+//   tab -> server  hello      { protocolVersion, nonce: Nt }
+//   server -> tab  challenge  { nonce: Ns, proof: HMAC(token, T(TAB_AUTH_LABEL, "server", port, Nt, Ns)) }
+//   tab -> server  auth       { proof: HMAC(token, T(TAB_AUTH_LABEL, "tab", port, Nt, Ns)), clientId, schematicName? }
+//   server -> tab  hello_ack  { ok: true, weakToken? }      (commands may follow)
+//
+// The listener (server) proves itself first, so the tab sends nothing until the
+// listener has shown it holds the token: whatever squats on the port learns only
+// the protocol version and a random nonce. Everything else (tab id, schematic name)
+// rides in `auth`, after the server is verified. `port` is the port each side
+// believes the connection is on (the tab: the port it dialled; the server: the port
+// it listens on), so a real server on another port can't be used as a proof oracle
+// by something relaying from the port the tab dials. `hello` is still the first
+// message and still carries `protocolVersion`, so a pre-v3 server answers it with its
+// own "version mismatch" refusal instead of hanging. The instance-to-instance relay
+// handshake (mcp-server/src/bridge.ts) has the same shape under its own label/roles.
 // ---------------------------------------------------------------------------
+
+/** Random bytes per nonce. Nonces and proofs travel as 64 lowercase hex chars. */
+export const AUTH_NONCE_BYTES = 32;
+/** The wire format of a nonce or a proof (32 bytes, lowercase hex). */
+export const AUTH_HEX_RE = /^[0-9a-f]{64}$/;
+/** Transcript label for the tab <-> server handshake. The relay handshake uses a
+ *  different label, so a proof made for one can never satisfy the other. */
+export const TAB_AUTH_LABEL = `easyschematic-mcp/tab-auth/v${PROTOCOL_VERSION}`;
+/** How long the server lets a socket sit unauthenticated. The tab waits a little
+ *  longer for the whole handshake before giving up and retrying. */
+export const HANDSHAKE_TIMEOUT_MS = 5000;
+/** Tokens shorter than this get a warning (server log and the editor's status). */
+export const MIN_TOKEN_LENGTH = 16;
+
+/**
+ * The exact string each side MACs. Binds the handshake type + protocol version (the
+ * label), the prover's role, the loopback port of the connection, and both nonces
+ * (dialer's first), so a proof can't be reflected to its sender, replayed on another
+ * connection, relayed from a server on another port, or reused across roles or
+ * handshake types. Every field is fixed-format (constant label/role, port as exactly
+ * 5 zero-padded digits, 64-hex nonces), so the newline-joined encoding is unambiguous.
+ * The host isn't bound: both sides only ever use 127.0.0.1, so it carries no
+ * information, and only one process can hold 127.0.0.1:port.
+ */
+export function authTranscript(label: string, role: string, port: number, dialerNonce: string, listenerNonce: string): string {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new RangeError(`Invalid bridge port: ${port}`);
+  return `${label}\nrole=${role}\nport=${String(port).padStart(5, "0")}\ndialer=${dialerNonce}\nlistener=${listenerNonce}`;
+}
+
+/** Tab -> server: opens the handshake. Carries no secret and nothing about the
+ *  tab or the schematic: whoever answers hasn't proved itself yet. */
 export interface HelloMessage {
   type: "hello";
-  /** Pairing token the user copied from the server into the app's Preferences. */
-  token: string;
   protocolVersion: number;
-  /** Stable id for this browser tab, so the server can report which tab is bound. */
+  /** The tab's fresh random nonce (AUTH_HEX_RE). */
+  nonce: string;
+}
+
+/** Server -> tab: the server's fresh nonce and its proof (role "server"). */
+export interface ChallengeMessage {
+  type: "challenge";
+  nonce: string;
+  proof: string;
+}
+
+/** Tab -> server: the tab's proof (role "tab"), sent only once the server's verified,
+ *  plus the tab details that used to ride in `hello`. */
+export interface AuthMessage {
+  type: "auth";
+  proof: string;
+  /** Random per-tab id (crypto.randomUUID); no user data. */
   clientId: string;
-  /** Human-friendly name of the open schematic, surfaced to Claude. */
+  /** Human-friendly name of the open schematic, surfaced in the server log. */
   schematicName?: string;
 }
 
@@ -94,7 +158,17 @@ export interface HelloMessage {
 export interface HelloAck {
   type: "hello_ack";
   ok: boolean;
-  /** When ok=false, why pairing was refused (bad token, version mismatch, etc.). */
+  /** On a refusal: "version" (protocol mismatch) or "auth" (proof rejected). Pre-v3
+   *  servers never send it. */
+  code?: "version" | "auth";
+  /** On success: the server's pairing token is short (a user-chosen
+   *  EASYSCHEMATIC_MCP_TOKEN under MIN_TOKEN_LENGTH), so the tab can warn. */
+  weakToken?: boolean;
+  /** On a version refusal, the server's PROTOCOL_VERSION, so the tab can tell which
+   *  side is out of date. */
+  protocolVersion?: number;
+  /** Why pairing was refused. Shown as-is by pre-v3 tabs; a v3 tab shows its own
+   *  fixed text instead (before the handshake completes the sender is unverified). */
   reason?: string;
 }
 
@@ -123,9 +197,9 @@ export interface SupersededMessage {
 }
 
 /** Messages the app may send to the server. */
-export type BridgeClientMessage = HelloMessage | ResponseMessage;
+export type BridgeClientMessage = HelloMessage | AuthMessage | ResponseMessage;
 /** Messages the server may send to the app. */
-export type BridgeServerMessage = HelloAck | CommandMessage | SupersededMessage;
+export type BridgeServerMessage = ChallengeMessage | HelloAck | CommandMessage | SupersededMessage;
 
 // ---------------------------------------------------------------------------
 // Tool parameter shapes (documented contract; validated on both ends).
