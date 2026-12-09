@@ -37,6 +37,7 @@ import ViewOptionsPanel from "./components/ViewOptionsPanel";
 import MenuBar from "./components/MenuBar";
 import EdgeContextMenu from "./components/EdgeContextMenu";
 import IncompatibleConnectionDialog from "./components/IncompatibleConnectionDialog";
+import SelfConnectionDialog from "./components/SelfConnectionDialog";
 import PortEditConflictDialog from "./components/PortEditConflictDialog";
 import DeviceSwapDialog from "./components/DeviceSwapDialog";
 import MobileGate from "./components/MobileGate";
@@ -261,7 +262,7 @@ function SchematicCanvas() {
     edges,
     onNodesChange,
     onEdgesChange,
-    onConnect,
+    connectOrExplain,
     isValidConnection,
     addDevice,
     addRoom,
@@ -280,7 +281,7 @@ function SchematicCanvas() {
       edges: s.edges,
       onNodesChange: s.onNodesChange,
       onEdgesChange: s.onEdgesChange,
-      onConnect: s.onConnect,
+      connectOrExplain: s.connectOrExplain,
       isValidConnection: s.isValidConnection,
       addDevice: s.addDevice,
       addRoom: s.addRoom,
@@ -1000,7 +1001,8 @@ function SchematicCanvas() {
     (oldEdge: Edge, newConnection: Connection) => {
       reconnectingRef.current = false;
       const state = useSchematicStore.getState();
-      if (state.reconnectConnectionEnd(oldEdge, newConnection) === "stub-label-end") {
+      // A re-route that would loop the device back to itself asks first (#380).
+      if (state.reconnectOrConfirm(oldEdge, newConnection) === "stub-label-end") {
         state.addToast(STUB_TAG_END_MSG, "info");
       }
     },
@@ -1310,7 +1312,7 @@ function SchematicCanvas() {
         if (!h.id) continue;
         const connection = connectionBetween(from, { nodeId, handleId: h.id });
         if (state.isValidConnection(connection)) {
-          state.onConnect(connection);
+          state.connectOrExplain(connection);
           return;
         }
       }
@@ -1780,8 +1782,10 @@ function SchematicCanvas() {
       onConnect={(connection) => {
         // React Flow validated and accepted this one; the end handlers must not
         // re-check it once the port is occupied and re-enter the mismatch branch.
+        // connectOrExplain rather than onConnect so a loop back to the same device asks
+        // first (#380).
         connectHandledRef.current = true;
-        onConnect(connection);
+        connectOrExplain(connection);
         clearClickConnect();
       }}
       onConnectStart={onConnectStart}
@@ -2198,6 +2202,7 @@ export default function App() {
       <TextStubContextMenu />
       <PortContextMenu />
       <IncompatibleConnectionDialog />
+      <SelfConnectionDialog />
       <PortEditConflictDialog />
       <DeviceSwapDialog />
       <MobileGate />

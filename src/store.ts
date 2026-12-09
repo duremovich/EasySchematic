@@ -424,7 +424,9 @@ interface SchematicState {
   /** Why isValidConnection refuses this connection, or null when it doesn't (#439). */
   explainConnectionRefusal: (connection: Connection) => ConnectionRefusal | null;
   /** onConnect for a release the user aimed at a port. When the store refuses it
-   *  outright (no connection, no adapter, no dialog), a toast says why (#439).
+   *  outright (no connection, no adapter, no dialog), a toast says why (#439). A
+   *  connection from a device to itself asks first (#380) — onConnect itself never
+   *  does, so programmatic callers (the assistant's tools) are never held by a prompt.
    *  `rerouting` words it for a re-route drag, which goes on to act on the original
    *  connection itself, so the toast must not read as "nothing changed". */
   connectOrExplain: (connection: Connection, opts?: { rerouting?: boolean }) => void;
@@ -776,6 +778,23 @@ interface SchematicState {
   } | null;
   dismissIncompatibleDialog: () => void;
   forceIncompatibleConnection: () => void;
+
+  // Self-connection prompt (#380): a drawn or re-routed connection between two ports of
+  // one device waits here for "Connect <device> to itself?" before it is made.
+  pendingSelfConnection: {
+    connection: Connection;
+    /** Set when the prompt came from re-routing this existing connection's end. */
+    reconnectEdge?: Edge;
+  } | null;
+  /** True when this connection loops a device back to itself and the canvas should ask
+   *  first. A patch panel's front-to-front patch cable is a pass-through connection and
+   *  never asks; neither does anything connectionRefusal refuses. */
+  needsSelfConnectionConfirm: (connection: Connection) => boolean;
+  /** Re-route `oldEdge` to `connection`, asking first when that makes a new self-loop.
+   *  Programmatic callers use reconnectConnectionEnd directly. */
+  reconnectOrConfirm: (oldEdge: Edge, connection: Connection) => ReconnectOutcome | "pending";
+  confirmSelfConnection: () => void;
+  dismissSelfConnection: () => void;
   /** Returns false when a replace-mode insertion could not resolve both adapter
    *  legs, in which case nothing was committed (#306). */
   insertAdapterBetween: (template: DeviceTemplate) => boolean;
@@ -2179,6 +2198,22 @@ function faceConnector(port: Port, handle: string | null | undefined): Connector
     : port.connectorType;
 }
 
+/** A valid connection between two ordinary ports of one device — the self-loop the
+ *  canvas confirms before making (#380). A patch panel's front-to-front patch cable runs
+ *  between pass-through ports, so it never counts. */
+function isUnconfirmedSelfLoop(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  connection: Connection,
+  excludeEdgeId: string | null,
+): boolean {
+  if (connection.source !== connection.target) return false;
+  const src = getPortFromHandle(nodes, connection.source, connection.sourceHandle);
+  const tgt = getPortFromHandle(nodes, connection.target, connection.targetHandle);
+  if (!src || !tgt || src.direction === "passthrough" || tgt.direction === "passthrough") return false;
+  return connectionRefusal(nodes, edges, connection, excludeEdgeId) === null;
+}
+
 /** After a device's ports are edited, find connections on that device that the new
  *  port properties make invalid — connector/signal types, but also direction,
  *  multi-connect, and multicore — using the same rules as connect time (#306).
@@ -2544,6 +2579,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   fileHandle: null,
   isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
   pendingIncompatibleConnection: null,
+  pendingSelfConnection: null,
   pendingPortEditConflicts: null,
   hideAdapters: false,
   hiddenAdapterNodeIds: new Set(),
@@ -3605,6 +3641,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   connectOrExplain: (connection, opts) => {
     const before = get();
+    if (before.needsSelfConnectionConfirm(connection)) {
+      set({ pendingSelfConnection: { connection } });
+      return;
+    }
     const refusal = before.explainConnectionRefusal(connection);
     before.onConnect(connection);
     if (!refusal) return;
@@ -3615,6 +3655,36 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       after.pendingIncompatibleConnection !== before.pendingIncompatibleConnection;
     if (dialogOpened || after.edges !== before.edges) return;
     after.addToast(opts?.rerouting ? `Can't re-route to that port. ${refusal.message}` : refusal.message, "error");
+  },
+
+  needsSelfConnectionConfirm: (connection) => {
+    const state = get();
+    return isUnconfirmedSelfLoop(state.nodes, state.edges, connection, _reconnectingEdgeId);
+  },
+
+  reconnectOrConfirm: (oldEdge, connection) => {
+    const state = get();
+    // Moving one end of a connection that already loops back to its own device keeps it
+    // a loop the user has accepted, so only a re-route that creates one asks.
+    if (oldEdge.source !== oldEdge.target && isUnconfirmedSelfLoop(state.nodes, state.edges, connection, oldEdge.id)) {
+      set({ pendingSelfConnection: { connection, reconnectEdge: oldEdge } });
+      return "pending";
+    }
+    return state.reconnectConnectionEnd(oldEdge, connection);
+  },
+
+  confirmSelfConnection: () => {
+    const pending = get().pendingSelfConnection;
+    if (!pending) return;
+    set({ pendingSelfConnection: null });
+    // Straight to onConnect / reconnectConnectionEnd: each takes its own undo snapshot,
+    // and a connector mismatch on the loop still opens the adapter flow after this one.
+    if (pending.reconnectEdge) get().reconnectConnectionEnd(pending.reconnectEdge, pending.connection);
+    else get().onConnect(pending.connection);
+  },
+
+  dismissSelfConnection: () => {
+    set({ pendingSelfConnection: null });
   },
 
   updateDeviceLabel: (nodeId, label) => {

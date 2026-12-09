@@ -37,6 +37,13 @@ export default function ConnectionsPage() {
           <strong>Network signal types</strong> (Ethernet, Dante, AVB, NDI, SRT, HDBaseT, AES67, ST 2110) can connect
           in <strong>any direction</strong> — input-to-input, output-to-output, or any combination
         </li>
+        <li>
+          Connecting a device to <strong>one of its own ports</strong> asks first —{" "}
+          <em>Connect [device] to itself?</em> — since it's usually a slip onto the wrong port. Choose{" "}
+          <strong>Connect</strong> for a deliberate loopback or test loop. Moving one end of a connection
+          onto its own device asks the same way. A patch cable between two front jacks of one patch panel
+          never asks.
+        </li>
       </ul>
 
       <h2>Reconnecting</h2>
