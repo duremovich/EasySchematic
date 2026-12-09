@@ -417,13 +417,12 @@ describe("a slot's card that can't be found at placement is reported (#422 revie
     expect(toasts()).toEqual([]);
   });
 
-  it("says nothing for a library device whose built-in default card isn't in the library", () => {
-    // A known library data gap (follow-up issue): Disguise EX 3's SFP defaults name cards
-    // that don't exist. Nothing the user can act on, so no toast on every placement.
+  it("says nothing when placing a library device whose default cards all resolve (#442)", () => {
     const ex3 = getBundledTemplates().find((t) => t.slots?.some((s) => s.defaultCardId === "sfp-25g-sr"));
     expect(ex3).toBeDefined();
     useSchematicStore.getState().addDevice(ex3!, { x: 0, y: 0 });
     expect(toasts()).toEqual([]);
+    expect(lastDevice().data.slots?.some((s) => s.cardTemplateId === "sfp-25g-sr")).toBe(true);
   });
 });
 

@@ -85,6 +85,48 @@ export const templates: DeviceTemplate[] = [
     ],
     ports: [],
   },
+  // SFP / QSFP transceivers (slot families "sfp" and "qsfp"). These mirror the D1 rows of
+  // the same ids (added 2026-03-24) field for field, ports included, so the bundled floor
+  // and a re-seed agree with what the API serves.
+  {
+    id: "sfp-10g-sr",
+    deviceType: "expansion-card",
+    slotFamily: "sfp",
+    label: "10GBASE-SR SFP+ (MM Fiber)",
+    manufacturer: "Generic",
+    modelNumber: "10GBASE-SR SFP+",
+    shortName: "10GBASE-SR SFP+",
+    searchTerms: ["sfp+", "10g", "fiber", "multimode", "10gbase-sr"],
+    ports: [
+      { id: "port-sfp10gsr", label: "10G MM Fiber", signalType: "ethernet", direction: "bidirectional", connectorType: "lc" },
+    ],
+  },
+  {
+    id: "sfp-25g-sr",
+    deviceType: "expansion-card",
+    slotFamily: "sfp",
+    label: "25GBASE-SR SFP28 (MM Fiber)",
+    manufacturer: "Generic",
+    modelNumber: "25GBASE-SR SFP28",
+    shortName: "25GBASE-SR SFP28",
+    searchTerms: ["sfp28", "25g", "fiber", "multimode", "25gbase-sr"],
+    ports: [
+      { id: "port-sfp25gsr", label: "25G MM Fiber", signalType: "ethernet", direction: "bidirectional", connectorType: "lc" },
+    ],
+  },
+  {
+    id: "qsfp-40g-sr4",
+    deviceType: "expansion-card",
+    slotFamily: "qsfp",
+    label: "40GBASE-SR4 QSFP+ (MM Fiber)",
+    manufacturer: "Generic",
+    modelNumber: "40GBASE-SR4 QSFP+",
+    shortName: "40GBASE-SR4 QSFP+",
+    searchTerms: ["qsfp+", "40g", "fiber", "multimode", "40gbase-sr4"],
+    ports: [
+      { id: "port-qsfp40gsr4", label: "40G MM Fiber", signalType: "ethernet", direction: "bidirectional", connectorType: "mpo" },
+    ],
+  },
   // Barco Event Master I/O Cards
   {
     id: "barco-em-tricombo-in",

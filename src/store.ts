@@ -2862,10 +2862,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
     // A card the template itself names (a slot's default, or one saved into a sub-slot) that
     // isn't in the library or your templates any more — a deleted custom card, or a template
-    // from a newer library. Say so rather than leave an unexplained empty slot. Library
-    // templates are skipped: their dangling defaults are a library data problem, not yours.
+    // from a newer library. Say so rather than leave an unexplained empty slot.
     const named = missingCards.filter((m) => m.fromTemplate);
-    if (named.length > 0 && !(template.id && getTemplateById(template.id))) {
+    if (named.length > 0) {
       const list = named.slice(0, 3).map((m) => `"${m.cardId}" for ${m.slotLabel}`).join(", ");
       const more = named.length > 3 ? ` and ${named.length - 3} more` : "";
       get().addToast(
