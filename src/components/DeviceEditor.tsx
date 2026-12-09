@@ -44,9 +44,9 @@ import {
   type PortDraft,
   type TemplateFormValues,
 } from "../deviceTemplateBuild";
-import { buildEditorDeviceData, templatePortsToDrafts } from "../deviceEditorApply";
+import { buildEditorDeviceData, portsMatchPreset, portsMatchTemplate, revertToPresetPorts, revertToTemplatePorts } from "../deviceEditorApply";
 import { carriesPowerCapacity } from "../deviceTypeCategories";
-import { editorPortsMatch, visibleSaveActions, SAVE_ACTION_LABELS, SAVE_ACTION_TITLES, type SaveActionId } from "../deviceEditorActions";
+import { visibleSaveActions, SAVE_ACTION_LABELS, SAVE_ACTION_TITLES, type SaveActionId } from "../deviceEditorActions";
 import { visiblePortRowControls, PORT_ROW_CONTROL_TITLES, type PortRowControlId } from "../portRowControls";
 import { normalizeExclusiveGroup } from "../exclusivePorts";
 import { connectorGroups, connectorLabel, connectorsByLabel, defaultConnector, perRegistryVersion, signalCssColor, signalLabel, signalsByLabel } from "../typeRegistry";
@@ -284,7 +284,7 @@ export default function DeviceEditor() {
   const [draggedPortId, setDraggedPortId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ direction: PortDirection; index: number } | null>(null);
 
-  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- syncing props to local editor state */
+  /* eslint-disable react-hooks/exhaustive-deps -- syncing props to local editor state */
   // Keyed on editingNodeId, NOT the node object: re-sync the form only when the
   // editor opens a different device. Keying on `node` re-ran this on every store
   // mutation to the node (e.g. adding an expansion slot), wiping unsaved edits to
@@ -340,7 +340,7 @@ export default function DeviceEditor() {
     setAuxiliaryData(init.auxiliaryData);
     setSearchTermsRaw(init.searchTermsRaw);
   }, [editingNodeId, syncNonce]);
-  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   // Ports + hiddenPorts sync on a SEPARATE effect keyed on the live port-id signature,
   // not just editingNodeId. Slot/card operations (swapCard/addSlot/removeSlot) mutate
@@ -352,7 +352,7 @@ export default function DeviceEditor() {
   // re-syncs of the same device so a card install mid-edit doesn't drop them.
   const portSignature = node ? node.data.ports.map((p) => p.id).join("|") : "";
   const syncedPortsNodeRef = useRef<string | null>(null);
-  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- syncing store ports to local editor state */
+  /* eslint-disable react-hooks/exhaustive-deps -- syncing store ports to local editor state */
   useEffect(() => {
     if (!node) return;
     const synced = node.data.ports.map(portToDraft);
@@ -365,7 +365,7 @@ export default function DeviceEditor() {
     // The store's ports are what Apply would leave untouched; carried-over drafts are not.
     baselinePortsRef.current = { ports: synced, hiddenPorts: node.data.hiddenPorts ?? [] };
   }, [editingNodeId, portSignature]);
-  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   // Warm the community library when the editor opens so template-backed lookups
   // resolve even if the DeviceLibrary sidebar never mounted (e.g. editing from the
@@ -659,7 +659,8 @@ export default function DeviceEditor() {
     // A revert replaces the whole form, not just ports; earlier steps would restore a
     // half-reverted mix, so it starts a fresh history (#412).
     historyRef.current = emptyHistory();
-    setPorts(templatePortsToDrafts(tpl.ports, node.data.ports ?? []));
+    // The chassis rows reset to the template; installed cards keep their ports (#443 review).
+    setPorts(revertToTemplatePorts(tpl.ports, node.data));
     setHiddenPorts([]);
     setColor(tpl.color);
     // Header color too (#382): drop whatever was picked on this device and take what a freshly
@@ -705,7 +706,7 @@ export default function DeviceEditor() {
     if (!preset) return;
 
     historyRef.current = emptyHistory(); // see handleRevertToTemplate (#412)
-    setPorts(preset.ports.map(portToDraft));
+    setPorts(revertToPresetPorts(preset.ports, node.data)); // cards keep their ports, as above
     setHiddenPorts(preset.hiddenPorts ?? []);
     setColor(preset.color);
     setHeaderColor(headerColorAfterRevert("preset", {
@@ -896,6 +897,8 @@ export default function DeviceEditor() {
   // (preset if one exists, otherwise raw template)
   // Must be above the early return to satisfy rules of hooks.
   const templateId = node?.data.templateId;
+  const nodePorts = node?.data.ports;
+  const nodeSlots = node?.data.slots;
   const { dirtyVsPreset, dirtyVsTemplate } = useMemo(() => {
     if (!templateId) return { dirtyVsPreset: false, dirtyVsTemplate: false };
 
@@ -905,12 +908,13 @@ export default function DeviceEditor() {
     const tpl = getTemplateById(templateId, customTemplates);
     const preset = templatePresets[templateId];
 
-    const portsMatch = editorPortsMatch;
+    // Installed cards' rows are compared on neither side: they belong to the slots.
+    const slotsOf = { ports: nodePorts ?? [], slots: nodeSlots };
 
     const isUserTemplate = customTemplates.some((t) => t.id === templateId);
 
     const dirtyVsTemplate = !!tpl && (
-      !portsMatch(ports, tpl.ports) ||
+      !portsMatchTemplate(ports, slotsOf, tpl.ports) ||
       hiddenPorts.length > 0 ||
       (color ?? undefined) !== (tpl.color ?? undefined) ||
       // For user templates, also check all editable metadata fields
@@ -938,13 +942,13 @@ export default function DeviceEditor() {
     );
 
     const dirtyVsPreset = !!preset && (
-      !portsMatch(ports, preset.ports) ||
+      !portsMatchPreset(ports, slotsOf, preset.ports) ||
       JSON.stringify([...hiddenPorts].sort()) !== JSON.stringify([...(preset.hiddenPorts ?? [])].sort()) ||
       (color ?? undefined) !== (preset.color ?? undefined)
     );
 
     return { dirtyVsPreset, dirtyVsTemplate };
-  }, [templateId, ports, hiddenPorts, color, templatePresets, customTemplates, label, manufacturer, modelNumber, referenceUrl, category, hostname, powerDrawW, powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, heightMm, widthMm, depthMm, weightKg, rackForm, isVenueProvided, templatesLoaded]);
+  }, [templateId, ports, hiddenPorts, color, templatePresets, customTemplates, label, manufacturer, modelNumber, referenceUrl, category, hostname, powerDrawW, powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, heightMm, widthMm, depthMm, weightKg, rackForm, isVenueProvided, templatesLoaded, nodePorts, nodeSlots]);
 
   if (!editingNodeId || !node) return null;
 

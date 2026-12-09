@@ -9,7 +9,15 @@ import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { buildTestSchematic } from "../testSchematic/build";
 import { DEVICE_TEMPLATES } from "../deviceLibrary";
 import { deviceEditorFields } from "../deviceEditorDirty";
-import { buildEditorDeviceData, FORM_OWNED_FIELDS, templatePortsToDrafts } from "../deviceEditorApply";
+import {
+  buildEditorDeviceData,
+  FORM_OWNED_FIELDS,
+  portsMatchPreset,
+  portsMatchTemplate,
+  revertToPresetPorts,
+  revertToTemplatePorts,
+  templatePortsToDrafts,
+} from "../deviceEditorApply";
 import {
   buildCommunityDraft,
   buildDeviceTemplate,
@@ -236,6 +244,95 @@ describe("Revert to Preset restores the preset's ports exactly (#443)", () => {
   }
 });
 
+/** A chassis with installed cards: HELIOS / VX 4+ place with their SFP and VFC slots filled.
+ *  Card ports belong to the slots, not the template, so a revert must leave them, their ids
+ *  and their connections alone, and they must not make an untouched device read as changed. */
+describe("Revert on a device with installed cards keeps the cards' ports (#443 review)", () => {
+  const slotted = ["Megapixel HELIOS", "Disguise VX 4+"].map((label) => DEVICE_TEMPLATES.find((t) => t.label === label)!);
+
+  function placeWired(tpl: DeviceTemplate) {
+    const id = placeFromLibrary(tpl);
+    const d = device(id);
+    const cardIds = new Set(d.slots!.flatMap((s) => s.portIds));
+    const card = d.ports.find((p) => cardIds.has(p.id))!;
+    // A connection on a card port (state injected; the rules aren't under test here).
+    const s = useSchematicStore.getState();
+    useSchematicStore.setState({
+      edges: [...s.edges, {
+        id: "edge-card", source: id, sourceHandle: card.direction === "bidirectional" ? `${card.id}-out` : card.id,
+        target: "device-6", targetHandle: "amp-xlr-in-2", data: { signalType: card.signalType },
+      }] as typeof s.edges,
+    });
+    return { id, cardIds, chassisCount: tpl.ports.length };
+  }
+
+  function expectCardsIntact(id: string, before: DeviceData, cardIds: Set<string>) {
+    const after = device(id);
+    expect(after.ports.filter((p) => cardIds.has(p.id))).toEqual(before.ports.filter((p) => cardIds.has(p.id)));
+    expect(after.slots).toEqual(before.slots);
+    const ids = new Set(after.ports.map((p) => p.id));
+    expect(after.slots!.flatMap((sl) => sl.portIds).every((pid) => ids.has(pid))).toBe(true);
+    expect(useSchematicStore.getState().edges.some((e) => e.id === "edge-card")).toBe(true);
+  }
+
+  it("the library places them with cards installed", () => {
+    for (const tpl of slotted) {
+      expect(tpl, "template").toBeDefined();
+      const d = device(placeFromLibrary(tpl));
+      expect(d.ports.length).toBeGreaterThan(tpl.ports.length);
+    }
+  });
+
+  for (const tpl of slotted) {
+    it(`${tpl.label}: untouched is not dirty vs its template`, () => {
+      const { id } = placeWired(tpl);
+      const d = device(id);
+      expect(portsMatchTemplate(d.ports.map(portToDraft), d, tpl.ports)).toBe(true);
+    });
+
+    it(`${tpl.label}: edit a chassis port, Revert to Template, Apply — chassis = template, cards untouched`, () => {
+      const { id, cardIds, chassisCount } = placeWired(tpl);
+      const before = device(id);
+      const rows = before.ports.map(portToDraft);
+      rows[0] = { ...rows[0], label: "Renamed" };
+      expect(portsMatchTemplate(rows, before, tpl.ports)).toBe(false);
+
+      const reverted = revertToTemplatePorts(tpl.ports, before);
+      expect(portsMatchTemplate(reverted, before, tpl.ports)).toBe(true);
+      const data = buildEditorDeviceData(before, deviceEditorFields(before), reverted, []);
+      useSchematicStore.getState().updateDevice(id, data);
+
+      const after = device(id);
+      expect(asTemplatePorts(after.ports.slice(0, chassisCount))).toEqual(tpl.ports);
+      expect(after.ports.map((p) => p.id)).toEqual(before.ports.map((p) => p.id));
+      expectCardsIntact(id, before, cardIds);
+    });
+
+    it(`${tpl.label}: Revert to Preset keeps the cards too, and an untouched device isn't dirty vs the preset`, () => {
+      const { id, cardIds } = placeWired(tpl);
+      const before = device(id);
+      // Save as Preset from the fitted device: the form rows include the card ports.
+      const preset = buildTemplatePreset({ ports: before.ports.map(portToDraft), hiddenPorts: [], color: undefined, headerColor: NO_HEADER_COLOR_PRESET });
+      expect(portsMatchPreset(before.ports.map(portToDraft), before, preset.ports)).toBe(true);
+
+      const rows = before.ports.map(portToDraft);
+      rows[0] = { ...rows[0], label: "Renamed" };
+      expect(portsMatchPreset(rows, before, preset.ports)).toBe(false);
+      const reverted = revertToPresetPorts(preset.ports, before);
+      expect(portsMatchPreset(reverted, before, preset.ports)).toBe(true);
+      const data = buildEditorDeviceData(before, deviceEditorFields(before), reverted, []);
+      useSchematicStore.getState().updateDevice(id, data);
+
+      const after = device(id);
+      expect(after.ports.length).toBe(before.ports.length);
+      expect(after.ports[0].label).toBe(before.ports[0].label);
+      expectCardsIntact(id, before, cardIds);
+    });
+  }
+});
+
+const NO_HEADER_COLOR_PRESET = { deviceHeaderColor: undefined, edited: false, savedHeaderColor: undefined, projectDefault: undefined, appDefault: undefined };
+
 // ── Templates and submissions built from a device (#443 review) ─────────────────────────
 
 const NO_HEADER_COLOR = { deviceHeaderColor: undefined, edited: false, savedHeaderColor: undefined, projectDefault: undefined, appDefault: undefined };
@@ -336,7 +433,7 @@ const connectedPorts = (id: string) =>
 /** Revert to Template, then Apply; returns the device's ports before the revert. */
 function revertAndApply(id: string, tpl: DeviceTemplate): Port[] {
   const before = device(id).ports;
-  apply(id, templatePortsToDrafts(tpl.ports, before));
+  apply(id, revertToTemplatePorts(tpl.ports, device(id)));
   return before;
 }
 

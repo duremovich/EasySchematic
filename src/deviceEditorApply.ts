@@ -4,6 +4,8 @@ import { portToDraft, type PortDraft } from "./deviceTemplateBuild";
 import { autoNamePorts } from "./portNaming";
 import { trimTrailingEmpty } from "./auxiliaryData";
 import { carriesPowerCapacity } from "./deviceTypeCategories";
+import { dropBakedCardPorts, slotOwnedPortIds } from "./slotDefinitions";
+import { editorPortsMatch, type ComparedPortFields } from "./deviceEditorActions";
 
 /**
  * The DeviceData fields the editor form shows and Apply rewrites. Apply leaves out the ones
@@ -120,4 +122,61 @@ export function templatePortsToDrafts(templatePorts: Port[], devicePorts: Port[]
     if (deviceId) usedDeviceIds.add(deviceId);
     return { ...portToDraft(p), id: deviceId ?? p.id, templatePortId: p.id };
   });
+}
+
+/** The editor rows that belong to the chassis — every row but the ports an installed card
+ *  brought with it. Card ports belong to their slot, not to the template or preset. */
+export function chassisRows<T extends { id: string }>(rows: T[], device: Pick<DeviceData, "slots">): T[] {
+  const cardIds = slotOwnedPortIds(device.slots);
+  return cardIds.size === 0 ? rows : rows.filter((r) => !cardIds.has(r.id));
+}
+
+/** The device's installed cards' ports, in the order the device lists them. */
+function cardPortsOf(device: Pick<DeviceData, "ports" | "slots">): Port[] {
+  const cardIds = slotOwnedPortIds(device.slots);
+  return device.ports.filter((p) => cardIds.has(p.id));
+}
+
+/**
+ * Revert to Template's rows for a placed device: the template's ports (matched to the
+ * device's chassis ports as templatePortsToDrafts does), followed by the installed cards'
+ * ports exactly as the device has them. A revert resets the chassis; the cards stay in their
+ * slots, so their ports, ids and connections stay too — dropping them left the slots naming
+ * ports that no longer existed.
+ */
+export function revertToTemplatePorts(templatePorts: Port[], device: Pick<DeviceData, "ports" | "slots">): PortDraft[] {
+  return [
+    ...templatePortsToDrafts(templatePorts, chassisRows(device.ports, device)),
+    ...cardPortsOf(device).map(portToDraft),
+  ];
+}
+
+/** A preset's own (chassis) ports. A preset saved from a fitted device also lists the
+ *  installed cards' ports; those copies are recognised the way placement recognises them (#422). */
+function presetChassisPorts(presetPorts: Port[], device: Pick<DeviceData, "ports" | "slots">): Port[] {
+  return dropBakedCardPorts(presetPorts, cardPortsOf(device)).kept;
+}
+
+/** Revert to Preset's rows: the preset's chassis ports, then the installed cards' ports as the device has them. */
+export function revertToPresetPorts(presetPorts: Port[], device: Pick<DeviceData, "ports" | "slots">): PortDraft[] {
+  return [...presetChassisPorts(presetPorts, device).map(portToDraft), ...cardPortsOf(device).map(portToDraft)];
+}
+
+/** The ports half of the editor's dirty-vs-template check: card rows aren't the template's, so
+ *  an untouched device with installed cards doesn't read as changed. */
+export function portsMatchTemplate(
+  rows: (ComparedPortFields & { id: string })[],
+  device: Pick<DeviceData, "slots">,
+  templatePorts: readonly ComparedPortFields[],
+): boolean {
+  return editorPortsMatch(chassisRows(rows, device), templatePorts);
+}
+
+/** The ports half of the editor's dirty-vs-preset check, card rows left out on both sides. */
+export function portsMatchPreset(
+  rows: (ComparedPortFields & { id: string })[],
+  device: Pick<DeviceData, "ports" | "slots">,
+  presetPorts: Port[],
+): boolean {
+  return editorPortsMatch(chassisRows(rows, device), presetChassisPorts(presetPorts, device));
 }
