@@ -1,1 +1,109 @@
-[]
+[
+  {
+    "data": {
+      "adaptsTo": [],
+      "cable": "8-pin PA-COM",
+      "gender": "none",
+      "group": "Audio",
+      "matesWith": []
+    },
+    "id": "8-pin-pa-com",
+    "kind": "connector",
+    "label": "8-pin PA-COM",
+    "status": "active"
+  },
+  {
+    "data": {
+      "adaptsTo": [],
+      "cable": "DCN",
+      "gender": "female",
+      "group": "Network / Data",
+      "matesWith": []
+    },
+    "id": "dcn",
+    "kind": "connector",
+    "label": "DCN",
+    "status": "active"
+  },
+  {
+    "data": {
+      "adaptsTo": [],
+      "cable": "LEMO 10-pin",
+      "gender": "none",
+      "group": "D-Sub / Serial",
+      "matesWith": []
+    },
+    "id": "lemo-10-pin",
+    "kind": "connector",
+    "label": "LEMO 10-pin",
+    "status": "active"
+  },
+  {
+    "data": {
+      "category": "Wireless",
+      "description": "there are bluetooth device category"
+    },
+    "id": "bluetooth",
+    "kind": "device",
+    "label": "bluetooth",
+    "status": "active"
+  },
+  {
+    "data": {
+      "category": "Peripherals"
+    },
+    "id": "clock",
+    "kind": "device",
+    "label": "clock",
+    "status": "active"
+  },
+  {
+    "data": {
+      "category": "KVM / Extenders"
+    },
+    "id": "docking",
+    "kind": "device",
+    "label": "Docking",
+    "status": "active"
+  },
+  {
+    "data": {
+      "category": "Infrastructure"
+    },
+    "id": "floor-box",
+    "kind": "device",
+    "label": "Floor Box",
+    "status": "active"
+  },
+  {
+    "data": {
+      "category": "Audio I/O"
+    },
+    "id": "preamplfier",
+    "kind": "device",
+    "label": "Preamplfier",
+    "status": "active"
+  },
+  {
+    "data": {
+      "category": "Switching"
+    },
+    "id": "usb-matrix-switch",
+    "kind": "device",
+    "label": "USB Switcher",
+    "status": "active"
+  },
+  {
+    "data": {
+      "cable": "TPX",
+      "cablePrefix": "TPX",
+      "color": "#2563eb",
+      "defaultConnector": "rj45",
+      "group": "Network"
+    },
+    "id": "tpx",
+    "kind": "signal",
+    "label": "TPX",
+    "status": "active"
+  }
+]
