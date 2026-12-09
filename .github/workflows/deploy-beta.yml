@@ -1,32 +1,66 @@
 name: Deploy beta
 
 # Every push to master auto-deploys the main app bundle to
-# https://beta.easyschematic.live. Backend (API, D1, R2, devices, docs)
-# is NOT touched here — that's deploy-prod.yml's job, triggered manually.
+# https://beta.easyschematic.live — but only once CI has passed on that
+# commit, so a red push never reaches beta. Backend (API, D1, R2, devices,
+# docs) is NOT touched here — that's deploy-prod.yml's job, triggered manually.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [master]
   workflow_dispatch:
 
+# One beta deploy at a time, in order.
+concurrency:
+  group: deploy-beta
+  cancel-in-progress: false
+
 jobs:
   deploy-beta:
+    # Manual runs always deploy; CI-triggered runs only for a green push to master.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
+      # workflow_run checks out the default branch tip by default; deploy the
+      # exact commit CI passed instead.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # If master has moved on since this CI run started, skip: the newer
+      # commit's own CI run will deploy it (and an older green run finishing
+      # late must not overwrite a newer beta).
+      - name: Skip if superseded
+        id: tip
+        if: github.event_name == 'workflow_run'
+        run: |
+          tip=$(git ls-remote origin refs/heads/master | cut -f1)
+          if [ "$tip" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            echo "master is at $tip, newer than ${{ github.event.workflow_run.head_sha }} — leaving the deploy to its CI run."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-node@v6
+        if: steps.tip.outputs.skip != 'true'
         with:
           node-version: 22
           cache: npm
 
       - name: Install root dependencies
+        if: steps.tip.outputs.skip != 'true'
         run: npm ci
 
       - name: Build main app
+        if: steps.tip.outputs.skip != 'true'
         run: npm run build
 
       - name: Deploy main app to beta
+        if: steps.tip.outputs.skip != 'true'
         run: npx wrangler deploy --env beta
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
