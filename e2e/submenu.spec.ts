@@ -57,38 +57,36 @@ test("#177 line-style submenu stays open when moused into", async ({ page }) => 
   await expect(trigger).toBeHidden({ timeout: 2_000 });
 });
 
-/** Load the test fixture (every room locked), fit it, and right-click an on-screen
- *  connection near the left of the viewport. */
-async function openConnectionMenu(page: Page, opts: { dark?: boolean; xMin?: number; xMax?: number } = {}) {
+/** Load the test fixture (every room locked), fit it, and right-click the fixture
+ *  connection `edgeId` at a point along it that is on screen and really hits it. Picked
+ *  by id, so neither fit-view geometry nor the fixture's layout decides what is hit. */
+async function openConnectionMenu(page: Page, opts: { dark?: boolean; edgeId?: string } = {}) {
   await page.addInitScript((dark) => {
     localStorage.setItem("easyschematic-skip-landing", "1");
     localStorage.setItem("easyschematic-theme", dark ? "dark" : "light");
   }, !!opts.dark);
-  const xMin = opts.xMin ?? 30;
-  const xMax = opts.xMax ?? 500;
+  const edgeId = opts.edgeId ?? "edge-2";
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/?fixture=test");
   await expect(page.locator(".react-flow__edge").first()).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1_000);
   await page.locator(".react-flow__controls-fitview").click();
   await page.waitForTimeout(600);
-  const pt = await page.evaluate(([xMin, xMax]) => {
-    const paths = [...document.querySelectorAll(".react-flow__edge-interaction")] as unknown as SVGPathElement[];
-    for (const p of paths) {
-      const len = p.getTotalLength();
-      const ctm = p.getScreenCTM();
-      if (!len || !ctm) continue;
-      for (const frac of [0.5, 0.25, 0.75]) {
-        const local = p.getPointAtLength(len * frac);
-        const sp = new DOMPoint(local.x, local.y).matrixTransform(ctm);
-        // The point must really hit this connection (not the sidebar or another layer).
-        if (sp.x > xMin && sp.x < xMax && sp.y > 80 && sp.y < window.innerHeight - 30
-          && document.elementFromPoint(sp.x, sp.y) === p) return { x: sp.x, y: sp.y };
-      }
+  const pt = await page.evaluate((edgeId) => {
+    const p = document.querySelector(`.react-flow__edge[data-id="${edgeId}"] .react-flow__edge-interaction`) as SVGPathElement | null;
+    const len = p?.getTotalLength();
+    const ctm = p?.getScreenCTM();
+    if (!p || !len || !ctm) return null;
+    for (let i = 1; i < 20; i++) {
+      const frac = (i % 2 ? 0.5 + i / 40 : 0.5 - i / 40); // outward from the middle
+      const local = p.getPointAtLength(len * frac);
+      const sp = new DOMPoint(local.x, local.y).matrixTransform(ctm);
+      // The point must really hit this connection (not the sidebar or another layer).
+      if (document.elementFromPoint(sp.x, sp.y) === p) return { x: sp.x, y: sp.y };
     }
     return null;
-  }, [xMin, xMax]);
-  if (!pt) throw new Error("no on-screen connection found");
+  }, edgeId);
+  if (!pt) throw new Error(`connection ${edgeId} not found on screen`);
   await page.mouse.click(pt.x, pt.y, { button: "right" });
   await expect(page.getByRole("button", { name: /Line Style:/ })).toBeVisible({ timeout: 5_000 });
   return page.locator("[data-context-menu]").last();
@@ -125,12 +123,33 @@ test("#445 hovered Line Style row is light-on-dark in dark mode", async ({ page 
   expect(lum(bg), `hover background ${bg} should be dark`).toBeLessThan(100);
 });
 
+/** The stub tag a stubbed connection's leg from this device port ends on, read from the
+ *  autosaved schematic, or null until the stub has been saved. */
+function stubTagFrom(page: Page, deviceId: string, handle: string): Promise<string | null> {
+  return page.evaluate(([deviceId, handle]) => {
+    type Saved = {
+      nodes?: { id: string; type?: string; data?: { linkedConnectionId?: string } }[];
+      edges?: { source: string; sourceHandle?: string; target: string; data?: { linkedConnectionId?: string } }[];
+    };
+    const saved = JSON.parse(localStorage.getItem("easyschematic-autosave") ?? "{}") as Saved;
+    const leg = saved.edges?.find((e) => e.source === deviceId && e.sourceHandle === handle && e.data?.linkedConnectionId);
+    const tag = leg && saved.nodes?.find((n) => n.id === leg.target && n.type === "stub-label"
+      && n.data?.linkedConnectionId === leg.data?.linkedConnectionId);
+    return tag?.id ?? null;
+  }, [deviceId, handle]);
+}
+
 // #441: a stub tag's menu carries the connection menu as a "Connection" flyout, nested
 // flyouts included, for tags inside a locked room (all fixture rooms are locked).
 test("#441 stub tag menu offers the connection menu as a flyout", async ({ page }) => {
-  await openConnectionMenu(page, { xMin: 600, xMax: 900 });
+  // PP-01 front 1 → Laptop. Stubbing it gives a leg PP-01 → tag; that tag is the one used.
+  await openConnectionMenu(page, { edgeId: "edge-6" });
   await page.getByRole("button", { name: "Stub Connection", exact: true }).click();
-  const tag = page.locator(".react-flow__node-stub-label").first();
+  // Find the tag through the saved schematic: the leg leaving PP-01's jack ends on it, and
+  // the tag carries the same linkedConnectionId as the leg.
+  await expect.poll(() => stubTagFrom(page, "device-8", "pp-1-front"), { timeout: 5_000 }).not.toBeNull();
+  const tagId = await stubTagFrom(page, "device-8", "pp-1-front");
+  const tag = page.locator(`.react-flow__node-stub-label[data-id="${tagId}"]`);
   await expect(tag).toBeVisible({ timeout: 5_000 });
   // After fit-view the tags are a few px tall: wheel-zoom in on one so it is a real
   // click target (the canvas zooms on a plain wheel, around the pointer).
