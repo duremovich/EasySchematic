@@ -250,8 +250,8 @@ export default function ConnectionsPage() {
       </ul>
       <p>
         A red preview also says <strong>why</strong> next to the port: two outputs (or two inputs), a signal
-        mismatch with no adapter (e.g. Analog to HDMI), a port that already has a connection, a multicable
-        trunk meeting a single port, or a patch panel jack whose connector won't mate. If you release on a port
+        mismatch with no adapter (e.g. Analog to HDMI), a port that already has a connection, or a multicable
+        trunk meeting a single port. If you release on a port
         that refuses the connection outright, the same reason appears as a message in the bottom-right corner.
         A signal mismatch instead opens the dialog described under <em>Auto-insertion</em>, where you can still
         connect anyway.
@@ -271,6 +271,13 @@ export default function ConnectionsPage() {
           connection without an adapter
         </li>
       </ul>
+      <p>
+        <strong>Patch panel and wall plate jacks</strong> work the same way. Drop a 3.5 mm output on an XLR
+        wall plate, or an RCA output on a 1/4-inch patchbay, and the jack's connector on the face you dropped on
+        (front or rear) is matched like any other port: an adapter is inserted between the device and the
+        jack, or the dialog opens. The signal carried through the panel follows the adapter, so the jack's
+        other face still shows it.
+      </p>
       <p>
         Matching works in <strong>either drag direction</strong> — a USB-A → RJ45 dongle is found whether
         you start the connection from the USB-A port or from the RJ45 port.

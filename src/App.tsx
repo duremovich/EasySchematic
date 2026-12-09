@@ -1151,7 +1151,7 @@ function SchematicCanvas() {
           ? { source: sourceNodeId, sourceHandle: sourceHandleId, target: best.nodeId, targetHandle: best.handleId }
           : { source: best.nodeId, sourceHandle: best.handleId, target: sourceNodeId, targetHandle: sourceHandleId };
         const state2 = useSchematicStore.getState();
-        const valid = state2.isValidConnection(connection as Connection);
+        const accepted = state2.isValidConnection(connection as Connection);
 
         // Two ports the release won't act on, so the ghost mustn't colour them (#366):
         //  - a port on the drag's own device. React Flow connects a valid one itself
@@ -1160,8 +1160,14 @@ function SchematicCanvas() {
         //  - during a re-route, a port the cursor isn't actually on. React Flow re-wires
         //    a valid one from anywhere in the radius, but the release backstop stays out
         //    of that gesture unless the cursor is on the port — see resolveRelease.
-        if (!valid && best.nodeId === sourceNodeId) return null;
-        if (!valid && reconnectDragRef.current && !handleUnderCursor) return null;
+        if (!accepted && best.nodeId === sourceNodeId) return null;
+        if (!accepted && reconnectDragRef.current && !handleUnderCursor) return null;
+
+        // A pass-through jack whose face won't mate still reaches the adapter flow on
+        // release (#449), so it previews green like a connector mismatch anywhere else.
+        // Only that case: a stub leg re-routed onto a jack that won't mate the far device
+        // is refused on release, so its ghost stays red.
+        const valid = accepted || state2.opensJackAdapterFlow(connection as Connection);
 
         // Check if an adapter exists for this mismatch (yellow indicator)
         let adaptable = false;

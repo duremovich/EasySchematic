@@ -141,6 +141,11 @@ export default function PatchPanelsPage() {
           an SDI run on BNC won't land in an RJ45 panel. Signal type isn't checked, since a panel is
           signal-agnostic conduit: running AES3 through an analog XLR panel is fine.
         </li>
+        <li>
+          Drawing a connection onto a jack on the schematic is less strict: a connector that won't mate
+          the jack offers an adapter on the device side of the jack, or <strong>Connect Anyway</strong>,
+          like any other port (see <em>Connections → Adapters</em>).
+        </li>
         <li>Estimated lengths (from room distances) apply to whole runs, not per-segment; enter segment lengths via the label override editor or the cable schedule.</li>
         <li>Audio patchbay normalling (full/half-normal) isn't modeled yet — the schedule reports it as "None".</li>
       </ul>

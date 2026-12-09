@@ -423,6 +423,10 @@ interface SchematicState {
   isValidConnection: (connection: Connection) => boolean;
   /** Why isValidConnection refuses this connection, or null when it doesn't (#439). */
   explainConnectionRefusal: (connection: Connection) => ConnectionRefusal | null;
+  /** True when a refused connection is a pass-through jack face that only won't mate,
+   *  so onConnect takes it into the adapter flow (#449). The drag preview shows exactly
+   *  these green; a "connector" refusal on a stub leg's re-route is NOT one of them. */
+  opensJackAdapterFlow: (connection: Connection) => boolean;
   /** onConnect for a release the user aimed at a port. When the store refuses it
    *  outright (no connection, no adapter, no dialog), a toast says why (#439). A
    *  connection from a device to itself asks first (#380) — onConnect itself never
@@ -1971,7 +1975,9 @@ function occupiedRefusal(nodes: SchematicNode[], nodeId: string, port: Port): Co
  *  duplicate-handle checks.
  *
  *  A connector mismatch between two ordinary ports is NOT a refusal — onConnect takes
- *  those into the adapter flow. Only a pass-through port's face is refused here. */
+ *  those into the adapter flow. A pass-through face that won't mate IS refused here
+ *  (code "connector"), so React Flow won't wire it directly, but onConnect still takes
+ *  it into the same adapter flow (#449). */
 export function connectionRefusal(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
@@ -2029,18 +2035,6 @@ export function connectionRefusal(
       ? (tgtSide === "rear" ? targetPort.rearConnectorType : tgtSide === "front" ? targetPort.frontConnectorType : targetPort.connectorType)
       : targetPort.connectorType;
 
-    // Connector compatibility (bare-wire always passes)
-    const srcFace = srcConnector ?? sourcePort.connectorType;
-    const tgtFace = tgtConnector ?? targetPort.connectorType;
-    if (!areConnectorsCompatible(srcFace, tgtFace)) {
-      // areConnectorsCompatible passes when either is missing, so both are set here.
-      // Pass-through ports are judged here and never reach onConnect's adapter flow.
-      return refuse(
-        "connector",
-        `Connector mismatch: ${connectorLabel(srcFace!)} won't mate with ${connectorLabel(tgtFace!)}, and a pass-through port can't take an adapter.`,
-      );
-    }
-
     // Signal-type check: if either port inherits its signal from edges we can't know it
     // at connection time, so we accept anything. Otherwise use effectiveSignalType.
     const srcSignal = effectiveSignalType(sourcePort, connection.source, edges, srcIsPassthrough ? srcSide : undefined);
@@ -2067,6 +2061,26 @@ export function connectionRefusal(
         (e) => e.id !== excludeEdgeId && e.target === connection.target && e.targetHandle === connection.targetHandle,
       );
       if (dup) return occupiedRefusal(nodes, connection.target, targetPort);
+    }
+
+    // Connector compatibility (bare-wire always passes). Checked last, so a "connector"
+    // refusal means nothing but the connectors is wrong — onConnect takes exactly that
+    // case into the adapter flow, as it does for any other port (#449).
+    const srcFace = srcConnector ?? sourcePort.connectorType;
+    const tgtFace = tgtConnector ?? targetPort.connectorType;
+    if (!areConnectorsCompatible(srcFace, tgtFace)) {
+      // The guards above only look at each end in the role it plays here. Before this
+      // opens the adapter flow, an end already cabled in the other role (a jack face
+      // patched out of, a device output dragged onto from a jack) is still occupied.
+      const cabled = (nodeId: string, handle: string | null | undefined) => edges.some((e) => e.id !== excludeEdgeId &&
+        ((e.source === nodeId && e.sourceHandle === handle) || (e.target === nodeId && e.targetHandle === handle)));
+      if (!sourcePort.multiConnect && cabled(connection.source, connection.sourceHandle)) return occupiedRefusal(nodes, connection.source, sourcePort);
+      if (!targetPort.multiConnect && cabled(connection.target, connection.targetHandle)) return occupiedRefusal(nodes, connection.target, targetPort);
+      // areConnectorsCompatible passes when either is missing, so both are set here.
+      return refuse(
+        "connector",
+        `Connector mismatch: ${connectorLabel(srcFace!)} won't mate with ${connectorLabel(tgtFace!)}. An adapter is needed between them.`,
+      );
     }
 
     return null;
@@ -2196,6 +2210,42 @@ function faceConnector(port: Port, handle: string | null | undefined): Connector
   return face === "rear" ? port.rearConnectorType
     : face === "front" ? port.frontConnectorType
     : port.connectorType;
+}
+
+/** The two ends of a connection refused only because a pass-through face won't mate
+ *  (#449), as the adapter flow needs them: each port carrying the connector its cable
+ *  actually plugs into and the signal it carries. An `inheritsSignal` jack with nothing
+ *  on that face yet takes the signal of the other end, so the adapter is looked up for —
+ *  and its legs carry — the signal running through the panel. Null for any other
+ *  outcome, including a connection connectionRefusal allows. */
+export function passThroughMismatchPorts(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  connection: Connection,
+  excludeEdgeId: string | null,
+): { sourcePort: Port; targetPort: Port } | null {
+  if (connectionRefusal(nodes, edges, connection, excludeEdgeId)?.code !== "connector") return null;
+  const sourcePort = getPortFromHandle(nodes, connection.source, connection.sourceHandle);
+  const targetPort = getPortFromHandle(nodes, connection.target, connection.targetHandle);
+  if (!sourcePort || !targetPort) return null;
+  const signalOf = (port: Port, nodeId: string, handle: string | null | undefined) =>
+    effectiveSignalType(port, nodeId, edges, port.direction === "passthrough" ? handleFace(handle) : undefined);
+  const srcSignal = signalOf(sourcePort, connection.source, connection.sourceHandle);
+  const tgtSignal = signalOf(targetPort, connection.target, connection.targetHandle);
+  const srcUnresolved = !!sourcePort.inheritsSignal && srcSignal === sourcePort.signalType;
+  const tgtUnresolved = !!targetPort.inheritsSignal && tgtSignal === targetPort.signalType;
+  return {
+    sourcePort: {
+      ...sourcePort,
+      connectorType: faceConnector(sourcePort, connection.sourceHandle) ?? sourcePort.connectorType,
+      signalType: srcUnresolved && !tgtUnresolved ? tgtSignal : srcSignal,
+    },
+    targetPort: {
+      ...targetPort,
+      connectorType: faceConnector(targetPort, connection.targetHandle) ?? targetPort.connectorType,
+      signalType: tgtUnresolved && !srcUnresolved ? srcSignal : tgtSignal,
+    },
+  };
 }
 
 /** A valid connection between two ordinary ports of one device — the self-loop the
@@ -2649,6 +2699,31 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   onConnect: (connection) => {
     const state = get();
     if (!state.isValidConnection(connection)) {
+      // A pass-through jack whose face won't mate takes the same adapter flow as any
+      // other port (#449): one match auto-inserts, otherwise the dialog opens — with
+      // Connect Anyway when nothing matches. The adapter's legs run device → adapter →
+      // jack, so it sits on the device side of the panel.
+      const found = passThroughMismatchPorts(state.nodes, state.edges, connection, _reconnectingEdgeId);
+      // A drag that starts at the jack and ends on a device output runs against the
+      // signal: turn it round so the adapter is matched and placed output → adapter → jack.
+      const turn = found?.targetPort.direction === "output" && found.sourcePort.direction === "passthrough";
+      const jack = found && turn ? { sourcePort: found.targetPort, targetPort: found.sourcePort } : found;
+      if (turn) connection = { source: connection.target, sourceHandle: connection.targetHandle, target: connection.source, targetHandle: connection.sourceHandle };
+      if (jack) {
+        const adapterMatches = findAdaptersForConnectorBridge(
+          jack.sourcePort.connectorType!,
+          jack.targetPort.connectorType!,
+          jack.sourcePort.signalType,
+          [...DEVICE_TEMPLATES, ...state.customTemplates],
+          jack,
+        );
+        const pendingConn = { connection, ...jack, reason: "connector-mismatch" as const };
+        set({ pendingIncompatibleConnection: pendingConn });
+        if (adapterMatches.length === 1 && !get().insertAdapterBetween(adapterMatches[0])) {
+          set({ pendingIncompatibleConnection: pendingConn });
+        }
+        return;
+      }
       // Check if the failure is specifically a signal-type mismatch
       const srcPort = getPortFromHandle(state.nodes, connection.source, connection.sourceHandle);
       const tgtPort = getPortFromHandle(state.nodes, connection.target, connection.targetHandle);
@@ -3637,6 +3712,11 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   explainConnectionRefusal: (connection) => {
     const state = get();
     return connectionRefusal(state.nodes, state.edges, connection, _reconnectingEdgeId);
+  },
+
+  opensJackAdapterFlow: (connection) => {
+    const state = get();
+    return passThroughMismatchPorts(state.nodes, state.edges, connection, _reconnectingEdgeId) !== null;
   },
 
   connectOrExplain: (connection, opts) => {
