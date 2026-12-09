@@ -18,6 +18,8 @@ import { resolvePort, resolvePortLabel, getRoomLabel } from "./packList";
 import { transformLabelNow } from "./labelCaseUtils";
 import { areConnectorsCompatible } from "./connectorTypes";
 import { connectorLabel } from "./typeRegistry";
+import { resolveStubLegFarEnd } from "./stubFarEnd";
+import type { RunEnd } from "./adapterVisibility";
 
 export interface PatchPointInfo {
   kind: "device" | "panel";
@@ -66,6 +68,28 @@ export function devicePoint(
     port: resolvePort(node, handleId),
     room: node ? getRoomLabel(nodes, node.parentId) : "Unknown",
   };
+}
+
+/**
+ * The end of a panel jack's connection that isn't the panel. When the connection is
+ * stubbed, that end is a stub tag, so read across to the device the connection really
+ * runs to — the one a full connection would name (#451). No adapter is hopped: with the
+ * connection drawn in full these surfaces name an adapter too.
+ */
+export function panelRemoteEnd(
+  edge: ConnectionEdge,
+  panelNodeId: string,
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+): RunEnd {
+  const isSource = edge.source === panelNodeId;
+  const direct: RunEnd = {
+    nodeId: isSource ? edge.target : edge.source,
+    handleId: (isSource ? edge.targetHandle : edge.sourceHandle) ?? null,
+  };
+  const link = edge.data?.linkedConnectionId;
+  if (!link || nodes.find((n) => n.id === direct.nodeId)?.type !== "stub-label") return direct;
+  return resolveStubLegFarEnd(edge, link, isSource ? "source" : "target", nodes, edges)?.far ?? direct;
 }
 
 /** Panel-side point. `face` picks the connector reported for cable typing:
@@ -366,8 +390,8 @@ export function resolvePortDisplay(
     if (!edgeId) return undefined;
     const edge = edges.find((e) => e.id === edgeId);
     if (!edge) return undefined;
-    const isSource = edge.source === panelNodeId;
-    const p = devicePoint(nodes, isSource ? edge.target : edge.source, isSource ? edge.targetHandle : edge.sourceHandle);
+    const remote = panelRemoteEnd(edge, panelNodeId, nodes, edges);
+    const p = devicePoint(nodes, remote.nodeId, remote.handleId);
     return { cableLabel: cableIdFor(edge), farLabel: p.label, farPortLabel: p.portLabel };
   };
   const rear = wiredFace(occupant.rearEdgeId);

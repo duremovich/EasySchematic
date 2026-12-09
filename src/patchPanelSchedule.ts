@@ -7,7 +7,7 @@ import { computeCableSchedule, type CableScheduleDistanceContext } from "./cable
 import { resolvePort, resolvePortLabel, getRoomLabel, escapeCsv, csvRow } from "./packList";
 import { PATCH_PANEL_SCHEDULE_COLUMNS } from "./patchPanelColumns";
 import { effectiveSignalType, resolvePortGender } from "./connectorTypes";
-import { getPanelOccupancy, segmentsForEdge } from "./patchCircuits";
+import { getPanelOccupancy, panelRemoteEnd, segmentsForEdge } from "./patchCircuits";
 import { getCableType } from "./cableTypes";
 import type { SignalType } from "./types";
 import { transformLabelNow } from "./labelCaseUtils";
@@ -135,9 +135,7 @@ function resolveSide(
   if (!edge) {
     return { edgeId: "", remoteDevice: EMPTY, remotePort: EMPTY, remoteRoom: EMPTY, cableId: "", cableType: "", cableLength: "", computedLength: "" };
   }
-  const isSource = edge.source === nodeId;
-  const remoteNodeId = isSource ? edge.target : edge.source;
-  const remoteHandle = isSource ? edge.targetHandle : edge.sourceHandle;
+  const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, nodeId, nodes, edges);
   const remoteNode = nodes.find((n) => n.id === remoteNodeId);
   const remoteDevice = remoteNode?.type === "device"
     ? transformLabelNow((remoteNode.data as DeviceData).label || "Unnamed")
@@ -171,6 +169,23 @@ export function computePatchPanelSchedule(
   // wired-edge lookups below want the edge's canonical (first/base) row.
   const cableByEdge = new Map<string, (typeof cableRows)[number]>();
   for (const r of cableRows) if (!cableByEdge.has(r.edgeId)) cableByEdge.set(r.edgeId, r);
+  // A stubbed connection has one row, keyed by its source-side leg. A panel on the
+  // target-side leg is on the same cable, so it reads the same row (#451).
+  const edgesByLink = new Map<string, ConnectionEdge[]>();
+  for (const e of edges) {
+    const link = e.data?.linkedConnectionId;
+    if (!link) continue;
+    const group = edgesByLink.get(link);
+    if (group) group.push(e);
+    else edgesByLink.set(link, [e]);
+  }
+  for (const e of edges) {
+    const link = e.data?.linkedConnectionId;
+    if (!link || cableByEdge.has(e.id)) continue;
+    const partner = edgesByLink.get(link)?.find((p) => p.id !== e.id);
+    const row = partner && cableByEdge.get(partner.id);
+    if (row) cableByEdge.set(e.id, row);
+  }
 
   // Metadata patch-hop occupancy (panels routed via edge.data.patchHops, incl. off-canvas panels).
   const hopOccupancy = getPanelOccupancy(nodes, edges);
@@ -351,9 +366,7 @@ export function computePatchPanelSchedule(
 
       if (edge) {
         edgeId = edge.id;
-        const isSource = edge.source === node.id;
-        const remoteNodeId = isSource ? edge.target : edge.source;
-        const remoteHandle = isSource ? edge.targetHandle : edge.sourceHandle;
+        const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, node.id, nodes, edges);
         const remoteNode = nodes.find((n) => n.id === remoteNodeId);
         remoteDevice = remoteNode?.type === "device"
           ? transformLabelNow((remoteNode.data as DeviceData).label || "Unnamed")
