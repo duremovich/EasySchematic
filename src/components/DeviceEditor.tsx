@@ -544,7 +544,9 @@ export default function DeviceEditor() {
       if (data) updateDevice(editingNodeId, data);
       setCreatingNodeId(null);
       if (others > 0) {
-        const { updated } = propagateTemplateToInstances(templateId, template, editingNodeId);
+        // `prev` is the template before this edit: copies whose port links an older Apply
+        // stripped are matched through it, so a renamed port keeps its cable (#463).
+        const { updated } = propagateTemplateToInstances(templateId, template, editingNodeId, prev);
         if (updated > 0) addToast(`Updated ${updated} other instance${updated === 1 ? "" : "s"} on this schematic`, "success");
       }
       close();
@@ -580,7 +582,8 @@ export default function DeviceEditor() {
       if (data) updateDevice(editingNodeId, data);
       setCreatingNodeId(null);
       if (others > 0) {
-        const { updated } = propagateTemplateToInstances(builtInId, template, editingNodeId);
+        // The library template the copies were placed from is the "before" here (#463).
+        const { updated } = propagateTemplateToInstances(builtInId, template, editingNodeId, getTemplateById(builtInId, customTemplates));
         addToast(`Created "${forkLabel}"${updated > 0 ? ` and updated ${updated} other instance${updated === 1 ? "" : "s"}` : ""}`, "success");
       } else {
         addToast(`Created "${forkLabel}"`, "success");
@@ -596,7 +599,7 @@ export default function DeviceEditor() {
       return;
     }
     apply();
-  }, [node, editingNodeId, label, nodes, buildTemplateFromForm, addCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
+  }, [node, editingNodeId, label, nodes, customTemplates, buildTemplateFromForm, addCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
 
   const handleSubmitToCommunity = useCallback(async () => {
     const draftData = buildCommunityDraft(templateForm);

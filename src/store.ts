@@ -466,6 +466,10 @@ interface SchematicState {
     sourceTemplateId: string,
     newTemplate: DeviceTemplate,
     excludeNodeId?: string,
+    /** The template as it was before this update (the stored user template, or the
+     *  library template being forked), so copies whose port links were stripped still
+     *  match renamed ports by id (#463). */
+    previousTemplate?: DeviceTemplate,
   ) => { updated: number };
   /** Replace a device in place with a different template, remapping connections per the plan. */
   swapDevice: (nodeId: string, plan: SwapPlan) => void;
@@ -4110,7 +4114,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     return result;
   },
 
-  propagateTemplateToInstances: (sourceTemplateId, newTemplate, excludeNodeId) => {
+  propagateTemplateToInstances: (sourceTemplateId, newTemplate, excludeNodeId, previousTemplate) => {
     const state = get();
     const targetIds = new Set(
       state.nodes
@@ -4135,7 +4139,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       if (!targetIds.has(n.id) || n.type !== "device") return n;
       const dn = n as DeviceNode;
       oldPortsByNodeId.set(n.id, dn.data.ports);
-      const { updatedData } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges);
+      const { updatedData } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges, previousTemplate);
       return {
         ...dn,
         data: {

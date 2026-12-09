@@ -5,6 +5,7 @@ import type {
   ConnectionEdge,
 } from "./types";
 import { getTemplateById } from "./templateApi";
+import { findPortByHandle } from "./portHandles";
 
 export interface TemplateDrift {
   template: DeviceTemplate;
@@ -70,16 +71,44 @@ function findTemplatePortMatch(
   templatePort: Port,
   devicePorts: Port[],
   used: Set<string>,
+  linkOf: (p: Port) => string | undefined,
 ): Port | undefined {
   // Prefer templatePortId linkage (stable across renames).
   const byId = devicePorts.find(
-    (p) => p.templatePortId === templatePort.id && !used.has(p.id),
+    (p) => linkOf(p) === templatePort.id && !used.has(p.id),
   );
   if (byId) return byId;
   // Fall back to label match for devices placed before templatePortId stamping.
   return devicePorts.find(
-    (p) => !p.templatePortId && p.label === templatePort.label && !used.has(p.id),
+    (p) => !linkOf(p) && p.label === templatePort.label && !used.has(p.id),
   );
+}
+
+/**
+ * Links for device ports that lost theirs (an older Apply stripped `templatePortId`),
+ * recovered from the template as it was BEFORE this update. Template port ids are stable
+ * across edits, so a port whose label matches exactly one port of the previous template
+ * is that port: it follows the id into the new template even if the update renamed it.
+ * Matching the new template by label alone lost such a port on a rename (#463).
+ * Never guesses: a label shared by two previous-template ports, or by two unlinked device
+ * ports, or an id another device port already links to, recovers nothing.
+ */
+function recoverLinks(basePorts: Port[], previousTemplate: DeviceTemplate | undefined): Map<string, string> {
+  const recovered = new Map<string, string>();
+  if (!previousTemplate) return recovered;
+  const prevIdsByLabel = new Map<string, string[]>();
+  for (const tp of previousTemplate.ports) {
+    prevIdsByLabel.set(tp.label, [...(prevIdsByLabel.get(tp.label) ?? []), tp.id]);
+  }
+  const unlinked = basePorts.filter((p) => !p.templatePortId);
+  const linkedIds = new Set(basePorts.map((p) => p.templatePortId).filter(Boolean));
+  for (const dp of unlinked) {
+    const ids = prevIdsByLabel.get(dp.label);
+    if (ids?.length !== 1 || linkedIds.has(ids[0])) continue;
+    if (unlinked.filter((p) => p.label === dp.label).length !== 1) continue;
+    recovered.set(dp.id, ids[0]);
+  }
+  return recovered;
 }
 
 function nextPortId(deviceId: string): string {
@@ -106,20 +135,16 @@ function mergePort(templatePort: Port, devicePort: Port): Port {
   return merged;
 }
 
-function portHasEdge(portId: string, deviceNodeId: string, edges: ConnectionEdge[]): boolean {
-  const bareHandle = portId;
-  const inHandle = `${portId}-in`;
-  const outHandle = `${portId}-out`;
+/** Whether any connection lands on this port, by any of its handles (bare, `-in`/`-out`,
+ *  `-rear`/`-front`) — resolved with the one canonical handle→port rule. Missing the
+ *  pass-through faces dropped a cabled patch-panel port as "removed safe" and left its
+ *  connection pointing at nothing (#463). */
+function portHasEdge(portId: string, device: DeviceData, deviceNodeId: string, edges: ConnectionEdge[]): boolean {
+  const lands = (handle: string | null | undefined) => !!handle && findPortByHandle(device, handle)?.id === portId;
   return edges.some(
     (e) =>
-      (e.source === deviceNodeId &&
-        (e.sourceHandle === bareHandle ||
-          e.sourceHandle === inHandle ||
-          e.sourceHandle === outHandle)) ||
-      (e.target === deviceNodeId &&
-        (e.targetHandle === bareHandle ||
-          e.targetHandle === inHandle ||
-          e.targetHandle === outHandle)),
+      (e.source === deviceNodeId && lands(e.sourceHandle)) ||
+      (e.target === deviceNodeId && lands(e.targetHandle)),
   );
 }
 
@@ -130,12 +155,17 @@ function portHasEdge(portId: string, deviceNodeId: string, edges: ConnectionEdge
  *
  * Slot-installed card ports (identified via `device.slots[].portIds`) are
  * left untouched — card templates are synced separately.
+ *
+ * `previousTemplate` is the template as it was before this update, when the caller knows
+ * it (the device editor's Update User Template / Update as Custom). It lets ports whose
+ * links an older Apply stripped be matched by id, so a rename doesn't lose them.
  */
 export function syncDeviceWithTemplate(
   device: DeviceData,
   template: DeviceTemplate,
   deviceNodeId: string,
   edges: ConnectionEdge[],
+  previousTemplate?: DeviceTemplate,
 ): SyncResult {
   // Partition device ports into base (template-owned) and slot-owned.
   const slotPortIds = new Set<string>();
@@ -148,9 +178,11 @@ export function syncDeviceWithTemplate(
   const usedDevicePortIds = new Set<string>();
   const newBasePorts: Port[] = [];
   const portsAdded: Port[] = [];
+  const recovered = recoverLinks(basePorts, previousTemplate);
+  const linkOf = (p: Port) => p.templatePortId ?? recovered.get(p.id);
 
   for (const tp of template.ports) {
-    const match = findTemplatePortMatch(tp, basePorts, usedDevicePortIds);
+    const match = findTemplatePortMatch(tp, basePorts, usedDevicePortIds, linkOf);
     if (match) {
       usedDevicePortIds.add(match.id);
       newBasePorts.push(mergePort(tp, match));
@@ -169,7 +201,7 @@ export function syncDeviceWithTemplate(
   const portsOrphanedWithEdges: Port[] = [];
   for (const dp of basePorts) {
     if (usedDevicePortIds.has(dp.id)) continue;
-    if (portHasEdge(dp.id, deviceNodeId, edges)) {
+    if (portHasEdge(dp.id, device, deviceNodeId, edges)) {
       portsOrphanedWithEdges.push(dp);
       newBasePorts.push(dp); // keep the orphan with its edges; user cleans up manually
     } else {

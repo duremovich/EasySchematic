@@ -1,0 +1,1874 @@
+{
+ "_comment": "Real output of the pre-batch app (496c8ce), trimmed: the OLD-A user-template group (device-86 origin, device-87 Applied once so its port links were stripped, device-88 linked), the bundled XLR 12-port panel group LIB-D (device-90, device-91 stripped, device-92 linked) and the two snakes cabled to them. Ids and shapes exactly as the old app wrote them (old-export.json + the easyschematic-custom-templates localStorage key). Do not regenerate or tidy.",
+ "file": {
+  "version": 44,
+  "name": "Untitled Schematic",
+  "printPaperId": "arch-d",
+  "printOrientation": "landscape",
+  "printScale": 1,
+  "titleBlock": {
+   "showName": "",
+   "venue": "",
+   "designer": "",
+   "engineer": "",
+   "date": "",
+   "drawingTitle": "",
+   "company": "",
+   "revision": "",
+   "logo": "",
+   "customFields": []
+  },
+  "titleBlockLayout": {
+   "columns": [
+    0.35,
+    0.65
+   ],
+   "rows": [
+    0.16666666666666666,
+    0.16666666666666666,
+    0.16666666666666666,
+    0.16666666666666666,
+    0.16666666666666666,
+    0.16666666666666666
+   ],
+   "widthIn": 3,
+   "heightIn": 1,
+   "cells": [
+    {
+     "id": "cell-1",
+     "row": 0,
+     "col": 0,
+     "rowSpan": 1,
+     "colSpan": 2,
+     "content": {
+      "type": "field",
+      "field": "showName"
+     },
+     "fontSize": 9,
+     "fontWeight": "bold",
+     "fontFamily": "sans-serif",
+     "align": "center",
+     "color": "#1e293b"
+    },
+    {
+     "id": "cell-2",
+     "row": 1,
+     "col": 0,
+     "rowSpan": 1,
+     "colSpan": 2,
+     "content": {
+      "type": "field",
+      "field": "venue"
+     },
+     "fontSize": 7.5,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "center",
+     "color": "#475569"
+    },
+    {
+     "id": "cell-3",
+     "row": 2,
+     "col": 0,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "static",
+      "text": "Designer:"
+     },
+     "fontSize": 7,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#000000"
+    },
+    {
+     "id": "cell-4",
+     "row": 2,
+     "col": 1,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "field",
+      "field": "designer"
+     },
+     "fontSize": 7,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#1e293b"
+    },
+    {
+     "id": "cell-5",
+     "row": 3,
+     "col": 0,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "static",
+      "text": "Engineer:"
+     },
+     "fontSize": 7,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#000000"
+    },
+    {
+     "id": "cell-6",
+     "row": 3,
+     "col": 1,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "field",
+      "field": "engineer"
+     },
+     "fontSize": 7,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#1e293b"
+    },
+    {
+     "id": "cell-7",
+     "row": 4,
+     "col": 0,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "static",
+      "text": "Date:"
+     },
+     "fontSize": 7,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#000000"
+    },
+    {
+     "id": "cell-8",
+     "row": 4,
+     "col": 1,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "field",
+      "field": "date"
+     },
+     "fontSize": 7,
+     "fontWeight": "normal",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#1e293b"
+    },
+    {
+     "id": "cell-9",
+     "row": 5,
+     "col": 0,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "field",
+      "field": "drawingTitle"
+     },
+     "fontSize": 7,
+     "fontWeight": "bold",
+     "fontFamily": "sans-serif",
+     "align": "left",
+     "color": "#1e293b"
+    },
+    {
+     "id": "cell-10",
+     "row": 5,
+     "col": 1,
+     "rowSpan": 1,
+     "colSpan": 1,
+     "content": {
+      "type": "pageNumber"
+     },
+     "fontSize": 7,
+     "fontWeight": "bold",
+     "fontFamily": "sans-serif",
+     "align": "center",
+     "color": "#475569"
+    }
+   ]
+  },
+  "nodes": [
+   {
+    "id": "device-85",
+    "type": "device",
+    "position": {
+     "x": -1040,
+     "y": -1008
+    },
+    "data": {
+     "label": "Audio Snake (16-ch) Break-out 2",
+     "deviceType": "cable-accessory",
+     "ports": [
+      {
+       "id": "p1796838831449-0-0",
+       "label": "Trunk In",
+       "signalType": "analog-audio",
+       "direction": "input",
+       "connectorType": "none",
+       "isMulticable": true,
+       "channelCount": 16,
+       "templatePortId": "port-5555"
+      },
+      {
+       "id": "p1796838831449-0-1",
+       "label": "Ch 1",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5556"
+      },
+      {
+       "id": "p1796838831449-0-2",
+       "label": "Ch 2",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5557"
+      },
+      {
+       "id": "p1796838831449-0-3",
+       "label": "Ch 3",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5558"
+      },
+      {
+       "id": "p1796838831449-0-4",
+       "label": "Ch 4",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5559"
+      },
+      {
+       "id": "p1796838831449-0-5",
+       "label": "Ch 5",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5560"
+      },
+      {
+       "id": "p1796838831449-0-6",
+       "label": "Ch 6",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5561"
+      },
+      {
+       "id": "p1796838831449-0-7",
+       "label": "Ch 7",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5562"
+      },
+      {
+       "id": "p1796838831449-0-8",
+       "label": "Ch 8",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5563"
+      },
+      {
+       "id": "p1796838831449-0-9",
+       "label": "Ch 9",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5564"
+      },
+      {
+       "id": "p1796838831449-0-10",
+       "label": "Ch 10",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5565"
+      },
+      {
+       "id": "p1796838831449-0-11",
+       "label": "Ch 11",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5566"
+      },
+      {
+       "id": "p1796838831449-0-12",
+       "label": "Ch 12",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5567"
+      },
+      {
+       "id": "p1796838831449-0-13",
+       "label": "Ch 13",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5568"
+      },
+      {
+       "id": "p1796838831449-0-14",
+       "label": "Ch 14",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5569"
+      },
+      {
+       "id": "p1796838831449-0-15",
+       "label": "Ch 15",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5570"
+      },
+      {
+       "id": "p1796838831449-0-16",
+       "label": "Ch 16",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5571"
+      }
+     ],
+     "baseLabel": "Audio Snake (16-ch) Break-out",
+     "model": "Audio Snake (16-ch) Break-out",
+     "templateId": "c0a80101-00e1-4000-8000-000000000321",
+     "templateVersion": 1,
+     "category": "Cable Accessories",
+     "searchTerms": [
+      "snake",
+      "breakout",
+      "break-out",
+      "multicable",
+      "audio",
+      "xlr",
+      "fanout",
+      "16ch"
+     ],
+     "isCableAccessory": true,
+     "integratedWithCable": true,
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "fitWidth": true
+    },
+    "measured": {
+     "width": 144,
+     "height": 304
+    },
+    "dragging": false
+   },
+   {
+    "id": "device-86",
+    "type": "device",
+    "position": {
+     "x": -784,
+     "y": -1088
+    },
+    "data": {
+     "label": "OLD-A 1",
+     "deviceType": "patch-panel",
+     "ports": [
+      {
+       "id": "p1796838836663-1-0",
+       "label": "Port 1",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-1",
+       "label": "Port 2",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-2",
+       "label": "Port 3",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-3",
+       "label": "Port 4",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-4",
+       "label": "Port 5",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-5",
+       "label": "Port 6",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-6",
+       "label": "Port 7",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-7",
+       "label": "Port 8",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-8",
+       "label": "Port 9",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-9",
+       "label": "Port 10",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-10",
+       "label": "Port 11",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838836663-1-11",
+       "label": "Port 12",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      }
+     ],
+     "category": "Infrastructure",
+     "templateId": "custom-1796838839447",
+     "model": "OLD-A",
+     "powerDrawW": 0,
+     "baseLabel": "OLD-A",
+     "fitWidth": true,
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "searchTerms": [
+      "patch panel",
+      "patch bay",
+      "12 port",
+      "xlr",
+      "audio",
+      "analog"
+     ]
+    },
+    "measured": {
+     "width": 144,
+     "height": 256
+    }
+   },
+   {
+    "id": "device-87",
+    "type": "device",
+    "position": {
+     "x": -464,
+     "y": -1088
+    },
+    "data": {
+     "label": "OLD-A copy2",
+     "deviceType": "patch-panel",
+     "ports": [
+      {
+       "id": "p1796838841629-2-0",
+       "label": "Port 1",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-1",
+       "label": "Port 2",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-2",
+       "label": "Port 3",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-3",
+       "label": "Port 4",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-4",
+       "label": "Port 5",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-5",
+       "label": "Port 6",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-6",
+       "label": "Port 7",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-7",
+       "label": "Port 8",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-8",
+       "label": "Port 9",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-9",
+       "label": "Port 10",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-10",
+       "label": "Port 11",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838841629-2-11",
+       "label": "Port 12",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      }
+     ],
+     "category": "Infrastructure",
+     "templateId": "custom-1796838839447",
+     "model": "OLD-A",
+     "powerDrawW": 0,
+     "fitWidth": true,
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "searchTerms": [
+      "patch panel",
+      "patch bay",
+      "12 port",
+      "xlr",
+      "audio",
+      "analog"
+     ]
+    },
+    "measured": {
+     "width": 144,
+     "height": 256
+    }
+   },
+   {
+    "id": "device-88",
+    "type": "device",
+    "position": {
+     "x": -128,
+     "y": -1088
+    },
+    "data": {
+     "label": "OLD-A 2",
+     "deviceType": "patch-panel",
+     "ports": [
+      {
+       "id": "p1796838843363-3-0",
+       "label": "Port 1",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-0"
+      },
+      {
+       "id": "p1796838843363-3-1",
+       "label": "Port 2",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-1"
+      },
+      {
+       "id": "p1796838843363-3-2",
+       "label": "Port 3",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-2"
+      },
+      {
+       "id": "p1796838843363-3-3",
+       "label": "Port 4",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-3"
+      },
+      {
+       "id": "p1796838843363-3-4",
+       "label": "Port 5",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-4"
+      },
+      {
+       "id": "p1796838843363-3-5",
+       "label": "Port 6",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-5"
+      },
+      {
+       "id": "p1796838843363-3-6",
+       "label": "Port 7",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-6"
+      },
+      {
+       "id": "p1796838843363-3-7",
+       "label": "Port 8",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-7"
+      },
+      {
+       "id": "p1796838843363-3-8",
+       "label": "Port 9",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-8"
+      },
+      {
+       "id": "p1796838843363-3-9",
+       "label": "Port 10",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-9"
+      },
+      {
+       "id": "p1796838843363-3-10",
+       "label": "Port 11",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-10"
+      },
+      {
+       "id": "p1796838843363-3-11",
+       "label": "Port 12",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female",
+       "templatePortId": "tpl-11"
+      }
+     ],
+     "baseLabel": "OLD-A",
+     "model": "OLD-A",
+     "templateId": "custom-1796838839447",
+     "category": "Infrastructure",
+     "powerDrawW": 0,
+     "searchTerms": [
+      "patch panel",
+      "patch bay",
+      "12 port",
+      "xlr",
+      "audio",
+      "analog"
+     ],
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "fitWidth": true
+    },
+    "measured": {
+     "width": 144,
+     "height": 256
+    }
+   },
+   {
+    "id": "device-89",
+    "type": "device",
+    "position": {
+     "x": 320,
+     "y": -1088
+    },
+    "data": {
+     "label": "Audio Snake (16-ch) Break-out 1",
+     "deviceType": "cable-accessory",
+     "ports": [
+      {
+       "id": "p1796838846530-4-0",
+       "label": "Trunk In",
+       "signalType": "analog-audio",
+       "direction": "input",
+       "connectorType": "none",
+       "isMulticable": true,
+       "channelCount": 16,
+       "templatePortId": "port-5555"
+      },
+      {
+       "id": "p1796838846530-4-1",
+       "label": "Ch 1",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5556"
+      },
+      {
+       "id": "p1796838846530-4-2",
+       "label": "Ch 2",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5557"
+      },
+      {
+       "id": "p1796838846530-4-3",
+       "label": "Ch 3",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5558"
+      },
+      {
+       "id": "p1796838846530-4-4",
+       "label": "Ch 4",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5559"
+      },
+      {
+       "id": "p1796838846530-4-5",
+       "label": "Ch 5",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5560"
+      },
+      {
+       "id": "p1796838846530-4-6",
+       "label": "Ch 6",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5561"
+      },
+      {
+       "id": "p1796838846530-4-7",
+       "label": "Ch 7",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5562"
+      },
+      {
+       "id": "p1796838846530-4-8",
+       "label": "Ch 8",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5563"
+      },
+      {
+       "id": "p1796838846530-4-9",
+       "label": "Ch 9",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5564"
+      },
+      {
+       "id": "p1796838846530-4-10",
+       "label": "Ch 10",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5565"
+      },
+      {
+       "id": "p1796838846530-4-11",
+       "label": "Ch 11",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5566"
+      },
+      {
+       "id": "p1796838846530-4-12",
+       "label": "Ch 12",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5567"
+      },
+      {
+       "id": "p1796838846530-4-13",
+       "label": "Ch 13",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5568"
+      },
+      {
+       "id": "p1796838846530-4-14",
+       "label": "Ch 14",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5569"
+      },
+      {
+       "id": "p1796838846530-4-15",
+       "label": "Ch 15",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5570"
+      },
+      {
+       "id": "p1796838846530-4-16",
+       "label": "Ch 16",
+       "signalType": "analog-audio",
+       "direction": "output",
+       "connectorType": "xlr-3",
+       "templatePortId": "port-5571"
+      }
+     ],
+     "baseLabel": "Audio Snake (16-ch) Break-out",
+     "model": "Audio Snake (16-ch) Break-out",
+     "templateId": "c0a80101-00e1-4000-8000-000000000321",
+     "templateVersion": 1,
+     "category": "Cable Accessories",
+     "searchTerms": [
+      "snake",
+      "breakout",
+      "break-out",
+      "multicable",
+      "audio",
+      "xlr",
+      "fanout",
+      "16ch"
+     ],
+     "isCableAccessory": true,
+     "integratedWithCable": true,
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "fitWidth": true
+    },
+    "measured": {
+     "width": 144,
+     "height": 304
+    }
+   },
+   {
+    "id": "device-90",
+    "type": "device",
+    "position": {
+     "x": 704,
+     "y": -1088
+    },
+    "data": {
+     "label": "XLR Patch Panel 12-Port 1",
+     "deviceType": "patch-panel",
+     "ports": [
+      {
+       "id": "p1796838848282-5-0",
+       "label": "Port 1",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4102"
+      },
+      {
+       "id": "p1796838848282-5-1",
+       "label": "Port 2",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4103"
+      },
+      {
+       "id": "p1796838848282-5-2",
+       "label": "Port 3",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4104"
+      },
+      {
+       "id": "p1796838848282-5-3",
+       "label": "Port 4",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4105"
+      },
+      {
+       "id": "p1796838848282-5-4",
+       "label": "Port 5",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4106"
+      },
+      {
+       "id": "p1796838848282-5-5",
+       "label": "Port 6",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4107"
+      },
+      {
+       "id": "p1796838848282-5-6",
+       "label": "Port 7",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4108"
+      },
+      {
+       "id": "p1796838848282-5-7",
+       "label": "Port 8",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4109"
+      },
+      {
+       "id": "p1796838848282-5-8",
+       "label": "Port 9",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4110"
+      },
+      {
+       "id": "p1796838848282-5-9",
+       "label": "Port 10",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4111"
+      },
+      {
+       "id": "p1796838848282-5-10",
+       "label": "Port 11",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4112"
+      },
+      {
+       "id": "p1796838848282-5-11",
+       "label": "Port 12",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4113"
+      }
+     ],
+     "baseLabel": "XLR Patch Panel 12-Port",
+     "model": "XLR Patch Panel 12-Port",
+     "templateId": "c0a80101-00ed-4000-8000-000000000313",
+     "templateVersion": 1,
+     "category": "Infrastructure",
+     "powerDrawW": 0,
+     "searchTerms": [
+      "patch panel",
+      "patch bay",
+      "12 port",
+      "xlr",
+      "audio",
+      "analog"
+     ],
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "fitWidth": true
+    },
+    "measured": {
+     "width": 144,
+     "height": 256
+    }
+   },
+   {
+    "id": "device-91",
+    "type": "device",
+    "position": {
+     "x": 1040,
+     "y": -1088
+    },
+    "data": {
+     "label": "LIB-D copy2",
+     "deviceType": "patch-panel",
+     "ports": [
+      {
+       "id": "p1796838850016-6-0",
+       "label": "Port 1",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-1",
+       "label": "Port 2",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-2",
+       "label": "Port 3",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-3",
+       "label": "Port 4",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-4",
+       "label": "Port 5",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-5",
+       "label": "Port 6",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-6",
+       "label": "Port 7",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-7",
+       "label": "Port 8",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-8",
+       "label": "Port 9",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-9",
+       "label": "Port 10",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-10",
+       "label": "Port 11",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      },
+      {
+       "id": "p1796838850016-6-11",
+       "label": "Port 12",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontConnectorType": "xlr-3",
+       "frontGender": "female"
+      }
+     ],
+     "category": "Infrastructure",
+     "templateId": "c0a80101-00ed-4000-8000-000000000313",
+     "templateVersion": 1,
+     "model": "XLR Patch Panel 12-Port",
+     "powerDrawW": 0,
+     "fitWidth": true,
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "searchTerms": [
+      "patch panel",
+      "patch bay",
+      "12 port",
+      "xlr",
+      "audio",
+      "analog"
+     ]
+    },
+    "measured": {
+     "width": 144,
+     "height": 256
+    }
+   },
+   {
+    "id": "device-92",
+    "type": "device",
+    "position": {
+     "x": 1360,
+     "y": -1088
+    },
+    "data": {
+     "label": "XLR Patch Panel 12-Port 2",
+     "deviceType": "patch-panel",
+     "ports": [
+      {
+       "id": "p1796838851760-7-0",
+       "label": "Port 1",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4102"
+      },
+      {
+       "id": "p1796838851760-7-1",
+       "label": "Port 2",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4103"
+      },
+      {
+       "id": "p1796838851760-7-2",
+       "label": "Port 3",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4104"
+      },
+      {
+       "id": "p1796838851760-7-3",
+       "label": "Port 4",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4105"
+      },
+      {
+       "id": "p1796838851760-7-4",
+       "label": "Port 5",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4106"
+      },
+      {
+       "id": "p1796838851760-7-5",
+       "label": "Port 6",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4107"
+      },
+      {
+       "id": "p1796838851760-7-6",
+       "label": "Port 7",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4108"
+      },
+      {
+       "id": "p1796838851760-7-7",
+       "label": "Port 8",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4109"
+      },
+      {
+       "id": "p1796838851760-7-8",
+       "label": "Port 9",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4110"
+      },
+      {
+       "id": "p1796838851760-7-9",
+       "label": "Port 10",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4111"
+      },
+      {
+       "id": "p1796838851760-7-10",
+       "label": "Port 11",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4112"
+      },
+      {
+       "id": "p1796838851760-7-11",
+       "label": "Port 12",
+       "signalType": "analog-audio",
+       "direction": "passthrough",
+       "rearConnectorType": "xlr-3",
+       "frontConnectorType": "xlr-3",
+       "rearGender": "female",
+       "frontGender": "female",
+       "templatePortId": "port-4113"
+      }
+     ],
+     "baseLabel": "XLR Patch Panel 12-Port",
+     "model": "XLR Patch Panel 12-Port",
+     "templateId": "c0a80101-00ed-4000-8000-000000000313",
+     "templateVersion": 1,
+     "category": "Infrastructure",
+     "powerDrawW": 0,
+     "searchTerms": [
+      "patch panel",
+      "patch bay",
+      "12 port",
+      "xlr",
+      "audio",
+      "analog"
+     ],
+     "auxiliaryData": [
+      {
+       "text": "{{deviceType}}",
+       "position": "header"
+      }
+     ],
+     "fitWidth": true
+    },
+    "measured": {
+     "width": 144,
+     "height": 256
+    }
+   }
+  ],
+  "edges": [
+   {
+    "id": "edge-88",
+    "source": "device-85",
+    "target": "device-87",
+    "sourceHandle": "p1796838831449-0-1",
+    "targetHandle": "p1796838841629-2-1-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A001"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-89",
+    "source": "device-85",
+    "target": "device-87",
+    "sourceHandle": "p1796838831449-0-2",
+    "targetHandle": "p1796838841629-2-4-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A002"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-90",
+    "source": "device-85",
+    "target": "device-87",
+    "sourceHandle": "p1796838831449-0-3",
+    "targetHandle": "p1796838841629-2-8-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A003"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-91",
+    "source": "device-85",
+    "target": "device-88",
+    "sourceHandle": "p1796838831449-0-4",
+    "targetHandle": "p1796838843363-3-2-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A004"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-92",
+    "source": "device-85",
+    "target": "device-88",
+    "sourceHandle": "p1796838831449-0-5",
+    "targetHandle": "p1796838843363-3-6-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A005"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-93",
+    "source": "device-85",
+    "target": "device-88",
+    "sourceHandle": "p1796838831449-0-6",
+    "targetHandle": "p1796838843363-3-10-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A006"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-94",
+    "source": "device-89",
+    "target": "device-91",
+    "sourceHandle": "p1796838846530-4-1",
+    "targetHandle": "p1796838850016-6-1-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A007"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-95",
+    "source": "device-89",
+    "target": "device-91",
+    "sourceHandle": "p1796838846530-4-2",
+    "targetHandle": "p1796838850016-6-3-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A008"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-96",
+    "source": "device-89",
+    "target": "device-91",
+    "sourceHandle": "p1796838846530-4-3",
+    "targetHandle": "p1796838850016-6-5-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A009"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-97",
+    "source": "device-89",
+    "target": "device-92",
+    "sourceHandle": "p1796838846530-4-4",
+    "targetHandle": "p1796838851760-7-2-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A010"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-98",
+    "source": "device-89",
+    "target": "device-92",
+    "sourceHandle": "p1796838846530-4-5",
+    "targetHandle": "p1796838851760-7-4-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A011"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   },
+   {
+    "id": "edge-99",
+    "source": "device-89",
+    "target": "device-92",
+    "sourceHandle": "p1796838846530-4-6",
+    "targetHandle": "p1796838851760-7-6-rear",
+    "data": {
+     "signalType": "analog-audio",
+     "cableId": "A012"
+    },
+    "style": {
+     "stroke": "var(--color-analog-audio)",
+     "strokeWidth": 2
+    }
+   }
+  ]
+ },
+ "customTemplates": [
+  {
+   "deviceType": "patch-panel",
+   "label": "OLD-A",
+   "ports": [
+    {
+     "id": "tpl-0",
+     "label": "Port 1",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-1",
+     "label": "Port 2",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-2",
+     "label": "Port 3",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-3",
+     "label": "Port 4",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-4",
+     "label": "Port 5",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-5",
+     "label": "Port 6",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-6",
+     "label": "Port 7",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-7",
+     "label": "Port 8",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-8",
+     "label": "Port 9",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-9",
+     "label": "Port 10",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-10",
+     "label": "Port 11",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    },
+    {
+     "id": "tpl-11",
+     "label": "Port 12",
+     "signalType": "analog-audio",
+     "direction": "passthrough",
+     "rearConnectorType": "xlr-3",
+     "rearGender": "female",
+     "frontConnectorType": "xlr-3",
+     "frontGender": "female"
+    }
+   ],
+   "category": "Infrastructure",
+   "powerDrawW": 0,
+   "auxiliaryData": [
+    {
+     "text": "{{deviceType}}",
+     "position": "header"
+    }
+   ],
+   "searchTerms": [
+    "patch panel",
+    "patch bay",
+    "12 port",
+    "xlr",
+    "audio",
+    "analog"
+   ],
+   "id": "custom-1796838839447"
+  }
+ ]
+}
