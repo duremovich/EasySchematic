@@ -1,6 +1,7 @@
 /**
  * What the device editor writes back to the store: Apply must not drop anything the form
- * doesn't own (#450), and Revert to Template / Preset must restore ports exactly (#443).
+ * doesn't own (#450), Revert to Template / Preset must restore ports exactly (#443), and
+ * Cancel after Save as User Template must still take a just-created device back off (#444).
  * Store-level, the way the editor drives it: load the form with `deviceEditorFields` /
  * `portToDraft`, then Apply through `buildEditorDeviceData` + `updateDevice`.
  */
@@ -633,4 +634,61 @@ describe("editor undo after Save as User Template", () => {
       if (p.templatePortId) expect(ids.has(p.templatePortId)).toBe(true);
     }
   });
+});
+
+// ── Save as User Template, then Cancel, on a just-created device (#444) ─────────────────
+
+describe("Save as User Template then Cancel on a new device (#444)", () => {
+  /** What handleSaveAsTemplate does: store the template, re-identify the device as an instance of it. */
+  function saveAsUserTemplate(id: string): DeviceTemplate {
+    const d = device(id);
+    const tpl = buildDeviceTemplate(templateForm(d), { id: `custom-${Date.now()}` });
+    useSchematicStore.getState().addCustomTemplate(tpl);
+    const links = templatePortLinks(d.ports.map(portToDraft), d, tpl);
+    useSchematicStore.getState().patchDeviceData(id, { ...templateIdentityPatch(tpl), ports: relinkPortsToTemplate(d.ports, links, d) });
+    return tpl;
+  }
+
+  /** What the editor's close() does when the device was never applied. */
+  function cancel(id: string) {
+    const { creatingNodeId } = useSchematicStore.getState();
+    expect(creatingNodeId).toBe(id);
+    useSchematicStore.getState().discardProvisionalDevice(id);
+    useSchematicStore.getState().setCreatingNodeId(null);
+    useSchematicStore.getState().setEditingNodeId(null);
+  }
+
+  const blank: DeviceTemplate = { deviceType: "custom", label: "New Device", ports: [] };
+  // DeviceCreatorPicker's copy of a library device: id dropped, ports cloned.
+  const copyOfLibrary: DeviceTemplate = { ...snake, id: undefined, ports: snake.ports.map((p) => ({ ...p })) };
+
+  for (const [name, source] of [["Start Blank", blank], ["copy of a library device", copyOfLibrary]] as const) {
+    it(name, () => {
+      // An unrelated step on the canvas first, so we can see what Ctrl+Z reaches afterwards.
+      useSchematicStore.getState().addDevice(patchPanel, { x: 0, y: 3000 });
+      const before = useSchematicStore.getState();
+      const priorDeviceId = before.nodes[before.nodes.length - 1].id;
+
+      useSchematicStore.getState().createAndEditDevice(source, { x: 400, y: 3000 });
+      const id = useSchematicStore.getState().creatingNodeId!;
+      const tpl = saveAsUserTemplate(id);
+      expect(device(id).templateId).toBe(tpl.id);
+      cancel(id);
+
+      const s = useSchematicStore.getState();
+      expect(s.nodes.some((n) => n.id === id)).toBe(false);
+      expect(s.nodes.map((n) => n.id)).toEqual(before.nodes.map((n) => n.id));
+      expect(s.undoSize).toBe(before.undoSize);
+      expect(s.redoSize).toBe(0);
+      // The template is kept: saving it was the point.
+      expect(s.customTemplates.some((t) => t.id === tpl.id)).toBe(true);
+
+      // One Ctrl+Z takes back the step before the editor session — not the cancelled device.
+      useSchematicStore.getState().undo();
+      const u = useSchematicStore.getState();
+      expect(u.nodes.some((n) => n.id === id)).toBe(false);
+      expect(u.nodes.some((n) => n.id === priorDeviceId)).toBe(false);
+      expect(u.customTemplates.some((t) => t.id === tpl.id)).toBe(true);
+    });
+  }
 });
