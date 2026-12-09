@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { placeContextMenu } from "../contextMenuPlacement";
 
 /** Adjusted menu position, plus a `ready` flag so consumers can hide the menu
  *  for the single frame between mount and measurement (avoids a flash at the
@@ -11,8 +12,6 @@ export interface ContextMenuPosition {
   maxHeight?: number;
   ready: boolean;
 }
-
-const VIEWPORT_MARGIN = 8;
 
 /** Measure a context-menu container and return a viewport-aware position.
  *  Prefers placing the menu at (desiredX, desiredY); flips up/left when that
@@ -30,28 +29,7 @@ export function useContextMenuPosition(desiredX: number, desiredY: number, extra
       return;
     }
     const rect = ref.current.getBoundingClientRect();
-    const m = VIEWPORT_MARGIN;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    let x = desiredX;
-    let y = desiredY;
-    let maxHeight: number | undefined;
-
-    if (x + rect.width + m > vw) x = Math.max(m, vw - rect.width - m);
-    if (rect.width + 2 * m > vw) x = m;
-
-    const spaceBelow = vh - desiredY - m;
-    const spaceAbove = desiredY - m;
-    if (rect.height > spaceBelow) {
-      if (rect.height <= spaceAbove) {
-        y = desiredY - rect.height;
-      } else {
-        y = m;
-        maxHeight = vh - 2 * m;
-      }
-    }
-
+    const { x, y, maxHeight } = placeContextMenu(desiredX, desiredY, rect, window.innerWidth, window.innerHeight);
     setPos({ x, y, maxHeight, ready: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desiredX, desiredY, ...extraDeps]);

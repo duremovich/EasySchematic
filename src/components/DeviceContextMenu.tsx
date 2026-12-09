@@ -234,7 +234,7 @@ function MenuItem({
   return (
     <button
       className={`w-full text-left py-1.5 text-xs cursor-pointer ${indent ? "px-5" : "px-3"} ${
-        checked != null ? "flex items-center gap-1.5" : ""
+        checked != null ? "flex items-center gap-1.5" : "block"
       } ${
         danger
           ? "text-red-600 hover:bg-red-50 hover:text-red-700"
