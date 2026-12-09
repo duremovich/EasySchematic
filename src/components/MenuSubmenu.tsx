@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { placeSubmenu } from "../contextMenuPlacement";
+import { SubmenuLevel, SubmenuLevelContext, type SubmenuHandle } from "../submenuLevel";
 
 interface Props {
   /** The label shown on the parent-menu row. */
@@ -10,7 +12,6 @@ interface Props {
 }
 
 const HOVER_CLOSE_GRACE_MS = 250;
-const VIEWPORT_MARGIN = 8;
 // Slack (px) used to bridge the hair-line seam between the trigger and the
 // flyout, and to forgive imprecise pointer positions right on an edge.
 const HOVER_TOLERANCE = 6;
@@ -18,9 +19,6 @@ const HOVER_TOLERANCE = 6;
 // from the one that is open. Without it, the diagonal traverse from a trigger
 // into its flyout grazes the next trigger row and opens that submenu on top.
 const SIBLING_OPEN_INTENT_MS = 200;
-
-/** The one submenu currently open, so opening another closes it (only one flyout at a time). */
-let activeSubmenu: { close: () => void } | null = null;
 
 /** Hover-to-open submenu used inside context menus. The submenu panel renders
  *  as its own fixed-position div (not nested visually inside the parent), and
@@ -40,7 +38,9 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
   const submenuRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const selfHandle = useRef({ close: () => {} });
+  const selfHandle = useRef<SubmenuHandle>({ close: () => {} });
+  const level = useContext(SubmenuLevelContext);
+  const [childLevel] = useState(() => new SubmenuLevel(level));
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number; maxHeight?: number; ready: boolean }>({
     x: 0,
@@ -73,8 +73,7 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
   const openNow = () => {
     cancelClose();
     cancelIntent();
-    if (activeSubmenu && activeSubmenu !== selfHandle.current) activeSubmenu.close();
-    activeSubmenu = selfHandle.current;
+    level.claim(selfHandle.current);
     // Reset ready only when opening from closed so the panel hides until the
     // layout effect re-measures (prevents a flash at the previous position).
     // Re-entering the trigger while already open must NOT hide it — a hidden
@@ -86,7 +85,7 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
   // Entering the trigger opens at once, unless a sibling submenu is open: then the
   // pointer has to rest here briefly, so merely passing over this row doesn't steal it.
   const onTriggerEnter = () => {
-    if (!activeSubmenu || activeSubmenu === selfHandle.current) {
+    if (level.isFree(selfHandle.current)) {
       openNow();
       return;
     }
@@ -105,13 +104,13 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
     };
     return () => {
       cancelIntent();
-      if (activeSubmenu === handle) activeSubmenu = null;
+      level.release(handle);
     };
-  }, []);
+  }, [level]);
 
   useEffect(() => {
-    if (!open && activeSubmenu === selfHandle.current) activeSubmenu = null;
-  }, [open]);
+    if (!open) level.release(selfHandle.current);
+  }, [open, level]);
 
   // Keep-open region = trigger rect ∪ flyout rect ∪ the horizontal corridor at
   // the trigger's row that spans across to the flyout (bridges any seam/gap,
@@ -141,7 +140,10 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
   useEffect(() => {
     if (!open) return;
     const onMove = (e: MouseEvent) => {
-      if (pointerIsInside(e.clientX, e.clientY)) cancelClose();
+      // A nested flyout renders inside this one's panel but is positioned outside its
+      // rect, so the pointer being over any of the panel's DOM also counts as inside.
+      const overPanel = e.target instanceof Node && !!submenuRef.current?.contains(e.target);
+      if (childLevel.held || overPanel || pointerIsInside(e.clientX, e.clientY)) cancelClose();
       else scheduleClose();
     };
     document.addEventListener("mousemove", onMove);
@@ -149,39 +151,23 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
       document.removeEventListener("mousemove", onMove);
       cancelClose();
     };
-  }, [open]);
+  }, [open, childLevel]);
 
   useLayoutEffect(() => {
     if (!open || !triggerRef.current || !submenuRef.current) return;
-    const trigger = triggerRef.current.getBoundingClientRect();
-    const sub = submenuRef.current.getBoundingClientRect();
-    const m = VIEWPORT_MARGIN;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    let x = trigger.right;
-    if (x + sub.width + m > vw) {
-      const flipped = trigger.left - sub.width;
-      x = flipped >= m ? flipped : Math.max(m, vw - sub.width - m);
-    }
-
-    let y = trigger.top;
-    let maxHeight: number | undefined;
-    if (y + sub.height + m > vh) {
-      const flipped = trigger.bottom - sub.height;
-      if (flipped >= m) {
-        y = flipped;
-      } else {
-        y = m;
-        maxHeight = vh - 2 * m;
-      }
-    }
+    const { x, y, maxHeight, side } = placeSubmenu(
+      triggerRef.current.getBoundingClientRect(),
+      submenuRef.current.getBoundingClientRect(),
+      window.innerWidth,
+      window.innerHeight,
+      level.side,
+    );
+    childLevel.openedOn(side);
 
     // Measure-then-position pattern: we have to read DOM rects first, then
     // commit the resolved coordinates as state so the panel rerenders in place.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPos({ x, y, maxHeight, ready: true });
-  }, [open]);
+  }, [open, level, childLevel]);
 
   return (
     <>
@@ -211,7 +197,7 @@ export default function MenuSubmenu({ label, children, minWidth = 160 }: Props) 
           onMouseEnter={cancelClose}
           onClick={(e) => e.stopPropagation()}
         >
-          {children}
+          <SubmenuLevelContext.Provider value={childLevel}>{children}</SubmenuLevelContext.Provider>
         </div>
       )}
     </>

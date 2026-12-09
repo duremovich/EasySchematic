@@ -1,17 +1,24 @@
 import { useCallback } from "react";
+import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore } from "../store";
 import type { StubLabelData, StubLabelPageMode } from "../types";
 import { selectedConnectionEdges, stubbedLinkIdsOf } from "../stubSelection";
 import { useContextMenuPosition } from "../hooks/useContextMenuPosition";
 import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
+import { stubTagLeg, type ConnectionTextField } from "../connectionMenu";
+import ConnectionMenuItems from "./ConnectionMenuItems";
+import MenuSubmenu from "./MenuSubmenu";
 
 const closeMenu = () => useSchematicStore.setState({ stubLabelContextMenu: null });
 
 /** Right-click menu for stub-label nodes — what the tag prints, per-stub overrides for
  *  the four label fields, plus a "show full connection" collapse action. Each cycle item
- *  rotates through "Default (follows global)" → explicit-on → explicit-off → undefined. */
+ *  rotates through "Default (follows global)" → explicit-on → explicit-off → undefined.
+ *  A "Connection" flyout carries the whole connection menu for the tag's cable (#441):
+ *  on a stubbed connection the tags are what's on screen, the legs are short. */
 export default function StubLabelContextMenu() {
   const menu = useSchematicStore((s) => s.stubLabelContextMenu);
+  const { screenToFlowPosition } = useReactFlow();
   const { ref: menuRef, pos: menuPos } = useContextMenuPosition(
     menu?.screenX ?? 0,
     menu?.screenY ?? 0,
@@ -84,6 +91,24 @@ export default function StubLabelContextMenu() {
     useSchematicStore.setState({ stubLabelContextMenu: null });
   }, []);
 
+  // The flyout's text items hand over to the connection menu's own inline editor,
+  // opened where this menu was.
+  const editConnectionText = useCallback((edgeId: string, field: ConnectionTextField) => {
+    if (!menu) return;
+    const flow = screenToFlowPosition({ x: menu.screenX, y: menu.screenY });
+    useSchematicStore.setState({
+      stubLabelContextMenu: null,
+      edgeContextMenu: {
+        edgeId,
+        screenX: menu.screenX,
+        screenY: menu.screenY,
+        flowX: flow.x,
+        flowY: flow.y,
+        initialEdit: field,
+      },
+    });
+  }, [menu, screenToFlowPosition]);
+
   if (!menu) return null;
 
   const store = useSchematicStore.getState();
@@ -99,6 +124,7 @@ export default function StubLabelContextMenu() {
   // The four content toggles say nothing about a cable-ID-only tag, so they come off the
   // menu in that mode rather than sitting there doing nothing when clicked.
   const cableIdOnly = data?.labelMode === "cableId";
+  const leg = stubTagLeg(store.nodes, store.edges, menu.nodeId);
 
   // Bulk unstub (#349): the tag is the only part of a stub with real hit area, so this is
   // the menu a user reaches for after selecting a column of them. Offered on the same
@@ -114,7 +140,7 @@ export default function StubLabelContextMenu() {
     <div
       ref={menuRef}
       data-context-menu=""
-      className="fixed z-50 bg-white border border-gray-300 rounded shadow-lg py-1 min-w-[200px]"
+      className="fixed z-50 bg-white border border-gray-300 rounded shadow-lg py-1 min-w-[200px] max-w-[320px]"
       style={{
         left: menuPos.x,
         top: menuPos.y,
@@ -144,6 +170,19 @@ export default function StubLabelContextMenu() {
           onClick={collapseSelection}
         />
       )}
+      {leg && (
+        <>
+          <div className="border-t border-gray-200 my-1" />
+          <MenuSubmenu label="Connection">
+            <ConnectionMenuItems
+              edgeId={leg.id}
+              at={null}
+              close={closeMenu}
+              onEditText={(field) => editConnectionText(leg.id, field)}
+            />
+          </MenuSubmenu>
+        </>
+      )}
     </div>
   );
 }
@@ -162,7 +201,7 @@ function pageModeItemLabel(override: StubLabelPageMode | undefined, globalVal: S
 function MenuItem({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
-      className="w-full text-left px-3 py-1.5 text-xs cursor-pointer text-gray-700 hover:bg-blue-50 hover:text-blue-700"
+      className="block w-full text-left px-3 py-1.5 text-xs cursor-pointer text-gray-700 hover:bg-blue-50 hover:text-blue-700"
       onClick={onClick}
     >
       {label}

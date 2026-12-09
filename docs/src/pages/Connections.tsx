@@ -476,6 +476,8 @@ export default function ConnectionsPage() {
         <li>Stub lines follow <strong>orthogonal routing</strong> with curved corners, matching normal connections</li>
         <li>Right-click a stub to <strong>Add Handle</strong> for intermediate waypoints, just like normal connections</li>
         <li>Hovering either stub line or either stub label <strong>highlights the whole stubbed connection</strong>, the way hovering a cable highlights it end to end</li>
+        <li>Right-clicking a <strong>stub label</strong> offers the connection's own menu too, under <strong>Connection</strong>: labels, cable color, line style and width, show in full and the rest — the same items as right-clicking the stub line next to that label, apart from the handle items, which need a point on the line</li>
+        <li>Color, line style, line width, labels and cable length set from either stub line or either stub label apply to the <strong>whole stubbed connection</strong>, and one undo reverts them</li>
         <li>Stubbed connections are excluded from <strong>line jump</strong> detection — they won't cause arc markers on other connections</li>
         <li>Stubbed connections don't generate <strong>page-break crossing labels</strong></li>
       </ul>
