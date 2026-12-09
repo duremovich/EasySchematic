@@ -3,12 +3,11 @@ import { useSchematicStore } from "../store";
 import { buildBulkSlots, bulkLabel } from "../slotBulk";
 import { buildBulkPorts, type BulkPortSpec } from "../portBulk";
 import { MAX_PORTS } from "../import/validate";
-import { autoNamePorts, duplicatePortLabel } from "../portNaming";
+import { duplicatePortLabel } from "../portNaming";
 import {
   type SignalType,
   type ConnectorType,
   type Gender,
-  type Port,
   type PortDirection,
   type PortNetworkConfig,
   type PortCapabilities,
@@ -32,11 +31,20 @@ import { isValidIpv4, isValidSubnetMask, isValidVlan, findDuplicateIps } from ".
 import IpInput from "./IpInput";
 import FacePlateEditor from "./FacePlateEditor";
 import type { FacePlateLayout } from "../types";
-import { AUX_FIELD_GROUPS, normalizeAuxRows, resolveAuxiliaryLine, trimTrailingEmpty } from "../auxiliaryData";
+import { AUX_FIELD_GROUPS, normalizeAuxRows, resolveAuxiliaryLine } from "../auxiliaryData";
 import { deriveThermalBtuh } from "../thermal";
 import { HEADER_COLOR_SWATCH_FALLBACK, headerColorAfterRevert, normalizeHeaderColor, resolveDeviceHeaderColor, type HeaderColorCapture } from "../deviceHeaderColor";
-import { buildDeviceTemplate, buildTemplatePreset, type PortDraft } from "../deviceTemplateBuild";
-import { installedSlotsToDefinitions, slotOwnedPortIds } from "../slotDefinitions";
+import {
+  buildCommunityDraft,
+  buildDeviceTemplate,
+  buildTemplatePreset,
+  portToDraft,
+  relinkPortsToTemplate,
+  templatePortLinks,
+  type PortDraft,
+  type TemplateFormValues,
+} from "../deviceTemplateBuild";
+import { buildEditorDeviceData, templatePortsToDrafts } from "../deviceEditorApply";
 import { carriesPowerCapacity } from "../deviceTypeCategories";
 import { editorPortsMatch, visibleSaveActions, SAVE_ACTION_LABELS, SAVE_ACTION_TITLES, type SaveActionId } from "../deviceEditorActions";
 import { visiblePortRowControls, PORT_ROW_CONTROL_TITLES, type PortRowControlId } from "../portRowControls";
@@ -48,6 +56,7 @@ import DeviceTypeField from "./DeviceTypeField";
 import {
   edgesTouching,
   editorShortcut,
+  relinkHistory,
   emptyHistory,
   isTextEditingTarget,
   movePortInList,
@@ -346,34 +355,7 @@ export default function DeviceEditor() {
   /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- syncing store ports to local editor state */
   useEffect(() => {
     if (!node) return;
-    const synced = node.data.ports.map((p) => ({
-      id: p.id,
-      label: p.label,
-      signalType: p.signalType,
-      direction: p.direction,
-      section: p.section,
-      connectorType: p.connectorType,
-      gender: p.gender,
-      networkConfig: p.networkConfig ? { ...p.networkConfig } : undefined,
-      capabilities: p.capabilities ? { ...p.capabilities } : undefined,
-      isMulticable: p.isMulticable,
-      channelCount: p.channelCount,
-      multiConnect: p.multiConnect,
-      directAttach: p.directAttach,
-      notes: p.notes,
-      poeDrawW: p.poeDrawW,
-      usbcPowerSourceW: p.usbcPowerSourceW,
-      usbcPowerDrawW: p.usbcPowerDrawW,
-      linkSpeed: p.linkSpeed,
-      flipped: p.flipped,
-      exclusiveGroup: p.exclusiveGroup,
-      addressable: p.addressable,
-      rearConnectorType: p.rearConnectorType,
-      rearGender: p.rearGender,
-      frontConnectorType: p.frontConnectorType,
-      frontGender: p.frontGender,
-      inheritsSignal: p.inheritsSignal,
-    }));
+    const synced = node.data.ports.map(portToDraft);
     const sameNode = syncedPortsNodeRef.current === editingNodeId;
     syncedPortsNodeRef.current = editingNodeId;
     setPorts((prev) =>
@@ -426,83 +408,24 @@ export default function DeviceEditor() {
     setEditingNodeId(null);
   }, [discardProvisionalDevice, setCreatingNodeId, setEditingNodeId]);
 
+  // Current form values, in the same shape `deviceEditorFields` loads them in (#413).
+  const currentFields = useMemo((): DeviceEditorFields => ({
+    label, shortName, useShortName, wrapLabel, hostname, deviceType, manufacturer, modelNumber,
+    referenceUrl, category, color, headerColor, showAllPorts, dhcpServer, powerDrawW,
+    powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, serialNumber, note,
+    isSpare, procurementSource, heightMm, widthMm, depthMm, weightKg, rackForm,
+    isCableAccessory, integratedWithCable, isVenueProvided, adapterVisibility, auxiliaryData,
+    searchTermsRaw,
+  }), [label, shortName, useShortName, wrapLabel, hostname, deviceType, manufacturer, modelNumber, referenceUrl, category, color, headerColor, showAllPorts, dhcpServer, powerDrawW, powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, serialNumber, note, isSpare, procurementSource, heightMm, widthMm, depthMm, weightKg, rackForm, isCableAccessory, integratedWithCable, isVenueProvided, adapterVisibility, auxiliaryData, searchTermsRaw]);
+
   // Build the DeviceData for the node under edit from the current form state. `overrides`
   // let the template-update flows re-point templateId / bump templateVersion on the edited
-  // device without duplicating this whole builder. (#127)
-  const buildDeviceData = useCallback((overrides?: Partial<DeviceData>): DeviceData | null => {
+  // device without duplicating this whole builder (#127); those flows also pass the port rows
+  // re-linked to the template they just wrote.
+  const buildDeviceData = useCallback((overrides?: Partial<DeviceData>, portRows: PortDraft[] = ports): DeviceData | null => {
     if (!editingNodeId) return null;
-
-    // Build old→new ID map for draft ports. Unnamed ports are auto-named (not
-    // dropped) so a row you added never silently vanishes on Apply.
-    const idMap = new Map<string, string>();
-    const finalPorts: Port[] = autoNamePorts(ports)
-      .map((p, i) => {
-        const newId = p.id.startsWith("draft-") ? `p${Date.now()}-${i}` : p.id;
-        if (newId !== p.id) idMap.set(p.id, newId);
-        return { ...p, id: newId, label: p.label.trim() };
-      });
-
-    // Remap and prune stale IDs from hiddenPorts
-    const finalPortIds = new Set(finalPorts.map((p) => p.id));
-    const finalHiddenPorts = hiddenPorts
-      .map((id) => idMap.get(id) ?? id)
-      .filter((id) => finalPortIds.has(id));
-
-    // Preserve existing metadata fields from the node
-    const existing = node?.data;
-    const data: DeviceData = {
-      label: label.trim() || "Untitled",
-      ...(shortName.trim() ? { shortName: shortName.trim() } : {}),
-      ...(useShortName !== undefined ? { useShortName } : {}),
-      ...(wrapLabel !== undefined ? { wrapLabel } : {}),
-      ...(hostname.trim() ? { hostname: hostname.trim() } : {}),
-      deviceType: deviceType.trim() || "custom",
-      ports: finalPorts,
-      ...(manufacturer.trim() ? { manufacturer: manufacturer.trim() } : {}),
-      ...(modelNumber.trim() ? { modelNumber: modelNumber.trim() } : {}),
-      ...(referenceUrl.trim() ? { referenceUrl: referenceUrl.trim() } : {}),
-      ...(category.trim() ? { category: category.trim() } : {}),
-      ...(existing?.templateId ? { templateId: existing.templateId } : {}),
-      ...(existing?.templateVersion ? { templateVersion: existing.templateVersion } : {}),
-      ...(color ? { color } : {}),
-      ...(headerColor ? { headerColor } : {}),
-      ...(existing?.model ? { model: existing.model } : {}),
-      ...(showAllPorts ? { showAllPorts: true } : {}),
-      ...(finalHiddenPorts.length > 0 ? { hiddenPorts: finalHiddenPorts } : {}),
-      // Always persist dhcpServer if set (preserves range config when toggling off)
-      ...(dhcpServer ? { dhcpServer } : {}),
-      ...(powerDrawW != null ? { powerDrawW } : {}),
-      ...(powerCapacityW != null && carriesPowerCapacity(deviceType) ? { powerCapacityW } : {}),
-      ...(poeBudgetW != null ? { poeBudgetW } : {}),
-      ...(poeDrawW != null ? { poeDrawW } : {}),
-      ...(voltage ? { voltage } : {}),
-      ...(thermalBtuh != null ? { thermalBtuh } : {}),
-      ...(unitCost != null ? { unitCost } : {}),
-      ...(serialNumber.trim() ? { serialNumber: serialNumber.trim() } : {}),
-      ...(note.trim() ? { note: note.trim() } : {}),
-      ...(isSpare ? { isSpare: true } : {}),
-      ...(procurementSource ? { procurementSource } : {}),
-      ...(heightMm != null ? { heightMm } : {}),
-      ...(widthMm != null ? { widthMm } : {}),
-      ...(depthMm != null ? { depthMm } : {}),
-      ...(weightKg != null ? { weightKg } : {}),
-      ...(rackForm ? { rackForm } : {}),
-      ...(isCableAccessory ? { isCableAccessory: true } : {}),
-      ...(integratedWithCable ? { integratedWithCable: true } : {}),
-      ...(isVenueProvided ? { isVenueProvided: true } : {}),
-      ...(adapterVisibility !== "default" ? { adapterVisibility } : {}),
-      ...(existing?.baseLabel ? { baseLabel: existing.baseLabel } : {}),
-      ...(existing?.slots ? { slots: existing.slots } : {}),
-      // Width mode isn't on the form; keep whatever the device has (#418).
-      ...(existing?.fitWidth ? { fitWidth: true } : {}),
-      ...((() => {
-        const trimmed = trimTrailingEmpty(auxiliaryData);
-        return trimmed.some((r) => r.text.trim()) ? { auxiliaryData: trimmed } : {};
-      })()),
-      ...(() => { const t = searchTermsRaw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20); return t.length > 0 ? { searchTerms: t } : {}; })(),
-    };
-    return overrides ? { ...data, ...overrides } : data;
-  }, [editingNodeId, ports, label, shortName, useShortName, wrapLabel, hostname, deviceType, manufacturer, modelNumber, referenceUrl, category, color, headerColor, node, showAllPorts, hiddenPorts, dhcpServer, powerDrawW, powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, serialNumber, note, isSpare, procurementSource, heightMm, widthMm, depthMm, weightKg, rackForm, isCableAccessory, integratedWithCable, isVenueProvided, adapterVisibility, auxiliaryData, searchTermsRaw]);
+    return buildEditorDeviceData(node?.data, currentFields, portRows, hiddenPorts, overrides);
+  }, [editingNodeId, node, currentFields, ports, hiddenPorts]);
 
   const handleSave = useCallback(() => {
     if (!editingNodeId) return;
@@ -541,53 +464,51 @@ export default function DeviceEditor() {
     [headerColor, headerColorEdited, projectHeaderColor, appHeaderColor],
   );
 
+  // What the template-family saves and Submit to Community read out of the form. The objects
+  // themselves are assembled by the pure builders in deviceTemplateBuild.ts.
+  const templateForm = useMemo((): TemplateFormValues => {
+    const source = node?.data.templateId ? getTemplateById(node.data.templateId, customTemplates) : undefined;
+    return {
+      ports, label, shortName, deviceType, color,
+      headerColor: headerColorCapture(source?.headerColor),
+      category, manufacturer, modelNumber, referenceUrl, hostname, powerDrawW, powerCapacityW,
+      voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, heightMm, widthMm, depthMm, weightKg,
+      rackForm, isVenueProvided, auxiliaryData, searchTermsRaw,
+      existing: node?.data,
+      // Recovers links by label for ports that lost theirs (see templatePortIds).
+      sourcePorts: source?.ports,
+    };
+  }, [ports, label, shortName, hostname, node, customTemplates, powerDrawW, powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, heightMm, widthMm, depthMm, weightKg, rackForm, isVenueProvided, deviceType, color, headerColorCapture, manufacturer, modelNumber, referenceUrl, category, auxiliaryData, searchTermsRaw]);
+
   // Shared builder for the "save as template", "update template" and "fork built-in" flows.
   // `overrides` carries the id (always) and, for updates/forks, version + a renamed label.
-  // The object itself is assembled by the pure builder in deviceTemplateBuild.ts.
   const buildTemplateFromForm = useCallback(
     (overrides: Partial<DeviceTemplate> & Pick<DeviceTemplate, "id">): DeviceTemplate =>
-      buildDeviceTemplate(
-        {
-          ports,
-          label,
-          shortName,
-          deviceType,
-          color,
-          headerColor: headerColorCapture(
-            node?.data.templateId
-              ? getTemplateById(node.data.templateId, customTemplates)?.headerColor
-              : undefined,
-          ),
-          category,
-          manufacturer,
-          modelNumber,
-          referenceUrl,
-          hostname,
-          powerDrawW,
-          powerCapacityW,
-          voltage,
-          thermalBtuh,
-          poeBudgetW,
-          poeDrawW,
-          unitCost,
-          heightMm,
-          widthMm,
-          depthMm,
-          weightKg,
-          rackForm,
-          isVenueProvided,
-          auxiliaryData,
-          searchTermsRaw,
-          existing: node?.data,
-        },
-        overrides,
-      ),
-    [ports, label, shortName, hostname, node, customTemplates, powerDrawW, powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, heightMm, widthMm, depthMm, weightKg, rackForm, isVenueProvided, deviceType, color, headerColorCapture, manufacturer, modelNumber, referenceUrl, category, auxiliaryData, searchTermsRaw],
+      buildDeviceTemplate(templateForm, overrides),
+    [templateForm],
+  );
+
+  // The form's port rows re-linked to a template just built from them (see relinkPortsToTemplate).
+  const portRowsLinkedToNewTemplate = useCallback(
+    (template: DeviceTemplate): PortDraft[] =>
+      relinkPortsToTemplate(ports, templatePortLinks(ports, node?.data, template), node?.data),
+    [ports, node],
   );
 
   const handleSaveAsTemplate = useCallback(() => {
     const newTemplate = buildTemplateFromForm({ id: `custom-${Date.now()}` });
     addCustomTemplate(newTemplate);
+    if (!editingNodeId || !node) return;
+
+    // The device now is an instance of the new template, so its ports link to that template's
+    // ports — in the form (Apply comes later), the editor's undo stack, the unsaved-changes
+    // baseline (so the re-link alone isn't an edit), and the store (Cancel keeps the re-pointed
+    // device).
+    const links = templatePortLinks(ports, node.data, newTemplate);
+    setPorts(relinkPortsToTemplate(ports, links, node.data));
+    historyRef.current = relinkHistory(historyRef.current, links, node.data);
+    const base = baselinePortsRef.current;
+    if (base) baselinePortsRef.current = { ...base, ports: relinkPortsToTemplate(base.ports, links, node.data) };
 
     // Re-identify the on-canvas device as an instance of the new user template so
     // reports keyed on device identity (pack list / BOQ derive the name from
@@ -595,10 +516,11 @@ export default function DeviceEditor() {
     // of the original library device's. Mirrors a freshly-placed template instance
     // (see `addDevice`), which is why the delete-and-re-add workaround shows the
     // correct name. (#137)
-    if (editingNodeId) {
-      patchDeviceData(editingNodeId, templateIdentityPatch(newTemplate));
-    }
-  }, [addCustomTemplate, buildTemplateFromForm, patchDeviceData, editingNodeId]);
+    patchDeviceData(editingNodeId, {
+      ...templateIdentityPatch(newTemplate),
+      ports: relinkPortsToTemplate(node.data.ports, links, node.data),
+    });
+  }, [addCustomTemplate, buildTemplateFromForm, patchDeviceData, editingNodeId, node, ports]);
 
   // Overwrite the stored user template with the edited definition and push the change out
   // to every other instance of it on the current schematic. Bumping the version keeps the
@@ -617,7 +539,8 @@ export default function DeviceEditor() {
     const apply = () => {
       updateCustomTemplate(templateId, template);
       // Persist the edited device with the bumped version so it doesn't read as drifted.
-      const data = buildDeviceData({ templateVersion: nextVersion });
+      // The new version re-numbers its ports, so the device's links to the old one are re-made.
+      const data = buildDeviceData({ templateVersion: nextVersion }, portRowsLinkedToNewTemplate(template));
       if (data) updateDevice(editingNodeId, data);
       setCreatingNodeId(null);
       if (others > 0) {
@@ -635,7 +558,7 @@ export default function DeviceEditor() {
       return;
     }
     apply();
-  }, [node, editingNodeId, customTemplates, buildTemplateFromForm, nodes, updateCustomTemplate, buildDeviceData, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
+  }, [node, editingNodeId, customTemplates, buildTemplateFromForm, nodes, updateCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
 
   // Built-in device: fork it into a "(Custom)" user template, re-point the edited device at
   // the fork, and propagate to the other built-in instances on the schematic. (#127)
@@ -653,7 +576,7 @@ export default function DeviceEditor() {
       const template = buildTemplateFromForm({ id: newId, version: 1, label: forkLabel });
       addCustomTemplate(template);
       // Re-point the edited device at the fork (keeping its instance-level fields).
-      const data = buildDeviceData({ templateId: newId, templateVersion: 1 });
+      const data = buildDeviceData({ templateId: newId, templateVersion: 1 }, portRowsLinkedToNewTemplate(template));
       if (data) updateDevice(editingNodeId, data);
       setCreatingNodeId(null);
       if (others > 0) {
@@ -673,68 +596,16 @@ export default function DeviceEditor() {
       return;
     }
     apply();
-  }, [node, editingNodeId, label, nodes, buildTemplateFromForm, addCustomTemplate, buildDeviceData, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
+  }, [node, editingNodeId, label, nodes, buildTemplateFromForm, addCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
 
   const handleSubmitToCommunity = useCallback(async () => {
-    // A card installed in one of this device's slots is not part of the hardware being
-    // submitted: its ports stay out of the chassis' port list (the library card carries them).
-    const cardPortIds = slotOwnedPortIds(node?.data.slots);
-    const finalPorts: Port[] = ports
-      .filter((p) => p.label.trim() && !cardPortIds.has(p.id))
-      .map((p, i) => ({
-        ...p,
-        id: `tpl-${i}`,
-        label: p.label.trim(),
-      }));
-
-    const existing = node?.data;
-    const slotDefs = installedSlotsToDefinitions(existing?.slots, { keepCard: () => false });
-    // A modular frame whose only ports come from its cards is still a valid submission — its
-    // slots are the point. A device with neither has nothing to submit; say so (it used to
-    // just do nothing).
-    if (finalPorts.length === 0 && slotDefs.length === 0) {
+    const draftData = buildCommunityDraft(templateForm);
+    // A device with no chassis port and no slot has nothing to submit; say so (it used to just
+    // do nothing).
+    if (!draftData) {
       addToast("Add at least one port or expansion slot before submitting this device", "info");
       return;
     }
-
-    let dt = deviceType.trim() || "custom";
-    if (dt.startsWith("custom-")) dt = "";
-
-    const trimmedAux = trimTrailingEmpty(auxiliaryData);
-
-    const draftData: Record<string, unknown> = {
-      label: label.trim() || "Custom Device",
-      ...(shortName.trim() ? { shortName: shortName.trim() } : {}),
-      deviceType: dt,
-      ports: finalPorts,
-      ...(color ? { color } : {}),
-      ...(manufacturer.trim() ? { manufacturer: manufacturer.trim() } : {}),
-      ...(modelNumber.trim() ? { modelNumber: modelNumber.trim() } : {}),
-      ...(referenceUrl.trim() ? { referenceUrl: referenceUrl.trim() } : {}),
-      ...(category.trim() ? { category: category.trim() } : {}),
-      // The API takes slot definitions ({ id, label, slotFamily }), not this device's installed
-      // slots ({ slotId, portIds, … }) — sending those failed with "slots[0].id must be a
-      // string" (#427). Only the chassis' own slots, and no default cards: the card you fitted
-      // is your configuration, not what the hardware ships with.
-      ...(slotDefs.length > 0 ? { slots: slotDefs } : {}),
-      ...(existing?.slotFamily ? { slotFamily: existing.slotFamily } : {}),
-      ...(hostname.trim() ? { hostname: hostname.trim() } : {}),
-      ...(powerDrawW != null ? { powerDrawW } : {}),
-      ...(powerCapacityW != null && carriesPowerCapacity(dt) ? { powerCapacityW } : {}),
-      ...(voltage ? { voltage } : {}),
-      ...(thermalBtuh != null ? { thermalBtuh } : {}),
-      ...(poeBudgetW != null ? { poeBudgetW } : {}),
-      ...(poeDrawW != null ? { poeDrawW } : {}),
-      ...(unitCost != null ? { unitCost } : {}),
-      ...(heightMm != null ? { heightMm } : {}),
-      ...(widthMm != null ? { widthMm } : {}),
-      ...(depthMm != null ? { depthMm } : {}),
-      ...(weightKg != null ? { weightKg } : {}),
-      ...(rackForm ? { rackForm } : {}),
-      ...(isVenueProvided ? { isVenueProvided: true } : {}),
-      ...(trimmedAux.some((r) => r.text.trim()) ? { auxiliaryData: trimmedAux } : {}),
-      ...(() => { const t = searchTermsRaw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20); return t.length > 0 ? { searchTerms: t } : {}; })(),
-    };
 
     const devicesUrl = import.meta.env.VITE_DEVICES_URL ?? "https://devices.easyschematic.live";
 
@@ -760,7 +631,7 @@ export default function DeviceEditor() {
     } catch (e) {
       console.error("Failed to create draft:", e);
     }
-  }, [ports, label, shortName, deviceType, color, node, hostname, poeBudgetW, poeDrawW, unitCost, manufacturer, modelNumber, referenceUrl, category, powerDrawW, powerCapacityW, voltage, thermalBtuh, heightMm, widthMm, depthMm, weightKg, rackForm, isVenueProvided, auxiliaryData, searchTermsRaw, addToast]);
+  }, [templateForm, addToast]);
 
   const handleSaveAsPreset = useCallback(() => {
     if (!editingNodeId || !node?.data.templateId) return;
@@ -785,48 +656,10 @@ export default function DeviceEditor() {
       : undefined;
     if (!tpl) return;
 
-    // Reuse the device-side port id for any template port that still matches an
-    // existing port (by templatePortId, else label), so connections to surviving
-    // ports stay attached — edges reference device-side handles, and adopting the
-    // template's ids wholesale would orphan every connection. Ports the template no
-    // longer has are dropped along with their edges (revert is a reset to template).
-    const existingPorts = node.data.ports ?? [];
-    const usedDeviceIds = new Set<string>();
-    const matchDeviceId = (tp: { id: string; label: string }): string | undefined => {
-      const byId = existingPorts.find((dp) => dp.templatePortId === tp.id && !usedDeviceIds.has(dp.id));
-      if (byId) return byId.id;
-      const byLabel = existingPorts.find((dp) => !dp.templatePortId && dp.label === tp.label && !usedDeviceIds.has(dp.id));
-      return byLabel?.id;
-    };
     // A revert replaces the whole form, not just ports; earlier steps would restore a
     // half-reverted mix, so it starts a fresh history (#412).
     historyRef.current = emptyHistory();
-    setPorts(tpl.ports.map((p) => {
-      const deviceId = matchDeviceId(p);
-      if (deviceId) usedDeviceIds.add(deviceId);
-      return {
-        id: deviceId ?? p.id,
-        templatePortId: p.id,
-        label: p.label,
-        signalType: p.signalType,
-        direction: p.direction,
-        section: p.section,
-        connectorType: p.connectorType,
-        gender: p.gender,
-        networkConfig: p.networkConfig ? { ...p.networkConfig } : undefined,
-        capabilities: p.capabilities ? { ...p.capabilities } : undefined,
-        multiConnect: p.multiConnect,
-        directAttach: p.directAttach,
-        notes: p.notes,
-        poeDrawW: p.poeDrawW,
-        usbcPowerSourceW: p.usbcPowerSourceW,
-        usbcPowerDrawW: p.usbcPowerDrawW,
-        linkSpeed: p.linkSpeed,
-        flipped: p.flipped,
-        exclusiveGroup: p.exclusiveGroup,
-        addressable: p.addressable,
-      };
-    }));
+    setPorts(templatePortsToDrafts(tpl.ports, node.data.ports ?? []));
     setHiddenPorts([]);
     setColor(tpl.color);
     // Header color too (#382): drop whatever was picked on this device and take what a freshly
@@ -872,26 +705,7 @@ export default function DeviceEditor() {
     if (!preset) return;
 
     historyRef.current = emptyHistory(); // see handleRevertToTemplate (#412)
-    setPorts(preset.ports.map((p) => ({
-      id: p.id,
-      label: p.label,
-      signalType: p.signalType,
-      direction: p.direction,
-      section: p.section,
-      connectorType: p.connectorType,
-      gender: p.gender,
-      networkConfig: p.networkConfig ? { ...p.networkConfig } : undefined,
-      capabilities: p.capabilities ? { ...p.capabilities } : undefined,
-      directAttach: p.directAttach,
-      notes: p.notes,
-      poeDrawW: p.poeDrawW,
-      usbcPowerSourceW: p.usbcPowerSourceW,
-      usbcPowerDrawW: p.usbcPowerDrawW,
-      linkSpeed: p.linkSpeed,
-      flipped: p.flipped,
-      exclusiveGroup: p.exclusiveGroup,
-      addressable: p.addressable,
-    })));
+    setPorts(preset.ports.map(portToDraft));
     setHiddenPorts(preset.hiddenPorts ?? []);
     setColor(preset.color);
     setHeaderColor(headerColorAfterRevert("preset", {
@@ -930,13 +744,13 @@ export default function DeviceEditor() {
       const idx = prev.findIndex((p) => p.id === id);
       if (idx === -1) return prev;
       const orig = prev[idx];
+      // A copy is a new port: it isn't the template port the original links to, and isn't
+      // normalled to anything.
+      const { templatePortId: _t, normalledTo: _n, normalling: _m, ...copied } = portToDraft(orig);
       const clone: PortDraft = {
-        ...orig,
+        ...copied,
         id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         label: duplicatePortLabel(orig.label, prev.map((p) => p.label)),
-        // Deep-copy nested objects so editing the clone can't mutate the original.
-        networkConfig: orig.networkConfig ? { ...orig.networkConfig } : undefined,
-        capabilities: orig.capabilities ? { ...orig.capabilities } : undefined,
       };
       const next = [...prev];
       next.splice(idx + 1, 0, clone);
@@ -1012,16 +826,6 @@ export default function DeviceEditor() {
     }
   };
 
-  // Current form values, in the same shape `deviceEditorFields` loads them in (#413).
-  const currentFields = (): DeviceEditorFields => ({
-    label, shortName, useShortName, wrapLabel, hostname, deviceType, manufacturer, modelNumber,
-    referenceUrl, category, color, headerColor, showAllPorts, dhcpServer, powerDrawW,
-    powerCapacityW, voltage, thermalBtuh, poeBudgetW, poeDrawW, unitCost, serialNumber, note,
-    isSpare, procurementSource, heightMm, widthMm, depthMm, weightKg, rackForm,
-    isCableAccessory, integratedWithCable, isVenueProvided, adapterVisibility, auxiliaryData,
-    searchTermsRaw,
-  });
-
   // Cancel, ×, Esc and a click outside all come through here: they close straight away
   // when nothing has changed, and ask first when closing would throw edits away (#413).
   const requestClose = () => {
@@ -1029,7 +833,7 @@ export default function DeviceEditor() {
     const portsBase = baselinePortsRef.current;
     const dirty = !!fields && !!portsBase && isDeviceEditorDirty(
       { fields, ports: portsBase },
-      { fields: currentFields(), ports: { ports, hiddenPorts } },
+      { fields: currentFields, ports: { ports, hiddenPorts } },
     );
     if (dirty) setConfirmDiscard(true);
     else close();

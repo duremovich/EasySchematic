@@ -8,60 +8,124 @@
  * hands it over; everything below is a plain function of that state.
  */
 
-import type {
-  AuxRow,
-  ConnectorType,
-  DeviceData,
-  DeviceTemplate,
-  Gender,
-  Port,
-  PortCapabilities,
-  PortDirection,
-  PortNetworkConfig,
-  SignalType,
-  TemplatePreset,
-} from "./types";
+import type { AuxRow, DeviceData, DeviceTemplate, Port, TemplatePreset } from "./types";
 import { trimTrailingEmpty } from "./auxiliaryData";
 import { carriesPowerCapacity } from "./deviceTypeCategories";
 import { capturedHeaderColorField, type HeaderColorCapture } from "./deviceHeaderColor";
 import { installedSlotsToDefinitions, slotOwnedPortIds } from "./slotDefinitions";
 
 /** One row of the device editor's port table, before it is normalized into a `Port`. */
-export interface PortDraft {
-  id: string;
-  label: string;
-  signalType: SignalType;
-  direction: PortDirection;
-  section?: string;
-  connectorType?: ConnectorType;
-  gender?: Gender;
-  networkConfig?: PortNetworkConfig;
-  addressable?: boolean;
-  capabilities?: PortCapabilities;
-  isMulticable?: boolean;
-  channelCount?: number;
-  multiConnect?: boolean;
-  directAttach?: boolean;
-  notes?: string;
-  poeDrawW?: number;
-  usbcPowerSourceW?: number;
-  usbcPowerDrawW?: number;
-  linkSpeed?: string;
-  flipped?: boolean;
-  exclusiveGroup?: string;
-  // Passthrough-only fields
-  rearConnectorType?: ConnectorType;
-  rearGender?: Gender;
-  frontConnectorType?: ConnectorType;
-  frontGender?: Gender;
-  inheritsSignal?: boolean;
+export type PortDraft = Port;
+
+/**
+ * A stored port as an editor row. Every field rides along (#443): the editor opens, reverts
+ * and re-syncs ports through this, and anything left out here is dropped by the next Apply.
+ */
+export function portToDraft(p: Port): PortDraft {
+  const draft: PortDraft = { ...p };
+  if (p.networkConfig) draft.networkConfig = { ...p.networkConfig };
+  if (p.capabilities) draft.capabilities = { ...p.capabilities };
+  if (p.activeConfig) draft.activeConfig = { ...p.activeConfig };
+  return draft;
+}
+
+/**
+ * A port as a template (or a submission to the library) may hold it. The fields dropped here
+ * describe one placed device, not the hardware: its link back to the template it came from,
+ * its live operating config, and normalling, which names this device's own port ids (placing
+ * a copy re-ids ports without following it). Same rule as the template importer (parseJson).
+ */
+export function toTemplatePort(p: Port): Port {
+  const { templatePortId: _t, activeConfig: _a, normalledTo: _n, normalling: _m, ...rest } = p;
+  return rest;
 }
 
 /** Drop unlabeled rows and renumber the rest onto stable ids. */
 function finalizePorts(ports: PortDraft[], idPrefix: string): Port[] {
   return ports
     .filter((p) => p.label.trim())
-    .map((p, i) => ({ ...p, id: `${idPrefix}-${i}`, label: p.label.trim() }));
+    .map((p, i) => ({ ...toTemplatePort(p), id: `${idPrefix}-${i}`, label: p.label.trim() }));
+}
+
+/**
+ * The editor rows a template saved from this device is made of, in order. Ports an installed
+ * card brought with it belong to the card, not the chassis: the card is saved as the slot's
+ * default and re-installs them on placement. Keeping them here too put every card port on a
+ * placed copy twice (#422). Same split templateSync uses.
+ */
+function templateSourcePorts(ports: PortDraft[], existing: DeviceData | undefined): PortDraft[] {
+  const cardPortIds = slotOwnedPortIds(existing?.slots);
+  return ports.filter((p) => !cardPortIds.has(p.id));
+}
+
+let freshIdSeq = 0;
+
+/**
+ * Template port ids for the rows a template is built from. Ids are stable: a row keeps the id
+ * of the template port it links to, so every other placed copy — in this schematic or another
+ * one — still matches it after Update User Template or Update as Custom. A row without a link
+ * (placed before links were kept, or that lost it) is matched by label to an unclaimed port of
+ * the template the device came from, as template sync would. Anything else — a new row, a
+ * second row claiming the same port — gets a fresh id unlike any id a template has used
+ * before (old templates are numbered `tpl-0…`), so no copy can latch onto it by accident.
+ */
+function templatePortIds(rows: PortDraft[], sourcePorts: Port[] | undefined, stored: Port[] = []): string[] {
+  const fresh = `tpl-${Date.now().toString(36)}${(freshIdSeq++).toString(36)}`;
+  const sourceIds = sourcePorts && new Set(sourcePorts.map((sp) => sp.id));
+  // A link only counts if it names a port of the template the device is an instance of — a
+  // device saved as a template before links were re-pointed still carries its library links.
+  const validLink = (r: PortDraft) =>
+    r.templatePortId && (!sourceIds || sourceIds.has(r.templatePortId)) ? r.templatePortId : undefined;
+  const linked = new Set(rows.map(validLink).filter(Boolean));
+  const claimed = new Set<string>();
+  // Recover by the label the port had at its last Apply, so a rename in this session still matches.
+  const storedLabel = new Map(stored.map((p) => [p.id, p.label.trim()]));
+  return rows.map((r, i) => {
+    const label = storedLabel.get(r.id) ?? r.label.trim();
+    const id = validLink(r) ?? sourcePorts?.find((sp) =>
+      sp.label.trim() === label && !linked.has(sp.id) && !claimed.has(sp.id))?.id;
+    if (id && !claimed.has(id)) {
+      claimed.add(id);
+      return id;
+    }
+    return `${fresh}-${i}`;
+  });
+}
+
+/**
+ * Which port of `template` (built from these rows by `buildDeviceTemplate`) each row became:
+ * row id → template port id.
+ */
+export function templatePortLinks(
+  ports: PortDraft[],
+  existing: DeviceData | undefined,
+  template: DeviceTemplate,
+): Map<string, string> {
+  const rows = templateSourcePorts(ports, existing).filter((p) => p.label.trim());
+  if (rows.length !== template.ports.length) throw new Error("template was not built from these port rows");
+  return new Map(rows.map((p, i) => [p.id, template.ports[i].id]));
+}
+
+/**
+ * Point a device's ports at the template just built from it. Most rows already link to the id
+ * they kept (see templatePortIds); this stamps the ones that got a recovered or fresh id, so
+ * revert / template sync / swap — which match on the link first — keep their connections.
+ * Ports the new template has no row for lose the link (they fall back to label matching); card
+ * ports keep theirs, which point at the card's template.
+ */
+export function relinkPortsToTemplate<T extends Port>(
+  ports: T[],
+  links: Map<string, string>,
+  existing: DeviceData | undefined,
+): T[] {
+  const cardPortIds = slotOwnedPortIds(existing?.slots);
+  return ports.map((p) => {
+    if (cardPortIds.has(p.id)) return p;
+    const link = links.get(p.id);
+    if (link) return { ...p, templatePortId: link };
+    const { templatePortId: _t, ...rest } = p;
+    return rest as T;
+  });
 }
 
 /** Everything the template builder reads out of the device editor's form. */
@@ -95,6 +159,8 @@ export interface TemplateFormValues {
   searchTermsRaw: string;
   /** The device being saved, for the fields a template inherits from the placed instance. */
   existing: DeviceData | undefined;
+  /** Ports of the template the device was placed from, to recover links by label. */
+  sourcePorts?: Port[];
 }
 
 function parseSearchTerms(raw: string): string[] {
@@ -111,11 +177,9 @@ export function buildDeviceTemplate(
   overrides: Partial<DeviceTemplate> & Pick<DeviceTemplate, "id">,
 ): DeviceTemplate {
   const existing = form.existing;
-  // Ports an installed card brought with it belong to the card, not the chassis: the card is
-  // saved as the slot's default and re-installs them on placement. Keeping them here too put
-  // every card port on a placed copy twice (#422). Same split templateSync uses.
-  const cardPortIds = slotOwnedPortIds(existing?.slots);
-  const finalPorts = finalizePorts(form.ports.filter((p) => !cardPortIds.has(p.id)), "tpl");
+  const rows = templateSourcePorts(form.ports, existing).filter((p) => p.label.trim());
+  const ids = templatePortIds(rows, form.sourcePorts, form.existing?.ports);
+  const finalPorts = rows.map((p, i) => ({ ...toTemplatePort(p), id: ids[i], label: p.label.trim() }));
   const trimmedAux = trimTrailingEmpty(form.auxiliaryData);
   const slots = installedSlotsToDefinitions(existing?.slots, { includeNested: true });
   const searchTerms = parseSearchTerms(form.searchTermsRaw);
@@ -159,6 +223,59 @@ export function buildDeviceTemplate(
   };
 }
 
+/**
+ * The draft Submit to Community sends to the library: the hardware, not this placement of it.
+ * `null` when there is nothing to submit (no labeled chassis port and no expansion slot).
+ */
+export function buildCommunityDraft(form: TemplateFormValues): Record<string, unknown> | null {
+  const existing = form.existing;
+  // A card installed in one of this device's slots is not part of the hardware being
+  // submitted: its ports stay out of the chassis' port list (the library card carries them).
+  const finalPorts = finalizePorts(templateSourcePorts(form.ports, existing), "tpl");
+  // The API takes slot definitions ({ id, label, slotFamily }), not this device's installed
+  // slots ({ slotId, portIds, … }) — sending those failed with "slots[0].id must be a
+  // string" (#427). Only the chassis' own slots, and no default cards: the card you fitted
+  // is your configuration, not what the hardware ships with.
+  const slotDefs = installedSlotsToDefinitions(existing?.slots, { keepCard: () => false });
+  // A modular frame whose only ports come from its cards is still a valid submission — its
+  // slots are the point.
+  if (finalPorts.length === 0 && slotDefs.length === 0) return null;
+
+  let dt = form.deviceType.trim() || "custom";
+  if (dt.startsWith("custom-")) dt = "";
+  const trimmedAux = trimTrailingEmpty(form.auxiliaryData);
+  const searchTerms = parseSearchTerms(form.searchTermsRaw);
+  return {
+    label: form.label.trim() || "Custom Device",
+    ...(form.shortName.trim() ? { shortName: form.shortName.trim() } : {}),
+    deviceType: dt,
+    ports: finalPorts,
+    ...(form.color ? { color: form.color } : {}),
+    ...(form.manufacturer.trim() ? { manufacturer: form.manufacturer.trim() } : {}),
+    ...(form.modelNumber.trim() ? { modelNumber: form.modelNumber.trim() } : {}),
+    ...(form.referenceUrl.trim() ? { referenceUrl: form.referenceUrl.trim() } : {}),
+    ...(form.category.trim() ? { category: form.category.trim() } : {}),
+    ...(slotDefs.length > 0 ? { slots: slotDefs } : {}),
+    ...(existing?.slotFamily ? { slotFamily: existing.slotFamily } : {}),
+    ...(form.hostname.trim() ? { hostname: form.hostname.trim() } : {}),
+    ...(form.powerDrawW != null ? { powerDrawW: form.powerDrawW } : {}),
+    ...(form.powerCapacityW != null && carriesPowerCapacity(dt) ? { powerCapacityW: form.powerCapacityW } : {}),
+    ...(form.voltage ? { voltage: form.voltage } : {}),
+    ...(form.thermalBtuh != null ? { thermalBtuh: form.thermalBtuh } : {}),
+    ...(form.poeBudgetW != null ? { poeBudgetW: form.poeBudgetW } : {}),
+    ...(form.poeDrawW != null ? { poeDrawW: form.poeDrawW } : {}),
+    ...(form.unitCost != null ? { unitCost: form.unitCost } : {}),
+    ...(form.heightMm != null ? { heightMm: form.heightMm } : {}),
+    ...(form.widthMm != null ? { widthMm: form.widthMm } : {}),
+    ...(form.depthMm != null ? { depthMm: form.depthMm } : {}),
+    ...(form.weightKg != null ? { weightKg: form.weightKg } : {}),
+    ...(form.rackForm ? { rackForm: form.rackForm } : {}),
+    ...(form.isVenueProvided ? { isVenueProvided: true } : {}),
+    ...(trimmedAux.some((r) => r.text.trim()) ? { auxiliaryData: trimmedAux } : {}),
+    ...(searchTerms.length > 0 ? { searchTerms } : {}),
+  };
+}
+
 /** Everything the preset builder reads out of the device editor's form. */
 export interface PresetFormValues {
   ports: PortDraft[];
@@ -170,8 +287,11 @@ export interface PresetFormValues {
 
 /** Build the project preset written by Save as Preset. */
 export function buildTemplatePreset(form: PresetFormValues): TemplatePreset {
-  // Normalize ports to stable preset IDs
-  const presetPorts = finalizePorts(form.ports, "preset");
+  // Normalize ports to stable preset IDs. A preset belongs to the device's own template, so
+  // unlike a new template it keeps each port's link to it — placement carries that over.
+  const labeled = form.ports.filter((p) => p.label.trim());
+  const presetPorts = finalizePorts(labeled, "preset").map((p, i) =>
+    labeled[i].templatePortId ? { ...p, templatePortId: labeled[i].templatePortId } : p);
 
   // Remap hiddenPorts through old→new mapping
   const idMap = new Map<string, string>();

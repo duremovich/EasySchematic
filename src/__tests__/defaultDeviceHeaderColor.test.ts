@@ -655,7 +655,10 @@ describe("the template and preset builders (#354)", () => {
     const form = templateForm(capture());
     form.ports = [...portDrafts(), { id: "blank", label: "   ", signalType: "hdmi", direction: "input" }];
     const tpl = buildDeviceTemplate(form, { id: "custom-1" });
-    expect(tpl.ports.map((p) => p.id)).toEqual(["tpl-0", "tpl-1"]);
+    // Rows without a template link get fresh ids, never the old positional `tpl-0…` (#443).
+    const [a, b] = tpl.ports.map((p) => p.id);
+    expect(a).toMatch(/^tpl-[a-z0-9]+-0$/);
+    expect(b).toBe(a.replace(/-0$/, "-1"));
     expect(tpl.ports.map((p) => p.label)).toEqual(["HDMI In", "HDMI Out"]);
   });
 

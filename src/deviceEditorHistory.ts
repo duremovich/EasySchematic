@@ -1,5 +1,5 @@
-import type { ConnectionEdge, InstalledSlot, Port, PortDirection, SchematicNode } from "./types";
-import type { PortDraft } from "./deviceTemplateBuild";
+import type { ConnectionEdge, DeviceData, InstalledSlot, Port, PortDirection, SchematicNode } from "./types";
+import { relinkPortsToTemplate, type PortDraft } from "./deviceTemplateBuild";
 import { normalizeShortcutKey } from "./keyUtils";
 
 /**
@@ -107,6 +107,23 @@ export function restoreSlotStructure(
     if (!cs) return ts;
     return { ...ts, label: cs.label, slotFamily: cs.slotFamily, hidden: cs.hidden };
   });
+}
+
+/**
+ * Re-point every port snapshot on the stack at a template just built from the device, the
+ * same way the live rows are. Otherwise undoing a delete after Save as User Template brings
+ * the port back still linked to the template it came from, and the next Apply writes that.
+ */
+export function relinkHistory(
+  h: EditorHistory<EditorHistoryEntry>,
+  links: Map<string, string>,
+  existing: DeviceData | undefined,
+): EditorHistory<EditorHistoryEntry> {
+  const relink = (e: EditorHistoryEntry): EditorHistoryEntry =>
+    e.kind === "ports"
+      ? { ...e, ports: relinkPortsToTemplate(e.ports, links, existing) }
+      : { ...e, ports: relinkPortsToTemplate(e.ports, links, existing && { ...existing, slots: e.slots }) };
+  return { past: h.past.map(relink), future: h.future.map(relink) };
 }
 
 /** Same ports in the same order and sections — i.e. a structural no-op. */
