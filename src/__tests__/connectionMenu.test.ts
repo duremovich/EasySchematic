@@ -20,6 +20,7 @@ import {
   type ConnectionMenuModel,
 } from "../connectionMenu";
 import { computeCableSchedule } from "../cableSchedule";
+import { endLabelsDrawn } from "../stubPlacement";
 import type { ConnectionData } from "../types";
 import type { ConnectionEdge, RoomData, SchematicFile, SchematicNode, StubLabelData } from "../types";
 
@@ -306,5 +307,59 @@ describe("Go to Source / Go to Destination past a hidden adapter", () => {
       expect(m.sourceDeviceId, `source via ${l.id}`).toBe(base.source);
       expect(m.targetDeviceId, `destination via ${l.id}`).toBe(base.target);
     }
+  });
+});
+
+/** Where each end label is drawn, as the canvas and DXF export decide it: per connection,
+ *  the label text and the device whose end it sits at (a tag end would show up as the
+ *  tag's id). */
+function drawnEndLabels(): { text: string; at: string }[] {
+  const isTag = (id: string) => state().nodes.find((n) => n.id === id)?.type === "stub-label";
+  const out: { text: string; at: string }[] = [];
+  for (const e of state().edges) {
+    const ends = endLabelsDrawn(isTag(e.source), isTag(e.target));
+    if (ends.source && e.data?.sourceLabel) out.push({ text: e.data.sourceLabel, at: e.source });
+    if (ends.target && e.data?.targetLabel) out.push({ text: e.data.targetLabel, at: e.target });
+  }
+  return out;
+}
+
+describe("end labels on a stubbed connection draw once, at the device end (#441)", () => {
+  // edge-1: Fiber TX (device-1, lc-out-1) → Fiber RX (device-3, sc-in-1).
+  const ONCE_EACH = [{ text: "SRC", at: "device-1" }, { text: "DST", at: "device-3" }];
+
+  it("endLabelsDrawn: an ordinary connection draws both; a leg only its device end", () => {
+    expect(endLabelsDrawn(false, false)).toEqual({ source: true, target: true });
+    expect(endLabelsDrawn(false, true)).toEqual({ source: true, target: false }); // device → tag
+    expect(endLabelsDrawn(true, false)).toEqual({ source: false, target: true }); // tag → device
+  });
+
+  it("set from the target-side tag's Connection flyout: each drawn once, on the right leg", () => {
+    const { sourceTagLeg, targetTagLeg } = stubbedFromTags();
+    menuWrite(targetTagLeg.id, { sourceLabel: "SRC" });
+    menuWrite(targetTagLeg.id, { targetLabel: "DST" });
+    expect(drawnEndLabels()).toEqual(expect.arrayContaining(ONCE_EACH));
+    expect(drawnEndLabels()).toHaveLength(2);
+    // The menu still reads both values back from either tag's leg.
+    for (const l of [sourceTagLeg.id, targetTagLeg.id]) {
+      expect(connectionTextValue(state().nodes, state().edges, l, "source")).toBe("SRC");
+      expect(connectionTextValue(state().nodes, state().edges, l, "target")).toBe("DST");
+    }
+  });
+
+  it("labels set before stubbing: each drawn once after stubbing, and both back on un-stub", () => {
+    useSchematicStore.setState({
+      edges: state().edges.map((e) => e.id === "edge-1" ? { ...e, data: { ...e.data!, sourceLabel: "SRC", targetLabel: "DST" } } : e),
+    });
+    expect(drawnEndLabels()).toEqual(ONCE_EACH);
+    const { legs } = stubEdge1();
+    expect(drawnEndLabels()).toEqual(expect.arrayContaining(ONCE_EACH));
+    expect(drawnEndLabels()).toHaveLength(2);
+
+    state().collapseStubsForEdge(legs[0].id);
+    const full = state().edges.filter((e) => e.source === "device-1" && e.target === "device-3");
+    expect(full).toHaveLength(1);
+    expect(full[0].data).toMatchObject({ sourceLabel: "SRC", targetLabel: "DST" });
+    expect(drawnEndLabels()).toEqual(ONCE_EACH);
   });
 });

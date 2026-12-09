@@ -1458,6 +1458,18 @@ describe("buildDxf — stub labels (#319)", () => {
       .map((e) => e.text ?? "");
   }
 
+  it("draws each end label once, at its device end — never at a stub tag (#441)", () => {
+    // Both legs carry both end labels, as stubbing and the connection menu leave them.
+    const labelled = edges.map((e) => ({ ...e, data: { ...e.data, sourceLabel: "SRC", targetLabel: "DST" } }));
+    const dxf = exportWithStubs({ edges: labelled });
+    const chips = (parse(dxf).entities as { type: string; layer: string; text?: string; position?: { x: number } }[])
+      .filter((e) => e.type === "MTEXT" && e.layer === CANONICAL_LAYERS.LABELS && (e.text === "SRC" || e.text === "DST"));
+    expect(chips.map((c) => c.text).sort()).toEqual(["DST", "SRC"]);
+    // SRC on leg a beside the Rack Switch (x 144–208), DST on leg b beside the display (x 996–1060).
+    const xOf = (t: string) => chips.find((c) => c.text === t)!.position!.x;
+    expect(xOf("SRC")).toBeLessThan(xOf("DST"));
+  });
+
   it("writes the stub label text the canvas shows, not just the cable ID", () => {
     const texts = labelTexts(exportWithStubs());
     // Both stubs name the far device across the split, with its far-end port.

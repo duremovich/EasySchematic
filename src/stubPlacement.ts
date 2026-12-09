@@ -98,6 +98,22 @@ export function midCustomLabelPlacement(
 }
 
 /**
+ * Which end labels a connection draws. An end label belongs at a device: the Source-end
+ * Label beside the real source, the Target-end Label beside the real target. A stubbed
+ * connection keeps both labels on both legs (so the menu reads them from either tag, and
+ * Show Full Connection rebuilds the cable with both), so each leg draws only the label
+ * whose end is its device end: the source-side leg (device → tag) its `sourceLabel`, the
+ * target-side leg (tag → device) its `targetLabel`. Neither is drawn at a tag end, and
+ * neither twice. An ordinary connection draws both. Shared by the canvas and DXF export.
+ */
+export function endLabelsDrawn(
+  sourceIsStub: boolean,
+  targetIsStub: boolean,
+): { source: boolean; target: boolean } {
+  return { source: !sourceIsStub, target: !targetIsStub };
+}
+
+/**
  * Which side of a stub box faces `towardX` — the side the wire has to enter.
  *
  * The l/r handle stored on a stub leg is only the creation-time guess; dragging the tag

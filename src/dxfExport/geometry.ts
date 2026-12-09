@@ -4,6 +4,7 @@ import type { ConnectionEdge, LineStyle, SignalType } from "../types";
 import type { DxfWriter, EntityStyle } from "./writer";
 import { ACI_WHITE, cssFontPxToDxfHeight, pxToIn } from "./units";
 import { CANONICAL_LAYERS } from "./layers";
+import { endLabelsDrawn } from "../stubPlacement";
 
 /** Corner-fillet radius on waypoint turns (matches canvas CORNER_RADIUS=8). */
 const CORNER_RADIUS_PX = 8;
@@ -472,9 +473,11 @@ export function emitCustomLabel(
   trueColor: number,
   stubEnd: "source" | "target" | null = null,
 ) {
-  const sourceLabel = edge.data?.sourceLabel as string | undefined;
+  // On a stub leg each end label draws only at the leg's device end, as on the canvas (#441).
+  const endLabels = endLabelsDrawn(stubEnd === "source", stubEnd === "target");
+  const sourceLabel = endLabels.source ? edge.data?.sourceLabel as string | undefined : undefined;
   const midLabel = edge.data?.label as string | undefined;
-  const targetLabel = edge.data?.targetLabel as string | undefined;
+  const targetLabel = endLabels.target ? edge.data?.targetLabel as string | undefined : undefined;
   if (!sourceLabel && !midLabel && !targetLabel) return;
 
   const fontPx = 9; // matches canvas customLabelStyle, sized to the cable ID chip (#209)

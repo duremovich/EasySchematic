@@ -8,7 +8,7 @@ import { useSchematicStore } from "../store";
 import { LINE_STYLE_DASHARRAY, type ConnectionEdge, type LineStyle } from "../types";
 import { usbcPowerShortfallW } from "../connectorTypes";
 import { resolvePort } from "../packList";
-import { midCustomLabelPlacement } from "../stubPlacement";
+import { endLabelsDrawn, midCustomLabelPlacement } from "../stubPlacement";
 import { computeEdgeLengthEstimate, resolveCableLengthLabel } from "../cableLengthLabel";
 import { showPathEditHint, soleSelectedCableId } from "../pathEditHint";
 import { isBuiltinSignal, isKnownSignal, signalCssColor } from "../typeRegistry";
@@ -551,9 +551,11 @@ function OffsetEdgeComponent({
   const showAnyCustom = !!showCustomLabels && !!routeStr;
 
   // Each custom label slot is visible iff its text is non-empty (#114 rework).
-  const showSrcLabel = showAnyCustom && !!edgeSourceLabel;
+  // On a stub leg each end label draws only at the leg's device end (#441).
+  const endLabels = endLabelsDrawn(sourceIsStub, targetIsStub);
+  const showSrcLabel = showAnyCustom && !!edgeSourceLabel && endLabels.source;
   const showMidLabel = showAnyCustom && !!edgeLabel;
-  const showTgtLabel = showAnyCustom && !!edgeTargetLabel;
+  const showTgtLabel = showAnyCustom && !!edgeTargetLabel && endLabels.target;
 
   // Middle custom label placement. Normal edges keep it at the geometric
   // midpoint; a stub leg anchors it to the stub end so it reads between the
