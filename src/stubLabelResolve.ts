@@ -10,6 +10,7 @@
 
 import { resolvePortLabel } from "./packList";
 import { hopHiddenAdapters } from "./adapterVisibility";
+import { resolveStubLegFarEnd } from "./stubFarEnd";
 import { computePageGrid } from "./printPageGrid";
 import { getPaperSize, printTitleBlockHeightIn, type Orientation } from "./printConfig";
 import type { StubLabelParts } from "./stubLabelText";
@@ -82,15 +83,18 @@ function findPartnerStub(
 }
 
 /**
- * Resolve the parts of a stub-label's text. `farLabel` and `farRoom` come back RAW —
- * applying the display-case preference is the caller's job, so the arrow and the "Pg"
- * tag stay untouched (#294). `farPort` arrives already transformed, since
- * resolvePortLabel runs the transform itself.
+ * Resolve the parts of a stub-label's text, ignoring its label mode. Not an entry point
+ * for a surface that draws tags — that is resolveStubLabelPartsForMode, which keeps a
+ * cable-ID tag readable when this returns null (#364). Exported for tests.
+ *
+ * `farLabel` and `farRoom` come back RAW — applying the display-case preference is the
+ * caller's job, so the arrow and the "Pg" tag stay untouched (#294). `farPort` arrives
+ * already transformed, since resolvePortLabel runs the transform itself.
  *
  * Returns null when the partner leg or the far device can't be resolved; the canvas
  * renders "?" in that state.
  */
-export function resolveStubLabelParts(
+export function resolveStubLabelPartsIgnoringMode(
   stubId: string,
   data: Pick<StubLabelData, "side" | "linkedConnectionId">,
   ctx: StubLabelContext,
@@ -98,25 +102,15 @@ export function resolveStubLabelParts(
   const { nodes, edges } = ctx;
   const ownEdge = findOwnEdge(stubId, data.side, edges);
   if (!ownEdge) return null;
-  const partnerEdge = edges.find(
-    (e) => e.data?.linkedConnectionId === data.linkedConnectionId && e.id !== ownEdge.id,
-  );
-  if (!partnerEdge) return null;
-
   // The partner leg can end on an inline adapter — stubbing the device→adapter half of
   // an adapted connection is exactly that. While the adapter is hidden the reader sees a
   // connection running to the device on ITS far side, so that is the device, port and
   // room the tag has to name (#348). The hop is the one tagHostId pairs the tag with.
-  const { nodeId: farDeviceId, handleId: farHandleId } = hopHiddenAdapters(
-    {
-      nodeId: data.side === "source" ? partnerEdge.target : partnerEdge.source,
-      handleId: (data.side === "source" ? partnerEdge.targetHandle : partnerEdge.sourceHandle) ?? null,
-    },
-    partnerEdge.id,
-    nodes,
-    edges,
-    ctx.hiddenAdapterIds,
+  const farEnd = resolveStubLegFarEnd(
+    ownEdge, data.linkedConnectionId, data.side, nodes, edges, ctx.hiddenAdapterIds,
   );
+  if (!farEnd) return null;
+  const { partnerLeg: partnerEdge, far: { nodeId: farDeviceId, handleId: farHandleId } } = farEnd;
   const farDevice = nodes.find((n) => n.id === farDeviceId);
   if (!farDevice) return null;
 
@@ -173,11 +167,12 @@ export function resolveStubLabelParts(
 /**
  * The parts a tag composes from, its label mode taken into account.
  *
- * In the default modes this is just resolveStubLabelParts, "?" and all. In cable-ID-only
- * mode (#270) the tag promises the cable ID and nothing else, and the ID is on the tag's
- * OWN leg — so a missing partner leg or an unresolvable far device, which is all
- * resolveStubLabelParts's null means, does not take it away. Returning "?" there was
- * #364: the wire beside the tag still printed the ID the tag had given up on.
+ * In the default modes this is just resolveStubLabelPartsIgnoringMode, "?" and all. In
+ * cable-ID-only mode (#270) the tag promises the cable ID and nothing else, and the ID is
+ * on the tag's OWN leg — so a missing partner leg or an unresolvable far device, which is
+ * all a null from resolveStubLabelPartsIgnoringMode means, does not take it away.
+ * Returning "?" there was #364: the wire beside the tag still printed the ID the tag had
+ * given up on.
  *
  * Still null when even the own leg is gone — a fully orphaned tag has no connection left
  * to name, in any mode, and reads UNRESOLVED_STUB_LABEL_TEXT.
@@ -187,7 +182,7 @@ export function resolveStubLabelPartsForMode(
   data: Pick<StubLabelData, "side" | "linkedConnectionId" | "labelMode">,
   ctx: StubLabelContext,
 ): StubLabelParts | null {
-  const parts = resolveStubLabelParts(stubId, data, ctx);
+  const parts = resolveStubLabelPartsIgnoringMode(stubId, data, ctx);
   if (parts) return parts;
   if ((data.labelMode ?? DEFAULT_STUB_LABEL_MODE) !== "cableId") return null;
 

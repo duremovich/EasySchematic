@@ -9,11 +9,11 @@
  * ([Edison Out 1], [Edison In]) resolved fine, which is what made it look cosmetic.
  *
  * The unit-level rule lives in portHandleResolution.test.ts; these cases pin the whole
- * canvas/DXF/PDF path — resolveStubLabelParts, including the adapter hop — so the tag
+ * canvas/DXF/PDF path — resolveStubLabelPartsIgnoringMode, including the adapter hop — so the tag
  * text cannot regress independently of the resolver.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
-import { resolveStubLabelParts } from "../stubLabelResolve";
+import { resolveStubLabelPartsIgnoringMode } from "../stubLabelResolve";
 import { buildStubLabelText } from "../stubLabelText";
 import { resolveHiddenAdapterIds } from "../adapterVisibility";
 import type { ConnectionEdge, SchematicNode, StubLabelData } from "../types";
@@ -106,7 +106,7 @@ function tagParts(tagId: string) {
   });
   const s = useSchematicStore.getState();
   const tag = s.nodes.find((n) => n.id === tagId)!;
-  return resolveStubLabelParts(tagId, tag.data as StubLabelData, {
+  return resolveStubLabelPartsIgnoringMode(tagId, tag.data as StubLabelData, {
     nodes: s.nodes,
     edges: s.edges,
     hiddenAdapterIds: s.hiddenAdapterNodeIds,

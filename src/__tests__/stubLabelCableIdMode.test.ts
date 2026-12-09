@@ -10,7 +10,7 @@
  * compose stub text — so none of the three can drift from the others.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
-import { resolveStubLabelParts, resolveStubLabelPartsForMode } from "../stubLabelResolve";
+import { resolveStubLabelPartsIgnoringMode, resolveStubLabelPartsForMode } from "../stubLabelResolve";
 import {
   MISSING_CABLE_ID,
   UNRESOLVED_STUB_LABEL_TEXT,
@@ -136,7 +136,7 @@ function seedStubbedRun() {
 function tagParts(tagId: string) {
   const s = useSchematicStore.getState();
   const tag = s.nodes.find((n) => n.id === tagId)!;
-  return resolveStubLabelParts(tagId, tag.data as StubLabelData, {
+  return resolveStubLabelPartsIgnoringMode(tagId, tag.data as StubLabelData, {
     nodes: s.nodes,
     edges: s.edges,
     cableIdMap: s.cableIdMap,
@@ -256,7 +256,7 @@ describe("a cable-ID tag whose partner leg is gone (#364)", () => {
     // Premise: the full resolution genuinely fails — there is no far end left to name.
     const s = useSchematicStore.getState();
     const tag = s.nodes.find((n) => n.id === "stub-e-run-src")!;
-    expect(resolveStubLabelParts("stub-e-run-src", tag.data as StubLabelData, {
+    expect(resolveStubLabelPartsIgnoringMode("stub-e-run-src", tag.data as StubLabelData, {
       nodes: s.nodes, edges: s.edges, cableIdMap: s.cableIdMap,
     })).toBeNull();
 

@@ -13,7 +13,7 @@
 // never showed — and shifted the shared pills up to an inch away from where the
 // preview put them (#361).
 
-import { hopHiddenAdapters } from "./adapterVisibility";
+import { resolveStubLegFarEnd } from "./stubFarEnd";
 import type { PageRect } from "./printPageGrid";
 import type { RoutedEdge } from "./edgeRouter";
 import type { PillLimit } from "./continuationPill";
@@ -75,23 +75,13 @@ export function buildCrossingLabelInfo(
       (stubData.side === "source" ? e.target === n.id : e.source === n.id),
     );
     if (!ownEdge) continue;
-    const partnerEdge = edges.find((e) =>
-      e.data?.linkedConnectionId === stubData.linkedConnectionId && e.id !== ownEdge.id,
-    );
-    if (!partnerEdge) continue;
     // Past a hidden inline adapter to the device the run really reaches, so the
     // pill and the stub tag on the same leg name the same device (#348).
-    const { nodeId: farDeviceId } = hopHiddenAdapters(
-      {
-        nodeId: stubData.side === "source" ? partnerEdge.target : partnerEdge.source,
-        handleId: null,
-      },
-      partnerEdge.id,
-      nodes,
-      edges,
-      hiddenAdapterIds,
+    const farEnd = resolveStubLegFarEnd(
+      ownEdge, stubData.linkedConnectionId, stubData.side, nodes, edges, hiddenAdapterIds,
     );
-    const farInfo = info.get(farDeviceId);
+    if (!farEnd) continue;
+    const farInfo = info.get(farEnd.far.nodeId);
     if (farInfo) info.set(n.id, farInfo);
   }
 

@@ -8,7 +8,7 @@
  * "?" at BOTH ends — exactly the reported symptom. These tests drive the real store paths.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
-import { resolveStubLabelParts } from "../stubLabelResolve";
+import { resolveStubLabelPartsIgnoringMode } from "../stubLabelResolve";
 import type { Connection } from "@xyflow/react";
 import type { ConnectionEdge, SchematicNode, StubLabelData } from "../types";
 
@@ -275,7 +275,7 @@ describe("a stub leg's device end re-routes and disconnects like any other end",
   const tagParts = (tagId: string) => {
     const s = useSchematicStore.getState();
     const tag = s.nodes.find((n) => n.id === tagId)!;
-    return resolveStubLabelParts(tagId, tag.data as StubLabelData, { nodes: s.nodes, edges: s.edges });
+    return resolveStubLabelPartsIgnoringMode(tagId, tag.data as StubLabelData, { nodes: s.nodes, edges: s.edges });
   };
 
   it("re-routes the device end onto a new port, leaving the pair whole", () => {

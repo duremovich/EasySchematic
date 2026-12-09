@@ -14,7 +14,7 @@
  *   still prints it.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
-import { resolveStubLabelParts } from "../stubLabelResolve";
+import { resolveStubLabelPartsIgnoringMode } from "../stubLabelResolve";
 import { buildStubLabelText, type StubLabelParts } from "../stubLabelText";
 import {
   DEFAULT_STUB_LABEL_MODE_KEY,
@@ -95,7 +95,7 @@ function tagData(id: string): StubLabelData {
 function tagText(id: string): string {
   const s = useSchematicStore.getState();
   const data = tagData(id);
-  const parts = resolveStubLabelParts(id, data, { nodes: s.nodes, edges: s.edges, cableIdMap: s.cableIdMap });
+  const parts = resolveStubLabelPartsIgnoringMode(id, data, { nodes: s.nodes, edges: s.edges, cableIdMap: s.cableIdMap });
   expect(parts).not.toBeNull();
   return buildStubLabelText(parts!, {
     showArrow: data.showArrow ?? s.stubLabelShowArrow,
@@ -406,7 +406,7 @@ describe("a stub tag names the far room only when it's a different room (#297)",
   it("reports the same-room fact from the resolver", () => {
     seedRun({ srcRoom: "room-hall", tgtRoom: "room-hall" });
     const s = useSchematicStore.getState();
-    const parts = resolveStubLabelParts(SRC_TAG, tagData(SRC_TAG), { nodes: s.nodes, edges: s.edges });
+    const parts = resolveStubLabelPartsIgnoringMode(SRC_TAG, tagData(SRC_TAG), { nodes: s.nodes, edges: s.edges });
     expect(parts?.sameRoom).toBe(true);
     expect(parts?.farRoom).toBe("Main Hall");
   });

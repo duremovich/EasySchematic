@@ -9,7 +9,7 @@
  * same hop tagHostId already made when pairing the tag for a drag (#334).
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
-import { resolveStubLabelParts } from "../stubLabelResolve";
+import { resolveStubLabelPartsIgnoringMode } from "../stubLabelResolve";
 import { buildStubLabelText } from "../stubLabelText";
 import { resolveHiddenAdapterIds } from "../adapterVisibility";
 import type { ConnectionEdge, SchematicNode, StubLabelData } from "../types";
@@ -93,7 +93,7 @@ function tagParts(tagId: string) {
   });
   const s = useSchematicStore.getState();
   const tag = s.nodes.find((n) => n.id === tagId)!;
-  return resolveStubLabelParts(tagId, tag.data as StubLabelData, {
+  return resolveStubLabelPartsIgnoringMode(tagId, tag.data as StubLabelData, {
     nodes: s.nodes,
     edges: s.edges,
     hiddenAdapterIds: s.hiddenAdapterNodeIds,
