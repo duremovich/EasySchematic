@@ -90,6 +90,7 @@ function findTemplatePortMatch(
  * across edits, so a port whose label matches exactly one port of the previous template
  * is that port: it follows the id into the new template even if the update renamed it.
  * Matching the new template by label alone lost such a port on a rename (#463).
+ * A link naming no port of the previous template is stale and counts as no link here.
  * Never guesses: a label shared by two previous-template ports, or by two unlinked device
  * ports, or an id another device port already links to, recovers nothing.
  */
@@ -100,8 +101,11 @@ function recoverLinks(basePorts: Port[], previousTemplate: DeviceTemplate | unde
   for (const tp of previousTemplate.ports) {
     prevIdsByLabel.set(tp.label, [...(prevIdsByLabel.get(tp.label) ?? []), tp.id]);
   }
-  const unlinked = basePorts.filter((p) => !p.templatePortId);
-  const linkedIds = new Set(basePorts.map((p) => p.templatePortId).filter(Boolean));
+  // A link that names no port of the previous template is stale (e.g. a device saved as a
+  // template by an older build still links to the library): treat it as no link.
+  const prevIds = new Set(previousTemplate.ports.map((tp) => tp.id));
+  const unlinked = basePorts.filter((p) => !p.templatePortId || !prevIds.has(p.templatePortId));
+  const linkedIds = new Set(basePorts.map((p) => p.templatePortId).filter((id) => id && prevIds.has(id)));
   for (const dp of unlinked) {
     const ids = prevIdsByLabel.get(dp.label);
     if (ids?.length !== 1 || linkedIds.has(ids[0])) continue;
@@ -179,7 +183,7 @@ export function syncDeviceWithTemplate(
   const newBasePorts: Port[] = [];
   const portsAdded: Port[] = [];
   const recovered = recoverLinks(basePorts, previousTemplate);
-  const linkOf = (p: Port) => p.templatePortId ?? recovered.get(p.id);
+  const linkOf = (p: Port) => recovered.get(p.id) ?? p.templatePortId;
 
   for (const tp of template.ports) {
     const match = findTemplatePortMatch(tp, basePorts, usedDevicePortIds, linkOf);

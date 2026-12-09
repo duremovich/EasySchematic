@@ -134,6 +134,18 @@ describe("Update User Template on old-app data (#463)", () => {
     expectEveryHandleResolves();
   });
 
+  it("a copy still carrying library links (old Save as User Template + Cancel) keeps every port", () => {
+    // device-92 links to the bundled panel (port-4102…), but is re-pointed at OLD-A, as an
+    // old-app copy saved as a user template and then cancelled is. Cabled on Ports 3/5/7.
+    st().patchDeviceData(D_LINKED, { templateId: OLD_A });
+    const before = device(D_LINKED).ports.map((p) => p.id);
+    updateFrom(A_ORIGIN, renamed(A_ORIGIN, "Port 9", "Port 9 RENAMED"), false);
+    expect(device(D_LINKED).ports.map((p) => p.id)).toEqual(before);
+    expect(device(D_LINKED).ports.every((p) => p.templatePortId?.startsWith("tpl-"))).toBe(true);
+    for (const id of ["edge-97", "edge-98", "edge-99"]) expect(edge(id).target).toBe(D_LINKED);
+    expectEveryHandleResolves();
+  });
+
   it("duplicate labels in the previous template: no guess — the cabled port is kept, not linked to either", () => {
     // Previous template: tpl-8 and tpl-11 both "Port 9". New: tpl-8 renamed, tpl-11 "Port 12".
     const previous = oldA();
