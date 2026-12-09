@@ -845,9 +845,15 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   delete_room: (params) => {
     const { roomId, mode } = params as unknown as DeleteRoomParams;
-    requireRoom(roomId);
-    // Locked rooms stay deletable — the editor's context menu offers both Delete
-    // items on locked rooms too (RoomContextMenu opens via the room header).
+    const room = requireRoom(roomId);
+    // Stricter than the editor on purpose (#452 review): a human can still delete a
+    // locked room from its context menu, but for the assistant "locked" means
+    // "settled — hands off". Only rename_room works on a locked room.
+    if ((room.data as { locked?: boolean }).locked) {
+      throw new CommandError(
+        `Room "${roomId}" is locked. Unlock it in the editor (right-click → Unlock Room) first.`,
+      );
+    }
     if (mode !== "keep-children" && mode !== "with-children") {
       throw new CommandError(
         'mode is required: "keep-children" (the editor\'s Delete Room — contents ' +
@@ -876,6 +882,17 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
           changed = true;
         }
       }
+    }
+    // A locked room nested inside is protected too: deleting the parent "& Contents"
+    // would take it with it.
+    const lockedInside = st().nodes.find(
+      (n) => n.id !== roomId && toDelete.has(n.id) && n.type === "room" && (n.data as { locked?: boolean }).locked,
+    );
+    if (lockedInside) {
+      throw new CommandError(
+        `Room "${roomId}" contains locked room "${lockedInside.id}". Unlock it in the editor first, ` +
+          'or use mode "keep-children" to delete only the outer room.',
+      );
     }
     st().deleteNodeAndChildren(roomId);
     return { deleted: true, roomId, mode, deletedIds: [...toDelete] };

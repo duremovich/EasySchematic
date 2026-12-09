@@ -11,10 +11,11 @@
  *                  Contents" items (deleteNode / deleteNodeAndChildren),
  *   - rename_room = the in-room label edit's commit() (RoomNode.tsx → updateRoomLabel).
  *
- * Locked-room policy mirrors the UI per tool (pinned here): move and resize are
- * refused for locked rooms (the editor makes them non-draggable and hides the
- * resizer), while delete and rename stay available (the context menu and the
- * double-click rename have no lock gate).
+ * Locked-room policy (pinned here): for the assistant a lock means "hands off".
+ * move, resize and delete are refused for locked rooms — stricter than the editor,
+ * whose context menu still lets a human delete one — and delete "with-children" is
+ * also refused when a locked room is nested inside. rename stays available
+ * (metadata, not layout).
  *
  * The store reads editor preferences from localStorage at import time, so we install
  * a minimal in-memory localStorage and import the store and bridge handlers
@@ -339,14 +340,31 @@ describe("delete_room handler", () => {
     ).toThrow(/mode/i);
   });
 
-  it("can delete a locked room (the UI context menu allows it)", () => {
+  it("refuses a locked room in both modes (stricter than the editor: locked = hands off)", () => {
     useSchematicStore.setState({
-      nodes: [roomNode("room-1", 0, 0, 400, 300, { locked: true })],
+      nodes: [roomNode("room-1", 0, 0, 400, 300, { locked: true }), childDevice("device-1", "room-1", 16, 16)],
       edges: [],
     });
-    const res = handlers.delete_room({ roomId: "room-1", mode: "keep-children" }) as { deleted: boolean };
-    expect(res.deleted).toBe(true);
-    expect(nodes().some((n) => n.id === "room-1")).toBe(false);
+    const snapshot = JSON.stringify(nodes());
+    expect(() => handlers.delete_room({ roomId: "room-1", mode: "keep-children" })).toThrow(/locked/i);
+    expect(() => handlers.delete_room({ roomId: "room-1", mode: "with-children" })).toThrow(/locked/i);
+    expect(JSON.stringify(nodes())).toBe(snapshot);
+  });
+
+  it("with-children refuses when a locked room is nested inside; keep-children still works", () => {
+    useSchematicStore.setState({
+      nodes: [
+        roomNode("room-1", 0, 0),
+        { ...roomNode("room-2", 48, 48, 200, 150, { locked: true }), parentId: "room-1" } as SchematicNode,
+      ],
+      edges: [],
+    });
+    const snapshot = JSON.stringify(nodes());
+    expect(() => handlers.delete_room({ roomId: "room-1", mode: "with-children" })).toThrow(/locked room "room-2"/);
+    expect(JSON.stringify(nodes())).toBe(snapshot);
+    const res = handlers.delete_room({ roomId: "room-1", mode: "keep-children" }) as { releasedIds: string[] };
+    expect(res.releasedIds).toEqual(["room-2"]);
+    expect(node("room-2").parentId).toBeUndefined();
   });
 
   it("refuses unknown room ids", () => {

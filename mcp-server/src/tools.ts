@@ -275,7 +275,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "delete_room",
     description:
-      "Delete a room. mode \"keep-children\" is the editor's Delete Room: the room goes, its contents survive and are released at absolute canvas positions (listed in releasedIds — their coordinates changed, re-read them). mode \"with-children\" is the editor's Delete Room & Contents: the room and everything nested inside it are deleted (listed in deletedIds). Connections between surviving Devices are kept; Connections to deleted Devices go with them. Locked rooms can be deleted, same as in the editor.",
+      "Delete a room. mode \"keep-children\" is the editor's Delete Room: the room goes, its contents survive and are released at absolute canvas positions (listed in releasedIds — their coordinates changed, re-read them). mode \"with-children\" is the editor's Delete Room & Contents: the room and everything nested inside it are deleted (listed in deletedIds). Connections between surviving Devices are kept; Connections to deleted Devices go with them. Locked rooms are refused (unlike the editor, the assistant may not delete a locked room — unlock it in the editor first), and \"with-children\" is also refused when a locked room is nested inside.",
     inputSchema: {
       type: "object",
       properties: {

@@ -21,7 +21,7 @@ Golden rules:
 - Use search_templates to get a templateId before adding a Device — never invent ids.
 - Prefer the batch tools (add_devices, connect_devices_batch, install_card_batch, place_device_in_rack_batch) over repeated single calls; each reports per-item success so you can retry only what failed.
 - Re-read get_device after a structural change (e.g. installing a card) before wiring the new Ports.
-- Rooms are editable after creation too: move_room, resize_room, rename_room and delete_room mirror the editor's room gestures — use them to clean up layout instead of recreating rooms.
+- Rooms are editable after creation too: move_room, resize_room, rename_room and delete_room mirror the editor's room gestures — use them to clean up layout instead of recreating rooms. A locked room is the user saying "leave this alone": only rename_room works on it; ask the user to unlock it rather than working around the lock.
 
 Three prompts hold step-by-step playbooks: "build-schematic" (lay out and wire a system), "rack-elevation" (build and populate a rack), and "modular-chassis" (fit cards into a chassis).`;
 
