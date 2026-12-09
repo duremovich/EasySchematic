@@ -88,7 +88,9 @@ earlier versions in either direction:
 
 - **Server older than the editor:** the editor shows *"Your EasySchematic MCP
   server is older than this editor"*. Pull the latest EasySchematic, run
-  `npm run build` here, and restart your AI assistant.
+  `npm run build` here, and restart your AI assistant. Then reload the editor tab
+  (or turn *"Let Claude read & edit this schematic"* off and on again): after a
+  version refusal the editor stops trying and won't reconnect by itself.
 - **Server newer than the editor:** the editor shows *"Your EasySchematic MCP
   server is newer than this editor. Reload EasySchematic…"*. Reload the tab. If that doesn't help, the site
   hasn't been updated yet: use an MCP server from the same release as the site.

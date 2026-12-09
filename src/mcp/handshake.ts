@@ -50,7 +50,7 @@ export async function proofMatches(provided: unknown, token: string, transcript:
 export const WEAK_TOKEN_TEXT =
   "Connected, but the MCP server's pairing token is short. Set EASYSCHEMATIC_MCP_TOKEN to a long random value (16+ characters), or leave it unset for a random one.";
 export const UPDATE_SERVER_TEXT =
-  "Your EasySchematic MCP server is older than this editor. Update it: pull the latest EasySchematic, then run `npm run build` in mcp-server and restart your AI assistant.";
+  "Your EasySchematic MCP server is older than this editor. Update it: pull the latest EasySchematic, then run `npm run build` in mcp-server and restart your AI assistant. Then reload this tab (or turn “Let Claude read & edit this schematic” off and on again): it doesn't retry by itself.";
 export const RELOAD_APP_TEXT =
   "Your EasySchematic MCP server is newer than this editor. Reload EasySchematic to update it. If that doesn't help, this site hasn't been updated yet: run an MCP server from the same release as the site.";
 

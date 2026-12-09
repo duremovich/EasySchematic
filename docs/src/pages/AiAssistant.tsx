@@ -105,7 +105,11 @@ node dist/index.js`}</code>
         <li>
           <em>“Your EasySchematic MCP server is older than this editor”</em> —
           pull the latest EasySchematic, run <code>npm run build</code> in{" "}
-          <code>mcp-server</code>, and restart your assistant.
+          <code>mcp-server</code>, and restart your assistant. Then reload the
+          EasySchematic tab (or turn{" "}
+          <strong>“Let Claude read &amp; edit this schematic”</strong> off and on
+          again): after this refusal the editor stops trying and won't reconnect
+          by itself.
         </li>
         <li>
           <em>“Your EasySchematic MCP server is newer than this editor”</em> —
