@@ -121,12 +121,13 @@ class FakeWS {
 
 let useSchematicStore: typeof import("../store")["useSchematicStore"];
 let BridgeController: typeof import("../mcpBridge")["BridgeController"];
+let PAIRING_RETRY_MS: number;
 let controller: InstanceType<typeof BridgeController> | null = null;
 
 beforeAll(async () => {
   (globalThis as { localStorage?: unknown }).localStorage = new MemStorage();
   ({ useSchematicStore } = await import("../store"));
-  ({ BridgeController } = await import("../mcpBridge"));
+  ({ BridgeController, PAIRING_RETRY_MS } = await import("../mcpBridge"));
 });
 
 afterEach(() => {
@@ -181,14 +182,15 @@ describe("BridgeController handshake", () => {
     expect(ws.sent[2]).toMatchObject({ type: "response", requestId: "r1", ok: true });
   });
 
-  it("a server proving a different token gets nothing back, and the tab stops with a pairing error", async () => {
+  it("a server proving a different token gets nothing back; the tab shows a pairing error and retries slowly", async () => {
     const { ws, hello } = startTab();
     await ws.receive(challengeFor(hello, "some-other-token"));
     expect(ws.sent).toHaveLength(1); // no auth
     expect(ws.closed).toBe(true);
     expect(status().status).toBe("error");
     expect(status().detail).toMatch(/Pairing failed/);
-    expect(reconnectPending()).toBe(false);
+    expect(status().detail).toMatch(/Retrying every 30 s/);
+    expect(reconnectPending()).toBe(true);
   });
 
   it("rejects a reflected proof (the tab's own role), a cross-type proof, and an echoed nonce", async () => {
@@ -269,17 +271,18 @@ describe("BridgeController handshake", () => {
     expect(b.ws.closed).toBe(true);
   });
 
-  it("an old (v2) server's version refusal shows the fixed 'update your MCP server' text and stops", async () => {
+  it("an old (v2) server's version refusal shows the fixed 'update your MCP server' text and retries slowly", async () => {
     const { ws } = startTab();
     await ws.receive({ type: "hello_ack", ok: false, reason: "Protocol version mismatch — update the MCP server." });
-    expect(status()).toEqual({ status: "error", detail: UPDATE_SERVER_TEXT });
-    expect(reconnectPending()).toBe(false);
+    expect(status().status).toBe("error");
+    expect(status().detail).toBe(`${UPDATE_SERVER_TEXT} Retrying every 30 s.`);
+    expect(reconnectPending()).toBe(true);
   });
 
   it("a newer server's version refusal tells the user to reload EasySchematic", async () => {
     const { ws } = startTab();
     await ws.receive({ type: "hello_ack", ok: false, code: "version", protocolVersion: PROTOCOL_VERSION + 1, reason: "ignored" });
-    expect(status()).toEqual({ status: "error", detail: RELOAD_APP_TEXT });
+    expect(status().detail?.startsWith(RELOAD_APP_TEXT)).toBe(true);
   });
 
   it("gives up on a listener that never finishes the handshake, and retries", async () => {
@@ -299,5 +302,80 @@ describe("BridgeController handshake", () => {
     expect(FakeWS.instances).toHaveLength(0);
     expect(status().status).toBe("error");
     expect(status().detail).toMatch(/https, or on localhost/);
+  });
+});
+
+describe("BridgeController staying connected", () => {
+  /** A minimal window + document so the focus / visibility listeners can be exercised. */
+  function stubPage() {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" as "visible" | "hidden" });
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+    return { win, doc };
+  }
+
+  it("a pairing failure is retried after PAIRING_RETRY_MS, and the next owner of the port can pair", async () => {
+    vi.useFakeTimers();
+    try {
+      const { ws, hello } = startTab();
+      await ws.receive(challengeFor(hello, "old-server-token"));
+      expect(FakeWS.instances).toHaveLength(1);
+      vi.advanceTimersByTime(PAIRING_RETRY_MS - 1);
+      expect(FakeWS.instances).toHaveLength(1); // slow, not the 1 s backoff
+      vi.advanceTimersByTime(1);
+      expect(FakeWS.instances).toHaveLength(2);
+      const next = FakeWS.instances[1];
+      next.open();
+      await next.receive(challengeFor(next.sent[0]));
+      await next.receive({ type: "hello_ack", ok: true });
+      expect(status().status).toBe("connected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("after 'Another tab took the AI connection' it waits, then reclaims when this window is focused", async () => {
+    const { win } = stubPage();
+    const { ws, hello } = startTab();
+    await ws.receive(challengeFor(hello));
+    await ws.receive({ type: "hello_ack", ok: true });
+    await ws.receive({ type: "superseded" });
+    ws.onclose?.();
+    expect(status().detail).toMatch(/Another tab took the AI connection/);
+    expect(reconnectPending()).toBe(false); // no ping-pong with the other tab
+    expect(FakeWS.instances).toHaveLength(1);
+    win.dispatchEvent(new Event("focus"));
+    expect(FakeWS.instances).toHaveLength(2);
+    expect(status().status).toBe("connecting");
+  });
+
+  it("becoming visible skips a pending backoff; a hidden tab or a live connection is left alone", async () => {
+    const { doc } = stubPage();
+    const { ws } = startTab();
+    ws.onclose?.(); // server went away: a backoff reconnect is scheduled
+    expect(reconnectPending()).toBe(true);
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(1);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(2);
+    expect(reconnectPending()).toBe(false);
+
+    const live = FakeWS.instances[1];
+    live.open();
+    await live.receive(challengeFor(live.sent[0]));
+    await live.receive({ type: "hello_ack", ok: true });
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(2); // already connected: no new socket
+  });
+
+  it("stop() removes the listeners", () => {
+    const { win } = stubPage();
+    startTab();
+    controller!.stop();
+    win.dispatchEvent(new Event("focus"));
+    expect(FakeWS.instances).toHaveLength(1);
   });
 });
