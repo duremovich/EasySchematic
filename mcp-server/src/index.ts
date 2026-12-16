@@ -20,6 +20,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { AppBridge, isValidBridgePort, isWeakToken } from "./bridge.js";
 import { TOOLS } from "./tools.js";
+import { toToolContent } from "./content.js";
 import { PROMPTS, getPrompt, SERVER_INSTRUCTIONS } from "./prompts.js";
 import { DEFAULT_BRIDGE_PORT, MIN_TOKEN_LENGTH } from "./protocol.generated.js";
 
@@ -104,7 +105,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   try {
     await started;
     const result = await bridge.call(name, (args ?? {}) as Record<string, unknown>);
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    return { content: toToolContent(result) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { content: [{ type: "text", text: message }], isError: true };

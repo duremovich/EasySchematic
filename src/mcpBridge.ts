@@ -14,7 +14,8 @@
  * command. The server additionally checks the request Origin.
  */
 import { useEffect } from "react";
-import type { Connection } from "@xyflow/react";
+import { useReactFlow, type Connection, type ReactFlowInstance } from "@xyflow/react";
+import { captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
 import { useSchematicStore } from "./store";
 import { getPortAbsolutePositions } from "./snapUtils";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates } from "./templateApi";
@@ -54,6 +55,16 @@ import {
   type DeleteNoteParams,
   type InstallCardBatchParams,
   type PlaceDeviceInRackBatchParams,
+  type SetConnectionPropertiesParams,
+  type StubConnectionsParams,
+  type CaptureScreenshotParams,
+  type CaptureScreenshotResult,
+  SCREENSHOT_DEFAULT_MAX_SIZE,
+  SCREENSHOT_MIN_SIZE,
+  SCREENSHOT_MAX_SIZE,
+  type ConnectionPropertyUpdate,
+  CONNECTION_STRING_PROPS,
+  CONNECTION_BOOL_PROPS,
   type MoveRoomParams,
   type ResizeRoomParams,
   type DeleteRoomParams,
@@ -522,6 +533,140 @@ function placeDeviceInRackCore(p: PlaceDeviceInRackParams) {
 // ---------------------------------------------------------------------------
 // Command handlers — each returns a JSON-serializable result or throws CommandError.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// capture_screenshot support
+// ---------------------------------------------------------------------------
+
+/** The editor's React Flow instance, registered by useMcpBridge (which runs inside
+ *  the app's ReactFlowProvider). Needed for node bounds and screen→flow mapping. */
+let flowInstance: ReactFlowInstance | null = null;
+
+/** Captures toggle a document-wide attribute and patch a prototype, so two must
+ *  never overlap: chain them. */
+let captureChain: Promise<unknown> = Promise.resolve();
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Run `fn` with the schematic page showing, then put the user back where they were.
+ *  Waits (bounded) for the canvas to mount and its nodes to be measured. */
+async function withSchematicPage<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = st().activePage;
+  const switched = prev !== "schematic";
+  if (switched) st().setActivePage("schematic");
+  try {
+    if (switched) {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const nodes = flowInstance?.getNodes() ?? [];
+        const ready = document.querySelector(".react-flow__viewport")
+          && nodes.every((n) => n.measured?.width !== undefined);
+        if (ready) break;
+        await delay(50);
+      }
+      await delay(100);
+    }
+    return await fn();
+  } finally {
+    if (switched) st().setActivePage(prev);
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read the captured image."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function captureScreenshot(params: CaptureScreenshotParams): Promise<CaptureScreenshotResult> {
+  const scope = params.scope ?? "all";
+  if (scope !== "all" && scope !== "view" && scope !== "nodes") {
+    throw new CommandError(`scope must be "all", "view" or "nodes".`);
+  }
+  const maxSize = params.maxSize === undefined ? SCREENSHOT_DEFAULT_MAX_SIZE : Number(params.maxSize);
+  if (!Number.isFinite(maxSize) || maxSize < SCREENSHOT_MIN_SIZE || maxSize > SCREENSHOT_MAX_SIZE) {
+    throw new CommandError(`maxSize must be between ${SCREENSHOT_MIN_SIZE} and ${SCREENSHOT_MAX_SIZE}.`);
+  }
+  if (scope === "nodes") {
+    const ids = params.nodeIds;
+    if (!Array.isArray(ids) || ids.length === 0) throw new CommandError(`scope "nodes" needs a non-empty nodeIds list.`);
+    if (ids.length > MAX_BATCH_ITEMS) throw new CommandError(`At most ${MAX_BATCH_ITEMS} nodeIds per capture.`);
+    const missing = ids.filter((id) => !st().nodes.some((n) => n.id === id));
+    if (missing.length) throw new CommandError(`No node found with id(s): ${missing.join(", ")}.`);
+  }
+
+  // The instance is provider-level, so it exists even while a rack page is showing.
+  const rf = flowInstance;
+  if (!rf) throw new CommandError("The schematic canvas isn't ready yet — try again in a moment.");
+
+  return withSchematicPage(async () => {
+
+    let region: FlowRect;
+    let nodeCount: number;
+    if (scope === "view") {
+      const pane = document.querySelector(".react-flow") as HTMLElement | null;
+      if (!pane) throw new CommandError("The schematic canvas is not visible.");
+      const r = pane.getBoundingClientRect();
+      const a = rf.screenToFlowPosition({ x: r.left, y: r.top }, { snapToGrid: false });
+      const b = rf.screenToFlowPosition({ x: r.right, y: r.bottom }, { snapToGrid: false });
+      region = { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
+      nodeCount = rf.getIntersectingNodes(region, true).length;
+    } else if (scope === "nodes") {
+      // Devices can overhang their room's border: include every descendant so a
+      // room zoom shows whole devices rather than cropping them at the room edge.
+      const wanted = new Set(params.nodeIds as string[]);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const n of st().nodes) {
+          if (n.parentId && wanted.has(n.parentId) && !wanted.has(n.id)) {
+            wanted.add(n.id);
+            grew = true;
+          }
+        }
+      }
+      region = rf.getNodesBounds([...wanted]);
+      nodeCount = wanted.size;
+    } else {
+      const nodes = rf.getNodes();
+      if (nodes.length === 0) throw new CommandError("The schematic is empty — nothing to capture.");
+      region = rf.getNodesBounds(nodes);
+      nodeCount = nodes.length;
+    }
+    if (!(region.width > 0 && region.height > 0)) {
+      throw new CommandError("Nothing to capture: the selected region has no size.");
+    }
+
+    const longest = Math.max(region.width, region.height) + EXPORT_PADDING * 2;
+    const pixelRatio = Math.min(2, maxSize / longest);
+    const shot = await captureFlowRegion(region, { pixelRatio, format: "png", backgroundColor: "#ffffff" });
+    if (!shot.blob) {
+      throw new CommandError("The browser couldn't render the schematic at this size — try a smaller maxSize or scope \"nodes\".");
+    }
+    const data = await blobToBase64(shot.blob);
+    const width = Math.round(shot.width * shot.pixelRatio);
+    const height = Math.round(shot.height * shot.pixelRatio);
+    const round = (v: number) => Math.round(v);
+    return {
+      image: { mimeType: "image/png", data },
+      width,
+      height,
+      scope,
+      region: { x: round(region.x), y: round(region.y), width: round(region.width), height: round(region.height) },
+      nodeCount,
+      ...(shot.pixelRatio < 0.6
+        ? { hint: "Scaled down a lot, so small text may be unreadable. Zoom in with scope \"nodes\" (e.g. a room id or a few device ids) or raise maxSize." }
+        : {}),
+    };
+  });
+}
+
 export const handlers: Record<CommandType, (params: Record<string, unknown>) => unknown | Promise<unknown>> = {
   get_schematic: () => {
     const devices = deviceNodes().map((n) => {
@@ -543,6 +688,9 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
       sourceHandle: e.sourceHandle,
       target: e.target,
       targetHandle: e.targetHandle,
+      ...(e.data?.cableId || st().cableIdMap?.[e.id] ? { cableId: e.data?.cableId || st().cableIdMap?.[e.id] } : {}),
+      ...(e.data?.label ? { label: e.data.label } : {}),
+      ...(e.data?.linkedConnectionId ? { stubbed: true, linkedConnectionId: e.data.linkedConnectionId } : {}),
     }));
     const rooms = st().nodes.filter((n) => n.type === "room").map(roomSummary);
     const notes = st().nodes.filter((n) => n.type === "note").map(noteSummary);
@@ -1132,6 +1280,78 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     st().deleteNode(noteId);
     return { deleted: true, noteId };
   },
+
+  set_connection_properties: (params) => {
+    const { updates } = (params ?? {}) as unknown as SetConnectionPropertiesParams;
+    const outcome = runBatch(updates, MAX_BATCH_ITEMS, (u: ConnectionPropertyUpdate) => {
+      const edges = st().edges;
+      const edge = edges.find((e) => e.id === u?.connectionId);
+      if (!edge) throw new CommandError(`No connection found with id "${u?.connectionId}".`);
+      const props = u.properties;
+      if (!props || typeof props !== "object") throw new CommandError("properties must be an object.");
+      const patch: Record<string, string | boolean | undefined> = {};
+      for (const [k, v] of Object.entries(props)) {
+        if ((CONNECTION_STRING_PROPS as readonly string[]).includes(k)) {
+          if (typeof v !== "string") throw new CommandError(`${k} must be a string.`);
+          patch[k] = v.trim() === "" ? undefined : v.trim();
+        } else if ((CONNECTION_BOOL_PROPS as readonly string[]).includes(k)) {
+          if (typeof v !== "boolean") throw new CommandError(`${k} must be a boolean.`);
+          patch[k] = v;
+        } else {
+          throw new CommandError(
+            `Property "${k}" is not editable. Allowed: ${[...CONNECTION_STRING_PROPS, ...CONNECTION_BOOL_PROPS].join(", ")}.`,
+          );
+        }
+      }
+      // A stubbed connection is two legs; the source-side leg (device -> stub tag) owns the
+      // cable ID and the app mirrors it to the partner via cableIdMap.
+      let cableTarget = edge.id;
+      const link = edge.data?.linkedConnectionId;
+      if (link) {
+        const stubIds = new Set(st().nodes.filter((n) => n.type === "stub-label").map((n) => n.id));
+        const srcLeg = edges.find((e) => e.data?.linkedConnectionId === link && !stubIds.has(e.source));
+        if (srcLeg) cableTarget = srcLeg.id;
+      }
+      const { cableId, ...rest } = patch;
+      if ("cableId" in patch) st().patchEdgeData(cableTarget, { cableId } as never);
+      if (Object.keys(rest).length) st().patchEdgeData(edge.id, rest as never);
+      return { connectionId: edge.id, applied: Object.keys(patch) };
+    });
+    if (!outcome.ok) throw new CommandError(outcome.error);
+    st().recomputeCableIds();
+    return { results: outcome.results, succeeded: outcome.succeeded, failed: outcome.failed };
+  },
+
+  capture_screenshot: (params) => {
+    const run = captureChain.then(() => captureScreenshot(params as unknown as CaptureScreenshotParams));
+    captureChain = run.catch(() => undefined);
+    return run;
+  },
+
+  stub_connections: (params) => {
+    const { connectionIds } = (params ?? {}) as unknown as StubConnectionsParams;
+    if (!Array.isArray(connectionIds) || connectionIds.length === 0) {
+      throw new CommandError("connectionIds must be a non-empty array.");
+    }
+    if (connectionIds.length > MAX_BATCH_ITEMS) {
+      throw new CommandError(`At most ${MAX_BATCH_ITEMS} connections per call.`);
+    }
+    const before = st().edges;
+    const missing = connectionIds.filter((id) => !before.some((e) => e.id === id));
+    const already = connectionIds.filter((id) => before.find((e) => e.id === id)?.data?.linkedConnectionId);
+    const targets = connectionIds.filter((id) => !missing.includes(id) && !already.includes(id));
+    if (targets.length) st().convertEdgesToStubs(targets);
+    const after = st().edges;
+    // convertEdgeToStubs replaces edge X with legs "X-src" (device -> tag) and "X-tgt" (tag -> device).
+    const stubbed = targets.filter((id) => after.some((e) => e.id === `${id}-src` && e.data?.linkedConnectionId));
+    st().recomputeCableIds();
+    return {
+      stubbed: stubbed.map((id) => ({ connectionId: id, sourceLeg: `${id}-src`, targetLeg: `${id}-tgt` })),
+      failed: targets.filter((id) => !stubbed.includes(id)),
+      alreadyStubbed: already,
+      notFound: missing,
+    };
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -1352,6 +1572,11 @@ export const mcpBridge = new BridgeController();
 
 /** Mount once (in App). Starts/stops the bridge as the Beta setting changes. */
 export function useMcpBridge() {
+  const rf = useReactFlow();
+  useEffect(() => {
+    flowInstance = rf as unknown as ReactFlowInstance;
+    return () => { if (flowInstance === (rf as unknown)) flowInstance = null; };
+  }, [rf]);
   const enabled = useSchematicStore((s) => s.mcpBridgeEnabled);
   const token = useSchematicStore((s) => s.mcpBridgeToken);
   const port = useSchematicStore((s) => s.mcpBridgePort);
