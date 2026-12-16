@@ -124,11 +124,47 @@ If your client may start more than one instance (see *More than one instance*),
 give them all the same token when you register:
 
 ```bash
-claude mcp add --env EASYSCHEMATIC_MCP_TOKEN=pick-a-long-random-string easyschematic -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js
+claude mcp add easyschematic --env EASYSCHEMATIC_MCP_TOKEN=pick-a-long-random-string -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js
 ```
+
+Put the server name **before** `--env`: `--env` takes several values, so a name after
+it is read as another variable and the command fails.
 
 Then ask Claude things like *“search for a 4K display, add it, and connect the
 laptop's HDMI output to it.”*
+
+## Windows: one-step install
+
+`install/windows/Install-EasySchematicMcp.ps1` sets the server up on a Windows PC and
+registers it with Claude Desktop and/or Claude Code. It needs only **Node.js 20+** (`winget install --id OpenJS.NodeJS.LTS -e`): no
+Git, GitHub account or token. It downloads this repo's `master` as a zip from GitHub,
+keeps only `mcp-server/` and `src/mcp/`, builds it under
+`%LOCALAPPDATA%\EasySchematic\Mcp`, creates a pairing token once (reused on every
+update, so the browser stays paired), checks the built server answers, and leaves the
+token on the clipboard.
+
+Download the script, then in PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-EasySchematicMcp.ps1
+```
+
+Fully quit Claude (Claude Desktop: tray icon → **Quit**), reopen it, and pair the editor
+as in *Connect the editor*. Run the same command again to update.
+
+| Option | What it does |
+|---|---|
+| `-Origins 'https://schematics.example.com'` | Allow a self-hosted editor (default: `https://easyschematic.live`; localhost is always allowed) |
+| `-RepoUrl` / `-Branch` | Install from a fork or another branch |
+| `-Source Git` | Sparse-clone with Git instead of downloading a zip |
+| `-Client ClaudeDesktop` / `ClaudeCode` / `Both` / `None` | Which Claude to register with (default: whichever is installed) |
+| `-Port 8766` | Another local port (set the same port in the editor) |
+| `-Test` | Also run the server's unit tests |
+| `-NewToken` | Make a new pairing token |
+| `-StopOld` | Stop an older server instance still holding the port |
+| `-Uninstall` | Remove the registrations and the install folder |
+
+If the build fails during an update, the previous install is put back.
 
 ## Playbooks & instructions
 
