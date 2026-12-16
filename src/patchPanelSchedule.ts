@@ -28,6 +28,8 @@ export interface PatchPanelScheduleRow {
   panelRoom: string;
   /** "Rear" for input, "Front" for output, "Both" for bidirectional, "Passthrough" for passthrough circuits. */
   face: string;
+  /** The port's own note. */
+  portNotes: string;
   /** Numeric sort key: face priority (Rear=0, Front=1, Passthrough=2) * 10000 + position index. */
   _sortKey: number;
   /** Port label (e.g. "Port 12"). */
@@ -311,6 +313,7 @@ export function computePatchPanelSchedule(
           panel: panelLabel,
           panelRoom,
           face: "Passthrough",
+          portNotes: port.notes ?? "",
           _sortKey: 2 * 10000 + portIdx,
           position: transformLabelNow(port.label || `Port ${portIdx + 1}`),
           // Legacy single-face fields — set to EMPTY for passthrough rows; use rear/front fields instead.
@@ -416,6 +419,7 @@ export function computePatchPanelSchedule(
         panel: panelLabel,
         panelRoom,
         face,
+        portNotes: port.notes ?? "",
         _sortKey: facePri * 10000 + portIdx,
         position: transformLabelNow(port.label || `Port ${portIdx + 1}`),
         connector,
@@ -448,7 +452,7 @@ export function computePatchPanelSchedule(
 /**
  * Build the patch-panel-schedule CSV file contents (including the UTF-8 BOM).
  *
- * The CSV is deliberately the MAXIMAL export: every one of the 34 columns, every row, in a
+ * The CSV is deliberately the MAXIMAL export: every one of the 35 columns, every row, in a
  * fixed order, whatever the Patch Panels tab is filtered or sorted to and whichever columns
  * it has hidden. It is the machine-readable copy — a spreadsheet can hide and sort columns
  * itself, and a stable header row keeps downstream importers working. The PDF is the
@@ -466,13 +470,13 @@ export function buildPatchPanelScheduleCsv(
   lines.push("");
 
   // Legacy columns (1-15) are unchanged from prior versions for back-compat.
-  // Passthrough columns (16-34) are appended; legacy rows leave them empty.
+  // Passthrough columns (16-34) are appended, then Port Notes; legacy rows leave the former empty.
   lines.push(csvRow([
     "Panel", "Panel Room", "Face", "Position", "Signal",
     "Connector", "M/F", "Remote Device", "Remote Port", "Remote Room", "Cable ID", "Cable Type", "Length", "Est. Length", "Snake",
     "Rear Connector", "Rear M/F", "Rear Remote Device", "Rear Remote Port", "Rear Remote Room", "Rear Cable ID", "Rear Cable Type", "Rear Length", "Rear Est. Length",
     "Front Connector", "Front M/F", "Front Remote Device", "Front Remote Port", "Front Remote Room", "Front Cable ID", "Front Cable Type", "Front Length", "Front Est. Length",
-    "Normalling",
+    "Normalling", "Port Notes",
   ]));
 
   for (const r of rows) {
@@ -483,7 +487,7 @@ export function buildPatchPanelScheduleCsv(
         "", "", "", "", "", "", "", "", "", "",
         r.rearConnector ?? "", r.rearGender ?? "", r.rearRemoteDevice ?? "", r.rearRemotePort ?? "", r.rearRemoteRoom ?? "", r.rearCableId ?? "", r.rearCableType ?? "", r.rearCableLength ?? "", r.rearComputedLength ?? "",
         r.frontConnector ?? "", r.frontGender ?? "", r.frontRemoteDevice ?? "", r.frontRemotePort ?? "", r.frontRemoteRoom ?? "", r.frontCableId ?? "", r.frontCableType ?? "", r.frontCableLength ?? "", r.frontComputedLength ?? "",
-        r.normalling ?? "None",
+        r.normalling ?? "None", r.portNotes,
       ]));
     } else {
       lines.push(csvRow([
@@ -496,7 +500,7 @@ export function buildPatchPanelScheduleCsv(
         // Passthrough columns empty for legacy rows
         "", "", "", "", "", "", "", "", "",
         "", "", "", "", "", "", "", "", "",
-        "",
+        "", r.portNotes,
       ]));
     }
   }
@@ -538,7 +542,7 @@ export function patchPanelCellText(row: PatchPanelScheduleRow, key: string): str
 /** The fields the tab's filter box searches. Deliberately narrower than the column list:
  *  the descriptive columns, not the M/F, estimated-length or normalling ones. */
 const PATCH_PANEL_FILTER_FIELDS = [
-  "panel", "panelRoom", "face", "position", "signalType",
+  "panel", "panelRoom", "face", "position", "signalType", "portNotes",
   "connector", "remoteDevice", "remotePort", "remoteRoom",
   "cableId", "cableType", "cableLength", "computedLength", "multicableLabel",
   "rearConnector", "rearRemoteDevice", "rearRemotePort", "rearRemoteRoom", "rearCableId",

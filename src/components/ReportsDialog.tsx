@@ -357,6 +357,8 @@ const CABLE_COLUMNS: { id: string; label: string }[] = [
   { id: "sourceRoom", label: "Src Room" },
   { id: "targetRoom", label: "Tgt Room" },
   { id: "multicableLabel", label: "Snake" },
+  { id: "notes", label: "Notes" },
+  { id: "portNotes", label: "Port Notes" },
 ];
 
 // The Patch Panel Schedule's Columns menu, sectioned. Built from the one list the table
@@ -1530,7 +1532,7 @@ const DeviceRow = memo(function DeviceRow({
 
 // ─── Cable Schedule Tab ────────────────────────────────────────
 
-type CableSortKey = "cableId" | "sourceDevice" | "sourcePort" | "sourceConnector" | "targetDevice" | "targetPort" | "targetConnector" | "cableType" | "signalType" | "cableLength" | "computedLength" | "gaugeAwg" | "cableAlias" | "tested" | "cableUse" | "sourceRoom" | "targetRoom" | "multicableLabel";
+type CableSortKey = "cableId" | "sourceDevice" | "sourcePort" | "sourceConnector" | "targetDevice" | "targetPort" | "targetConnector" | "cableType" | "signalType" | "cableLength" | "computedLength" | "gaugeAwg" | "cableAlias" | "tested" | "cableUse" | "sourceRoom" | "targetRoom" | "multicableLabel" | "notes" | "portNotes";
 type CableGroupBy = "" | "sourceRoom" | "signalType" | "cableType" | "multicableLabel" | "cableUse";
 
 const cableScheduleColumns: SpreadsheetColumn<CableScheduleRow>[] = [
@@ -1539,6 +1541,7 @@ const cableScheduleColumns: SpreadsheetColumn<CableScheduleRow>[] = [
   { id: "cableLength", header: "Length", getValue: (r) => r.cableLength, editable: true },
   { id: "gaugeAwg", header: "Gauge", getValue: (r) => r.gaugeAwg, editable: true },
   { id: "cableAlias", header: "Alias", getValue: (r) => r.cableAlias, editable: true, fillType: "deviceName" },
+  { id: "notes", header: "Notes", getValue: (r) => r.notes, editable: true },
 ];
 
 function CableScheduleTabInline() {
@@ -1594,7 +1597,9 @@ function CableScheduleTabInline() {
         (r.computedLength ?? "").toLowerCase().includes(q) ||
         r.sourceRoom.toLowerCase().includes(q) ||
         r.targetRoom.toLowerCase().includes(q) ||
-        r.multicableLabel.toLowerCase().includes(q),
+        r.multicableLabel.toLowerCase().includes(q) ||
+        r.notes.toLowerCase().includes(q) ||
+        r.portNotes.toLowerCase().includes(q),
     );
   }, [rows, filter]);
 
@@ -1637,6 +1642,8 @@ function CableScheduleTabInline() {
         patchEdgeData(row.edgeId, { gaugeAwg: v || undefined });
       } else if (columnId === "cableAlias") {
         patchEdgeData(row.edgeId, { cableAlias: v || undefined });
+      } else if (columnId === "notes") {
+        patchEdgeData(row.edgeId, { notes: v || undefined });
       } else {
         // Empty value clears the override → reverts to auto-generated ID
         patchEdgeData(row.edgeId, { cableId: v || undefined });
@@ -1667,6 +1674,9 @@ function CableScheduleTabInline() {
           if (c.columnId === "cableAlias") {
             return { edgeId: row.edgeId, patch: { cableAlias: v || undefined } };
           }
+          if (c.columnId === "notes") {
+            return { edgeId: row.edgeId, patch: { notes: v || undefined } };
+          }
           // Empty value clears the override → reverts to auto-generated ID
           return { edgeId: row.edgeId, patch: { cableId: v || undefined } };
         })
@@ -1690,6 +1700,7 @@ function CableScheduleTabInline() {
       if (columnId === "cableLength") return row.cableLength;
       if (columnId === "gaugeAwg") return row.gaugeAwg;
       if (columnId === "cableAlias") return row.cableAlias;
+      if (columnId === "notes") return row.notes;
       return row.cableId;
     },
     [sorted],
@@ -1903,6 +1914,12 @@ function CableScheduleTabInline() {
               )}
               {!hiddenCols.has("multicableLabel") && (
                 <th className={thClass} onClick={() => toggleSort("multicableLabel")}>Snake{sortArrow("multicableLabel")}</th>
+              )}
+              {!hiddenCols.has("notes") && (
+                <th className={thClass} onClick={() => toggleSort("notes")}>Notes{sortArrow("notes")}</th>
+              )}
+              {!hiddenCols.has("portNotes") && (
+                <th className={thClass} onClick={() => toggleSort("portNotes")}>Port Notes{sortArrow("portNotes")}</th>
               )}
             </tr>
           </thead>
@@ -2118,6 +2135,10 @@ const CableScheduleRow_ = memo(function CableScheduleRow_({
       {!hiddenCols.has("sourceRoom") && <td className={tdClass}>{row.sourceRoom}</td>}
       {!hiddenCols.has("targetRoom") && <td className={tdClass}>{row.targetRoom}</td>}
       {!hiddenCols.has("multicableLabel") && <td className={tdClass}>{row.multicableLabel}</td>}
+      {!hiddenCols.has("notes") && (
+        <EditableCell spreadsheet={spreadsheet} rowIndex={rowIndex} columnId="notes" value={row.notes} />
+      )}
+      {!hiddenCols.has("portNotes") && <td className={tdClass}>{row.portNotes}</td>}
     </tr>
   );
 });

@@ -158,6 +158,22 @@ export default function PatchPanelsPage() {
         </li>
       </ul>
 
+      <h2>Wall plates</h2>
+      <p>
+        A wall plate with pass-through circuits behaves like a panel here: it is listed on the
+        Patch Panels page, offered by <strong>+ Add panel</strong>, printed on the strips PDF, and
+        connections can be patched through it.
+      </p>
+
+      <h2>Notes on ports and cables</h2>
+      <ul>
+        <li>A port's note appears in the <strong>Port Notes</strong> column of the Patch Panel Schedule and the Cable Schedule.</li>
+        <li>
+          Type a note about a cable in the Cable Schedule's <strong>Notes</strong> column. Both
+          columns are off in the Cable Schedule PDF until you turn them on in the PDF layout.
+        </li>
+      </ul>
+
       <h2>Good to know</h2>
       <ul>
         <li>Copy/pasting a patched connection pastes it <em>unpatched</em> — two cables can't share one physical port.</li>

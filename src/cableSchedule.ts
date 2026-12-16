@@ -4,6 +4,7 @@ import type {
   SignalType,
   DistanceSettings,
   BundleMeta,
+  Port,
 } from "./types";
 import { getCableType } from "./cableTypes";
 import { resolvePort, resolvePortLabel, getRoomLabel, escapeCsv, csvRow, groupBy } from "./packList";
@@ -46,6 +47,10 @@ export interface CableScheduleRow {
   gaugeAwg: string;
   /** Alternate / contractor cable name (#P2-023). */
   cableAlias: string;
+  /** Free-text note on the cable. */
+  notes: string;
+  /** Notes on the ports at either end of this cable. */
+  portNotes: string;
   /** "✓" when the cable is marked tested/certified, with optional date appended (#P2-031). */
   tested: string;
   /** Raw cable use: "patch" | "field" | "" (#P2-019). */
@@ -55,6 +60,13 @@ export interface CableScheduleRow {
   /** The parent connection's base cable ID (E001) when this row is a patch segment.
    *  recomputeCableIds persists THIS (not the suffixed id) onto edge.data.cableId. */
   baseCableId?: string;
+}
+
+/** The Port Notes cell for one physical cable. */
+function formatPortNotes(source: Port | undefined, target: Port | undefined): string {
+  return [source?.notes && `Source: ${source.notes}`, target?.notes && `Target: ${target.notes}`]
+    .filter(Boolean)
+    .join("; ");
 }
 
 export function computeCableSchedule(
@@ -141,6 +153,8 @@ export function computeCableSchedule(
         storedCableLength: (e.data?.cableLength as string | undefined) ?? "",
         gaugeAwg: (e.data?.gaugeAwg as string | undefined) ?? "",
         cableAlias: (e.data?.cableAlias as string | undefined) ?? "",
+        notes: (e.data?.notes as string | undefined) ?? "",
+        portNotes: formatPortNotes(srcPort, tgtPort),
         cableUse: (e.data?.cableUse as string | undefined) ?? "",
         tested: e.data?.tested
           ? (e.data?.testedDate ? `✓ ${e.data.testedDate as string}` : "✓")
@@ -206,6 +220,8 @@ export function computeCableSchedule(
         bundle: c.bundle,
         gaugeAwg: c.gaugeAwg,
         cableAlias: c.cableAlias,
+        notes: c.notes,
+        portNotes: c.portNotes,
         tested: c.tested,
         cableUse: c.cableUse,
       };
@@ -232,6 +248,8 @@ export function computeCableSchedule(
     bundle: c.bundle,
     gaugeAwg: c.gaugeAwg,
     cableAlias: c.cableAlias,
+    notes: c.notes,
+    portNotes: c.portNotes,
     tested: c.tested,
     cableUse: c.cableUse,
   }));
@@ -278,6 +296,7 @@ function expandPatchedRows(
         sourcePort: seg.from.portLabel,
         sourceConnector: seg.from.port?.connectorType
           ? connectorLabel(seg.from.port.connectorType) : "—",
+        portNotes: formatPortNotes(seg.from.port, seg.to.port),
         targetDevice: seg.to.label,
         targetPort: seg.to.portLabel,
         targetConnector: seg.to.port?.connectorType
@@ -346,7 +365,7 @@ export function buildCableScheduleCsv(
     "Target", "Tgt Port", "Tgt Conn",
     "Cable Type", "Signal", "Length", "Est. Length",
     "Gauge (AWG)", "Alias", "Tested", "Use",
-    "Src Room", "Tgt Room", "Snake", "Bundle",
+    "Src Room", "Tgt Room", "Snake", "Bundle", "Notes", "Port Notes",
   ]));
   for (const r of rows) {
     lines.push(csvRow([
@@ -355,7 +374,7 @@ export function buildCableScheduleCsv(
       r.cableType, r.signalType, r.cableLength, r.computedLength ?? "",
       r.gaugeAwg, r.cableAlias, r.tested,
       r.cableUse ? r.cableUse.charAt(0).toUpperCase() + r.cableUse.slice(1) : "",
-      r.sourceRoom, r.targetRoom, r.multicableLabel, r.bundle,
+      r.sourceRoom, r.targetRoom, r.multicableLabel, r.bundle, r.notes, r.portNotes,
     ]));
   }
 
@@ -395,6 +414,8 @@ export function getCableScheduleTableData(
     computedLength: r.computedLength ?? "",
     gaugeAwg: r.gaugeAwg,
     cableAlias: r.cableAlias,
+    notes: r.notes,
+    portNotes: r.portNotes,
     tested: r.tested,
     cableUse: r.cableUse ? r.cableUse.charAt(0).toUpperCase() + r.cableUse.slice(1) : "",
     sourceRoom: r.sourceRoom,

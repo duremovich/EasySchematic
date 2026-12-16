@@ -44,6 +44,7 @@ export const PATCH_PANEL_SCHEDULE_COLUMNS: PatchPanelColumnDef[] = [
   { key: "face",               header: "Face",                widthMm: 14, group: "port" },
   { key: "position",           header: "Position",            widthMm: 20, group: "port" },
   { key: "signalType",         header: "Signal",              widthMm: 20, group: "port" },
+  { key: "portNotes",          header: "Port Notes",          widthMm: 30, group: "port" },
 
   // Single-face (legacy paired input/output) columns — auto-hidden when no such row is in
   // view; see PATCH_PANEL_LEGACY_COLUMN_IDS / resolvePatchPanelHiddenColumns (#311).

@@ -583,6 +583,8 @@ export interface ConnectionData {
   gaugeAwg?: string;
   /** Alternate / contractor name for this cable, shown alongside the internal cable ID (#P2-023) */
   cableAlias?: string;
+  /** Free-text note about this cable, edited and reported in the Cable Schedule. */
+  notes?: string;
   /** Marks the cable as tested / certified (#P2-031) */
   tested?: boolean;
   /** ISO date (YYYY-MM-DD) the cable was tested / certified (#P2-031) */

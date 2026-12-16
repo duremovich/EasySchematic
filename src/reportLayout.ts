@@ -329,6 +329,8 @@ export function createDefaultCableScheduleLayout(): ReportLayout {
           { key: "targetRoom",      header: "Tgt Room",    widthMm: 24, visible: true },
           { key: "multicableLabel", header: "Snake",       widthMm: 24, visible: true },
           { key: "bundle",          header: "Bundle",      widthMm: 22, visible: false },
+          { key: "notes",           header: "Notes",       widthMm: 36, visible: false },
+          { key: "portNotes",       header: "Port Notes",  widthMm: 36, visible: false },
         ],
         groupBy: null,
         groupByOptions: [
