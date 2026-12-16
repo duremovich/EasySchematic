@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo, type DragEvent } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, type DragEvent, useDeferredValue } from "react";
 import { useSchematicStore } from "../store";
 import { buildBulkSlots, bulkLabel } from "../slotBulk";
 import { buildBulkPorts, type BulkPortSpec } from "../portBulk";
@@ -2404,6 +2404,9 @@ function PortVisibilitySection({
   );
 }
 
+/** Port rows per section in the editor's first render — more than fit on screen. */
+const FIRST_PAINT_ROWS = 16;
+
 function PortSection({
   title,
   direction,
@@ -2470,9 +2473,13 @@ function PortSection({
 
   const showDropIndicator = dropTarget?.direction === direction;
 
+  // Open on the first screenful: the remaining rows of a large device follow in a background
+  // render, so the editor doesn't wait on rows that are scrolled out of sight.
+  const complete = useDeferredValue(true, false);
+
   // Group ports by section for visual grouping in editor
   const groups: { section: string | undefined; ports: PortDraft[] }[] = [];
-  for (const port of ports) {
+  for (const port of complete ? ports : ports.slice(0, FIRST_PAINT_ROWS)) {
     const lastGroup = groups[groups.length - 1];
     if (lastGroup && lastGroup.section === port.section) {
       lastGroup.ports.push(port);
