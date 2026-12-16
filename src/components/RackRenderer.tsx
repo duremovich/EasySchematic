@@ -2047,7 +2047,9 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
                       </g>
                       <foreignObject x={RACK_WIDTH - 88} y={-52} width={88} height={16}>
                         <button
-                          style={{ fontSize: 9, padding: "1px 4px", cursor: "pointer", background: "#f0fdf4", border: "0.75px solid #16a34a", borderRadius: 3, color: "#15803d", whiteSpace: "nowrap", width: "100%" }}
+                          // display:block — an inline button sits on the baseline of a line taller than
+                          // the foreignObject, which pushes its lower half out of view.
+                          style={{ display: "block", width: "100%", height: "100%", fontSize: 9, lineHeight: 1, padding: "0 4px", cursor: "pointer", background: "#f0fdf4", border: "0.75px solid #16a34a", borderRadius: 3, color: "#15803d", whiteSpace: "nowrap" }}
                           onClick={(e) => {
                             e.stopPropagation();
                             const state = useSchematicStore.getState();
