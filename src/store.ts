@@ -91,7 +91,7 @@ import { syncDeviceWithTemplate, type SyncResult } from "./templateSync";
 import { chooseNewHandleSuffix, type SwapPlan, type NewPortRef } from "./deviceSwap";
 import { getSignalColorOverrides, applySignalColors, loadSignalColors, saveSignalColors } from "./signalColors";
 import { computeCableSchedule } from "./cableSchedule";
-import { getPanelOccupancy, isPortAvailable } from "./patchCircuits";
+import { getPanelOccupancy, isPatchPoint, isPortAvailable } from "./patchCircuits";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
 import { autoFillSheetForRack } from "./printSheetAutoFill";
 import { remapNormals } from "./normalling";
@@ -2033,9 +2033,9 @@ export function connectionRefusal(
     if (connection.source === connection.target) {
       const srcNode = nodes.find((n) => n.id === connection.source);
       const isFrontToFront = srcSide === "front" && tgtSide === "front";
-      const isPatchPanel = (srcNode as DeviceNode | undefined)?.data?.deviceType === "patch-panel";
+      const isPatchPanel = isPatchPoint((srcNode as DeviceNode | undefined)?.data);
       if (!isFrontToFront || !isPatchPanel) {
-        return refuse("same-device", "A device can't connect to itself. Only a patch panel's front jacks patch to each other.");
+        return refuse("same-device", "A device can't connect to itself. Only a patch panel's or wall plate's front jacks patch to each other.");
       }
     }
 
@@ -6270,9 +6270,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     if (!isPortAvailable(occ, hop.panelNodeId, hop.portId)) return false;
     const panel = state.nodes.find((n) => n.id === hop.panelNodeId);
     if (panel?.type !== "device") return false;
-    // Occupancy (the availability source of truth) only tracks patch-panel devices —
+    // Occupancy (the availability source of truth) only tracks panels and wall plates —
     // a passthrough port on any other device would never surface in views/schedules.
-    if ((panel.data as DeviceData).deviceType !== "patch-panel") return false;
+    if (!isPatchPoint(panel.data as DeviceData)) return false;
     const port = (panel.data as DeviceData).ports.find((p) => p.id === hop.portId);
     if (!port || port.direction !== "passthrough") return false;
 

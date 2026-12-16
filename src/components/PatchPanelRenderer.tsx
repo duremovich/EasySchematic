@@ -3,6 +3,7 @@ import type { DeviceData } from "../types";
 import { useSchematicStore } from "../store";
 import {
   getPanelOccupancy,
+  isPatchPoint,
   resolvePortDisplay,
   checkHopConnectors,
   devicePoint,
@@ -51,7 +52,7 @@ export default function PatchPanelRenderer() {
   const panels = useMemo(
     () =>
       nodes
-        .filter((n) => n.type === "device" && (n.data as DeviceData).deviceType === "patch-panel")
+        .filter((n) => n.type === "device" && isPatchPoint(n.data as DeviceData))
         .sort((a, b) => ((a.data as DeviceData).label || "").localeCompare((b.data as DeviceData).label || "")),
     [nodes],
   );
@@ -220,7 +221,7 @@ export default function PatchPanelRenderer() {
       <div className="p-5 pb-16">
         {panels.length === 0 && (
           <div className="text-center text-neutral-400 text-sm mt-16">
-            No patch panels in this project yet.
+            No patch panels or wall plates in this project yet.
             <br />
             Use <b>+ Add panel</b> in the sidebar to create a virtual panel, or place one on the schematic.
           </div>

@@ -145,7 +145,7 @@ function resolveSide(
   if (!edge) {
     return { edgeId: "", remoteDevice: EMPTY, remotePort: EMPTY, remoteRoom: EMPTY, cableId: "", cableType: "", cableLength: "", computedLength: "" };
   }
-  const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, nodeId, nodes, edges);
+  const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, nodeId, nodes, edges, handleSuffix);
   const remoteNode = nodes.find((n) => n.id === remoteNodeId);
   const remoteDevice = remoteNode?.type === "device"
     ? transformLabelNow((remoteNode.data as DeviceData).label || "Unnamed")
@@ -378,7 +378,10 @@ export function computePatchPanelSchedule(
 
       if (edge) {
         edgeId = edge.id;
-        const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, node.id, nodes, edges);
+        // Which of the connection's two handles is this port's (it may join two ports here).
+        const ownHandle = edge.source === node.id && resolvePort(node, edge.sourceHandle)?.id === port.id
+          ? edge.sourceHandle : edge.targetHandle;
+        const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, node.id, nodes, edges, ownHandle ?? "");
         const remoteNode = nodes.find((n) => n.id === remoteNodeId);
         remoteDevice = remoteNode?.type === "device"
           ? transformLabelNow((remoteNode.data as DeviceData).label || "Unnamed")
