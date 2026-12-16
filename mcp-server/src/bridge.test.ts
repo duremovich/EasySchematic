@@ -55,7 +55,11 @@ const peerT = (port: number, role: string, peerNonce: string, ownerNonce: string
 /** A stand-in for the editor tab: runs the v3 handshake as the app does (verifying the
  *  server's proof before sending its own), then answers every command by echoing it
  *  back (so the test can tell whose call got which result). */
-async function fakeTab(port: number, token = TOKEN): Promise<{ ws: WebSocket; commands: string[] }> {
+async function fakeTab(
+  port: number,
+  token = TOKEN,
+  delayMs: (command: string) => number = () => 0,
+): Promise<{ ws: WebSocket; commands: string[] }> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: TAB_ORIGIN });
   const commands: string[] = [];
   const nonce = newNonce();
@@ -80,7 +84,11 @@ async function fakeTab(port: number, token = TOKEN): Promise<{ ws: WebSocket; co
       }
       if (msg.type === "command") {
         commands.push(msg.command);
-        ws.send(JSON.stringify({ type: "response", requestId: msg.requestId, ok: true, result: { command: msg.command, params: msg.params } }));
+        const reply = () =>
+          ws.send(JSON.stringify({ type: "response", requestId: msg.requestId, ok: true, result: { command: msg.command, params: msg.params } }));
+        const delay = delayMs(msg.command);
+        if (delay > 0) setTimeout(reply, delay);
+        else reply();
       }
     });
   });
@@ -160,6 +168,29 @@ test("bridge: direct call and relayed call (two peers) both reach the tab, resul
   } finally {
     await peerB.stop();
     await peerA.stop();
+    await owner.stop();
+  }
+});
+
+test("bridge: slow commands (COMMAND_TIMEOUT_MS) get their longer timeout, others keep the default", async () => {
+  const port = await freePort();
+  const owner = makeBridge(port, TOKEN, 200);
+  const peer = makeBridge(port, TOKEN, 200);
+  try {
+    assert.equal(await owner.start(), "owner");
+    assert.equal(await peer.start(), "peer");
+    // The tab takes 600 ms over every command: longer than the 200 ms default,
+    // well under capture_screenshot's 60 s.
+    const tab = await fakeTab(port, TOKEN, () => 600);
+    await waitFor(() => owner.connected, "tab bind");
+
+    await assert.rejects(owner.call("get_schematic", {}), /Timed out/);
+    assert.deepEqual(await owner.call("capture_screenshot", {}), { command: "capture_screenshot", params: {} });
+    // Relayed through the owner too.
+    assert.deepEqual(await peer.call("capture_screenshot", {}), { command: "capture_screenshot", params: {} });
+    tab.ws.close();
+  } finally {
+    await peer.stop();
     await owner.stop();
   }
 });

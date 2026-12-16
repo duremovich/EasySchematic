@@ -4,7 +4,7 @@ import { freezeSvgColors } from "./freezeSvgColors";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import { useSchematicStore } from "./store";
 
-const EXPORT_PADDING = 40;
+export const EXPORT_PADDING = 40;
 
 export interface RasterBudget {
   /** Longest allowed side of the output bitmap. */
@@ -47,34 +47,65 @@ interface ExportOptions {
   backgroundColor?: string;
 }
 
-export async function exportImage(
-  reactFlowInstance: ReactFlowInstance,
-  options: ExportOptions = {},
-) {
-  const {
-    pixelRatio = 3,
-    format = "png",
-    backgroundColor = "#ffffff",
-  } = options;
+/** A rectangle in flow (canvas) coordinates. */
+export interface FlowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
-  const nodes = reactFlowInstance.getNodes();
-  if (nodes.length === 0) return;
+export interface FlowCaptureOptions {
+  /** Requested pixel ratio; capped by `budget` (may fall below 1 to downsample). */
+  pixelRatio: number;
+  format: "png" | "svg";
+  backgroundColor: string;
+  budget?: RasterBudget;
+}
 
-  const bounds = reactFlowInstance.getNodesBounds(nodes);
+export interface FlowCaptureResult {
+  /** null when the browser couldn't encode the raster (canvas too large). */
+  blob: Blob | null;
+  /** Logical capture size in CSS px (the bitmap is this × pixelRatio). */
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+/** Wait for the style override to flush. Two animation frames when the tab is
+ *  visible; a background tab never runs rAF, so a short timer wins the race there
+ *  (the MCP bridge captures while the user may be looking at another tab). */
+function settleFrames(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    requestAnimationFrame(() => requestAnimationFrame(finish));
+    setTimeout(finish, 100);
+  });
+}
+
+/** Render the schematic canvas cropped to `bounds` (flow coordinates, padded by
+ *  EXPORT_PADDING) into an image blob. Shared by File → Export and the MCP
+ *  capture_screenshot tool. Throws if the canvas isn't mounted or the capture fails. */
+export async function captureFlowRegion(
+  bounds: FlowRect,
+  options: FlowCaptureOptions,
+): Promise<FlowCaptureResult> {
+  const { format, backgroundColor, budget = IMAGE_RASTER_BUDGET } = options;
 
   // Target dimensions with padding
   const width = bounds.width + EXPORT_PADDING * 2;
   const height = bounds.height + EXPORT_PADDING * 2;
 
-  // Compute viewport that fits all nodes into our export area
+  // Compute viewport that fits the region into our export area
   const viewport = getViewportForBounds(bounds, width, height, 0.5, 2, 0);
 
   const viewportEl = document.querySelector(
     ".react-flow__viewport",
-  ) as HTMLElement;
-  if (!viewportEl) return;
+  ) as HTMLElement | null;
+  if (!viewportEl) throw new Error("The schematic canvas is not mounted.");
 
-  const effectivePixelRatio = capExportPixelRatio(pixelRatio, width, height);
+  const effectivePixelRatio = capExportPixelRatio(options.pixelRatio, width, height, budget);
 
   // Firefox returns `undefined` from getPropertyValue() for unrecognized CSS
   // properties, but html-to-image calls .trim() on the result without a null
@@ -87,9 +118,7 @@ export async function exportImage(
   // Force light-mode colors during capture — see [data-export-capturing] in index.css
   document.documentElement.setAttribute("data-export-capturing", "");
   // Let the style override flush before html-to-image reads computed styles
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  );
+  await settleFrames();
 
   // Freeze var(--color-…) strokes to concrete colors so Chromium's html-to-image
   // clone keeps the connection lines (#173).
@@ -98,10 +127,6 @@ export async function exportImage(
   // capture then rejects with a bare Event (see exportCapturePrep.ts).
   const restoreText = scrubXmlIllegalDom(viewportEl);
 
-  // Download from a Blob, never a base64 data URL: the URL doubles the image in
-  // memory as a giant string, and Chrome silently drops data-URL downloads past
-  // ~2MB — both bite on exactly the large schematics of #383.
-  let blob: Blob | null;
   try {
     const captureOptions = {
       backgroundColor,
@@ -114,6 +139,7 @@ export async function exportImage(
         transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
       },
     };
+    let blob: Blob | null;
     if (format === "svg") {
       const dataUrl = await toSvg(viewportEl, captureOptions);
       const svgText = decodeURIComponent(
@@ -123,6 +149,37 @@ export async function exportImage(
     } else {
       blob = await toBlob(viewportEl, captureOptions);
     }
+    return { blob, width, height, pixelRatio: captureOptions.pixelRatio };
+  } finally {
+    restoreText();
+    restoreColors();
+    CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
+    document.documentElement.removeAttribute("data-export-capturing");
+  }
+}
+
+export async function exportImage(
+  reactFlowInstance: ReactFlowInstance,
+  options: ExportOptions = {},
+) {
+  const {
+    pixelRatio = 3,
+    format = "png",
+    backgroundColor = "#ffffff",
+  } = options;
+
+  const nodes = reactFlowInstance.getNodes();
+  if (nodes.length === 0) return;
+  if (!document.querySelector(".react-flow__viewport")) return;
+
+  const bounds = reactFlowInstance.getNodesBounds(nodes);
+
+  // Download from a Blob, never a base64 data URL: the URL doubles the image in
+  // memory as a giant string, and Chrome silently drops data-URL downloads past
+  // ~2MB — both bite on exactly the large schematics of #383.
+  let blob: Blob | null;
+  try {
+    ({ blob } = await captureFlowRegion(bounds, { pixelRatio, format, backgroundColor }));
   } catch (err) {
     // Callers fire-and-forget exportImage: without this, a failed capture is
     // an unhandled rejection with no feedback at all.
@@ -131,11 +188,6 @@ export async function exportImage(
       .getState()
       .addToast(`${format.toUpperCase()} export failed — ${describeExportError(err)}`, "error");
     return;
-  } finally {
-    restoreText();
-    restoreColors();
-    CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
-    document.documentElement.removeAttribute("data-export-capturing");
   }
   // canvas.toBlob resolves null when the browser can't encode the raster (iOS
   // Safari caps canvas area well below our own limits) — say so instead of a

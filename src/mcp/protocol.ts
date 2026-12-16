@@ -59,6 +59,9 @@ export type CommandType =
   | "delete_note"
   | "install_card_batch"
   | "place_device_in_rack_batch"
+  | "set_connection_properties"
+  | "stub_connections"
+  | "capture_screenshot"
   | "move_room"
   | "resize_room"
   | "delete_room"
@@ -461,3 +464,58 @@ export const SAFE_DEVICE_FIELDS: Record<string, SafeFieldKind> = {
   useShortName: "patch",
   wrapLabel: "patch",
 };
+
+/** Connection fields the AI bridge may edit (all optional; empty string clears). */
+export const CONNECTION_STRING_PROPS = ["cableId", "label", "sourceLabel", "targetLabel", "cableLength"] as const;
+export const CONNECTION_BOOL_PROPS = ["hideLabel", "hideCableId"] as const;
+
+export interface ConnectionPropertyUpdate {
+  /** The connection (edge) id. For a stubbed connection either leg's id works. */
+  connectionId: string;
+  properties: Record<string, string | boolean>;
+}
+
+export interface SetConnectionPropertiesParams {
+  updates: ConnectionPropertyUpdate[];
+}
+
+/** Screenshot size limits (longest side of the returned bitmap, px). Kept small by
+ *  default: the image goes straight into a model's context. */
+export const SCREENSHOT_DEFAULT_MAX_SIZE = 1600;
+export const SCREENSHOT_MIN_SIZE = 256;
+export const SCREENSHOT_MAX_SIZE = 4096;
+
+export interface CaptureScreenshotParams {
+  /** "all" (default) fits every node; "view" is exactly what the user's canvas shows
+   *  right now; "nodes" fits the given nodeIds (devices, rooms or notes). */
+  scope?: "all" | "view" | "nodes";
+  /** Required when scope is "nodes". */
+  nodeIds?: string[];
+  /** Longest side of the returned image in px (default SCREENSHOT_DEFAULT_MAX_SIZE). */
+  maxSize?: number;
+}
+
+/** What the app returns for capture_screenshot. The MCP server turns `image` into an
+ *  MCP image content block and reports the rest as text. */
+export interface CaptureScreenshotResult {
+  image: { mimeType: "image/png"; data: string };
+  width: number;
+  height: number;
+  scope: "all" | "view" | "nodes";
+  /** Flow-coordinate region captured (before padding), for follow-up zooms. */
+  region: { x: number; y: number; width: number; height: number };
+  nodeCount: number;
+  /** Set when text is likely too small to read at this size. */
+  hint?: string;
+}
+
+/** Per-command bridge timeouts that differ from the default (rendering a big
+ *  schematic to an image can take a while). */
+export const COMMAND_TIMEOUT_MS: Partial<Record<CommandType, number>> = {
+  capture_screenshot: 60000,
+};
+
+export interface StubConnectionsParams {
+  /** Connection ids to convert into stub tags (one undo step for the batch). */
+  connectionIds: string[];
+}
