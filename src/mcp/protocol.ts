@@ -59,6 +59,8 @@ export type CommandType =
   | "delete_note"
   | "install_card_batch"
   | "place_device_in_rack_batch"
+  | "set_cable_id_format"
+  | "renumber_cable_ids"
   | "move_room"
   | "resize_room"
   | "delete_room"
@@ -461,3 +463,14 @@ export const SAFE_DEVICE_FIELDS: Record<string, SafeFieldKind> = {
   useShortName: "patch",
   wrapLabel: "patch",
 };
+
+export interface SetCableIdFormatParams {
+  /** "type-prefix" = a letter per signal type (E001, V001); "sequential" = one running number (C001). */
+  scheme?: "sequential" | "type-prefix";
+  /** Zero-padded digits, 1–6. */
+  digits?: number;
+  /** Per-signal-type prefix overrides; an empty string clears that override. */
+  prefixes?: Record<string, string>;
+  /** Prefix for sequential naming. */
+  sequentialPrefix?: string;
+}

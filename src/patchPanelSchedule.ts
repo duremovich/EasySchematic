@@ -3,7 +3,7 @@ import type {
   ConnectionEdge,
   DeviceData,
 } from "./types";
-import { computeCableSchedule, type CableScheduleDistanceContext } from "./cableSchedule";
+import { computeCableSchedule, type CableNaming, type CableScheduleDistanceContext } from "./cableSchedule";
 import { resolvePort, resolvePortLabel, getRoomLabel, escapeCsv, csvRow } from "./packList";
 import { PATCH_PANEL_SCHEDULE_COLUMNS } from "./patchPanelColumns";
 import { effectiveSignalType, resolvePortGender } from "./connectorTypes";
@@ -159,7 +159,7 @@ function resolveSide(
 export function computePatchPanelSchedule(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
-  namingScheme: "sequential" | "type-prefix" = "sequential",
+  namingScheme: CableNaming = "sequential",
   distanceContext?: CableScheduleDistanceContext,
 ): PatchPanelScheduleRow[] {
   // Lookup cable IDs + gender-aware cable labels from the cable schedule so the same edge

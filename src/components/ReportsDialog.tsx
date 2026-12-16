@@ -1,5 +1,6 @@
 import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "react";
-import { useSchematicStore } from "../store";
+import { useSchematicStore, cableNamingOptions } from "../store";
+import { useShallow } from "zustand/react/shallow";
 import { computeNetworkReport, computeDhcpServerSummary, computePoeBudget, buildNetworkReportCsv, type NetworkReportRow } from "../networkReport";
 import { isValidIpv4, isValidSubnetMask, isValidVlan, findDuplicateIps, computeDhcpWarnings, computeSubnetConflicts, type DhcpWarning } from "../networkValidation";
 import {
@@ -109,14 +110,14 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
       exportDevicesCsv(nodes, ownedGear, schematicName);
     } else if (tab === "cableSchedule") {
       const s = useSchematicStore.getState();
-      const rows = computeCableScheduleForCsv(nodes, edges, s.cableNamingScheme, {
+      const rows = computeCableScheduleForCsv(nodes, edges, cableNamingOptions(s), {
         roomDistances: s.roomDistances,
         distanceSettings: s.distanceSettings,
       }, s.bundles);
       exportCableScheduleCsv(rows, schematicName);
     } else if (tab === "patchPanel") {
       const s = useSchematicStore.getState();
-      const rows = computePatchPanelSchedule(nodes, edges, s.cableNamingScheme, {
+      const rows = computePatchPanelSchedule(nodes, edges, cableNamingOptions(s), {
         roomDistances: s.roomDistances,
         distanceSettings: s.distanceSettings,
       });
@@ -273,7 +274,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
           getTableData={(layout) => {
             const s = useSchematicStore.getState();
             return getCableScheduleTableData(
-              computeCableSchedule(nodes, edges, s.cableNamingScheme, {
+              computeCableSchedule(nodes, edges, cableNamingOptions(s), {
                 roomDistances: s.roomDistances,
                 distanceSettings: s.distanceSettings,
               }, s.bundles),
@@ -294,7 +295,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
           getTableData={(layout) => {
             const s = useSchematicStore.getState();
             return getPatchPanelScheduleTableData(
-              computePatchPanelSchedule(nodes, edges, s.cableNamingScheme, {
+              computePatchPanelSchedule(nodes, edges, cableNamingOptions(s), {
                 roomDistances: s.roomDistances,
                 distanceSettings: s.distanceSettings,
               }),
@@ -1567,7 +1568,7 @@ function CableScheduleTabInline() {
   }, [hiddenCols, setReportHiddenColumns]);
   const showAllCols = useCallback(() => setReportHiddenColumns("cableSchedule", []), [setReportHiddenColumns]);
 
-  const cableNamingScheme = useSchematicStore((s) => s.cableNamingScheme);
+  const cableNamingScheme = useSchematicStore(useShallow((s) => cableNamingOptions(s)));
   const roomDistances = useSchematicStore((s) => s.roomDistances);
   const distanceSettings = useSchematicStore((s) => s.distanceSettings);
   const bundles = useSchematicStore((s) => s.bundles);
@@ -2186,7 +2187,7 @@ type PatchPanelGroupBy = "" | "panel" | "panelRoom" | "signalType" | "face";
 function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: PatchPanelTableView) => void }) {
   const nodes = useSchematicStore((s) => s.nodes);
   const edges = useSchematicStore((s) => s.edges);
-  const cableNamingScheme = useSchematicStore((s) => s.cableNamingScheme);
+  const cableNamingScheme = useSchematicStore(useShallow((s) => cableNamingOptions(s)));
   const roomDistances = useSchematicStore((s) => s.roomDistances);
   const distanceSettings = useSchematicStore((s) => s.distanceSettings);
 
