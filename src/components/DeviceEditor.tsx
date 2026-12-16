@@ -52,6 +52,7 @@ import { normalizeExclusiveGroup } from "../exclusivePorts";
 import { connectorGroups, connectorLabel, connectorsByLabel, defaultConnector, perRegistryVersion, signalCssColor, signalLabel, signalsByLabel } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
 import { NEW_TYPE_OPTION_LABEL, NEW_TYPE_VALUE, requestNewType, useTypeDialogRequest } from "../newTypeRequest";
+import LazySelect from "./LazySelect";
 import DeviceTypeField from "./DeviceTypeField";
 import {
   edgesTouching,
@@ -2853,8 +2854,8 @@ function PortRow({
           />
 
           {direction === "passthrough" ? (
-            <select
-              className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer"
+            <LazySelect
+              className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer w-[170px]"
               value={port.inheritsSignal ? "" : port.signalType}
               onChange={(e) => {
                 const v = e.target.value;
@@ -2866,16 +2867,20 @@ function PortRow({
                   onUpdate({ signalType: v as SignalType, inheritsSignal: undefined });
                 }
               }}
-            >
-              <option value="">(inherits from connection)</option>
-              {signalsByLabel().map((t) => (
-                <option key={t} value={t}>{signalLabel(t)}</option>
-              ))}
-              <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.signal}</option>
-            </select>
+              selectedLabel={port.inheritsSignal ? "(inherits from connection)" : signalLabel(port.signalType)}
+              options={() => (
+                <>
+                  <option value="">(inherits from connection)</option>
+                  {signalsByLabel().map((t) => (
+                    <option key={t} value={t}>{signalLabel(t)}</option>
+                  ))}
+                  <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.signal}</option>
+                </>
+              )}
+            />
           ) : (
-            <select
-              className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer max-w-[120px]"
+            <LazySelect
+              className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1.5 py-1 text-xs text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer w-[120px]"
               value={port.signalType}
               onChange={(e) => {
                 const pick = (newSignal: SignalType) => onUpdate({
@@ -2886,19 +2891,23 @@ function PortRow({
                 else pick(e.target.value as SignalType);
               }}
               data-testid="port-signal-select"
-            >
-              {signalsByLabel().map((t) => (
-                <option key={t} value={t}>
-                  {signalLabel(t)}
-                </option>
-              ))}
-              <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.signal}</option>
-            </select>
+              selectedLabel={signalLabel(port.signalType)}
+              options={() => (
+                <>
+                  {signalsByLabel().map((t) => (
+                    <option key={t} value={t}>
+                      {signalLabel(t)}
+                    </option>
+                  ))}
+                  <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.signal}</option>
+                </>
+              )}
+            />
           )}
 
           {direction !== "passthrough" && (
-            <select
-              className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer max-w-[80px]"
+            <LazySelect
+              className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer w-[80px]"
               value={port.connectorType ?? defaultConnector(port.signalType)}
               onChange={(e) => {
                 if (e.target.value === NEW_TYPE_VALUE) requestNewType("connector", (id) => onUpdate({ connectorType: id }));
@@ -2906,18 +2915,22 @@ function PortRow({
               }}
               title="Connector type"
               data-testid="port-connector-select"
-            >
-              {connectorGroupEntries().map(([groupName, types]) => (
-                <optgroup key={groupName} label={groupName}>
-                  {types.map((c) => (
-                    <option key={c} value={c}>
-                      {connectorLabel(c)}
-                    </option>
+              selectedLabel={connectorLabel(port.connectorType ?? defaultConnector(port.signalType))}
+              options={() => (
+                <>
+                  {connectorGroupEntries().map(([groupName, types]) => (
+                    <optgroup key={groupName} label={groupName}>
+                      {types.map((c) => (
+                        <option key={c} value={c}>
+                          {connectorLabel(c)}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
-                </optgroup>
-              ))}
-              <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
-            </select>
+                  <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
+                </>
+              )}
+            />
           )}
 
           {/* Connector gender — only shown for connectors where M/F genuinely varies */}
@@ -3061,7 +3074,7 @@ function PortRow({
           <div>
             <span className="block text-[9px] text-[var(--color-text-muted)] mb-0.5">Rear Connector</span>
             <div className="flex items-center gap-1">
-              <select
+              <LazySelect
                 className="flex-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer"
                 value={port.rearConnectorType ?? ""}
                 onChange={(e) => {
@@ -3070,17 +3083,21 @@ function PortRow({
                   else onUpdate({ rearConnectorType: v ? (v as ConnectorType) : undefined });
                 }}
                 title="Rear connector type"
-              >
-                <option value="">(unset)</option>
-                {connectorGroupEntries().map(([groupName, types]) => (
-                  <optgroup key={groupName} label={groupName}>
-                    {types.map((c) => (
-                      <option key={c} value={c}>{connectorLabel(c)}</option>
+                selectedLabel={port.rearConnectorType ? connectorLabel(port.rearConnectorType) : "(unset)"}
+                options={() => (
+                  <>
+                    <option value="">(unset)</option>
+                    {connectorGroupEntries().map(([groupName, types]) => (
+                      <optgroup key={groupName} label={groupName}>
+                        {types.map((c) => (
+                          <option key={c} value={c}>{connectorLabel(c)}</option>
+                        ))}
+                      </optgroup>
                     ))}
-                  </optgroup>
-                ))}
-                <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
-              </select>
+                    <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
+                  </>
+                )}
+              />
               {port.rearConnectorType && CONNECTORS_WITH_GENDER_VARIATION.has(port.rearConnectorType) && (
                 <select
                   className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer shrink-0"
@@ -3101,7 +3118,7 @@ function PortRow({
           <div>
             <span className="block text-[9px] text-[var(--color-text-muted)] mb-0.5">Front Connector</span>
             <div className="flex items-center gap-1">
-              <select
+              <LazySelect
                 className="flex-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer"
                 value={port.frontConnectorType ?? ""}
                 onChange={(e) => {
@@ -3110,17 +3127,21 @@ function PortRow({
                   else onUpdate({ frontConnectorType: v ? (v as ConnectorType) : undefined });
                 }}
                 title="Front connector type"
-              >
-                <option value="">(unset)</option>
-                {connectorGroupEntries().map(([groupName, types]) => (
-                  <optgroup key={groupName} label={groupName}>
-                    {types.map((c) => (
-                      <option key={c} value={c}>{connectorLabel(c)}</option>
+                selectedLabel={port.frontConnectorType ? connectorLabel(port.frontConnectorType) : "(unset)"}
+                options={() => (
+                  <>
+                    <option value="">(unset)</option>
+                    {connectorGroupEntries().map(([groupName, types]) => (
+                      <optgroup key={groupName} label={groupName}>
+                        {types.map((c) => (
+                          <option key={c} value={c}>{connectorLabel(c)}</option>
+                        ))}
+                      </optgroup>
                     ))}
-                  </optgroup>
-                ))}
-                <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
-              </select>
+                    <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
+                  </>
+                )}
+              />
               {port.frontConnectorType && CONNECTORS_WITH_GENDER_VARIATION.has(port.frontConnectorType) && (
                 <select
                   className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer shrink-0"
