@@ -183,7 +183,8 @@ export interface Port {
   frontConnectorType?: ConnectorType;
   /** For passthrough ports: front-face gender override. */
   frontGender?: Gender;
-  /** ID of another passthrough port in the same device that this port is normalled to. */
+  /** ID of another passthrough port in the same device that this port is normalled to.
+   *  Set on the source (top) circuit only — see src/normalling.ts. */
   normalledTo?: string;
   /** Normalling type. Only meaningful when normalledTo is set. */
   normalling?: "full" | "half" | "none";

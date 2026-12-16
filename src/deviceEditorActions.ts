@@ -8,7 +8,14 @@ import type { Port } from "./types";
 import { normalizeExclusiveGroup } from "./exclusivePorts";
 
 /** The port fields the editor's dirty check compares against a template or preset. */
-export type ComparedPortFields = Pick<Port, "label" | "signalType" | "direction" | "connectorType" | "section" | "exclusiveGroup">;
+export type ComparedPortFields = Pick<Port, "label" | "signalType" | "direction" | "connectorType" | "section" | "exclusiveGroup">
+  & Partial<Pick<Port, "id" | "normalledTo" | "normalling">>;
+
+/** A port's normal as "row:type" — ids differ between a device and its template, rows don't. */
+function normalKey(ports: readonly ComparedPortFields[], port: ComparedPortFields): string {
+  const row = port.normalledTo ? ports.findIndex((p) => p.id === port.normalledTo) : -1;
+  return row < 0 ? "" : `${row}:${port.normalling ?? "none"}`;
+}
 
 /**
  * True when the editor's port rows still match a template's / preset's ports — the basis of
@@ -24,7 +31,8 @@ export function editorPortsMatch(a: readonly ComparedPortFields[], b: readonly C
       ap.direction === bp.direction &&
       (ap.connectorType ?? undefined) === (bp.connectorType ?? undefined) &&
       (ap.section ?? undefined) === (bp.section ?? undefined) &&
-      normalizeExclusiveGroup(ap.exclusiveGroup) === normalizeExclusiveGroup(bp.exclusiveGroup);
+      normalizeExclusiveGroup(ap.exclusiveGroup) === normalizeExclusiveGroup(bp.exclusiveGroup) &&
+      normalKey(a, ap) === normalKey(b, bp);
   });
 }
 

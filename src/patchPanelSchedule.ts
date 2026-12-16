@@ -14,6 +14,7 @@ import { transformLabelNow } from "./labelCaseUtils";
 import type { ReportLayout } from "./reportLayout";
 import type { ReportTableData } from "./reportPdf";
 import { connectorLabel, signalLabel } from "./typeRegistry";
+import { normalLinks, type NormalLink } from "./normalling";
 
 export interface PatchPanelScheduleRow {
   /** Device node id, for stable secondary sort only. */
@@ -68,11 +69,20 @@ export interface PatchPanelScheduleRow {
   frontCableType?: string;
   frontCableLength?: string;
   frontComputedLength?: string;
-  /** Normalling type. Always "None" in v1 — field reserved for future use. */
+  /** "Full to <circuit>" on the source of a normalled pair, "Full from <circuit>" on its
+   *  destination, otherwise "None". */
   normalling?: string;
 }
 
 const EMPTY = "—";
+
+/** The schedule's Normalling cell. Words rather than arrows: the PDF fonts needn't have them. */
+function normallingText(link: NormalLink | undefined, ports: DeviceData["ports"]): string {
+  if (!link || link.type === "none") return "None";
+  const i = ports.findIndex((p) => p.id === link.partnerId);
+  const partner = transformLabelNow(ports[i].label || `Port ${i + 1}`);
+  return `${link.type === "full" ? "Full" : "Half"} ${link.role === "source" ? "to" : "from"} ${partner}`;
+}
 
 /** Column ids for the single-face fields (Connector, M/F, Remote Device, Remote Port,
  *  Remote Room, and the bare cable columns Cable ID / Cable Type / Length / Est. Length /
@@ -230,6 +240,8 @@ export function computePatchPanelSchedule(
 
     // Walk ports in their stored order so Rear (input) ports come before Front (output)
     // ports naturally when the template was built with the `patchPanelPorts` helper.
+    const links = normalLinks(data.ports);
+
     data.ports.forEach((port, portIdx) => {
       if (hiddenPorts.has(port.id)) return;
 
@@ -332,7 +344,7 @@ export function computePatchPanelSchedule(
           frontCableType: front.cableType,
           frontCableLength: front.cableLength,
           frontComputedLength: front.computedLength,
-          normalling: "None",
+          normalling: normallingText(links.get(port.id), data.ports),
         });
         return;
       }

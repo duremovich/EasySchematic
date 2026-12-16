@@ -94,6 +94,7 @@ import { computeCableSchedule } from "./cableSchedule";
 import { getPanelOccupancy, isPortAvailable } from "./patchCircuits";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
 import { autoFillSheetForRack } from "./printSheetAutoFill";
+import { remapNormals } from "./normalling";
 import { allocateEdgeId, maxEdgeCounterFromIds, newLinkedConnectionId, uniquifyEdgeIds } from "./idUtils";
 
 /** Fix UTF-8 → Windows-1252 double-encoding in string values (e.g. → becomes â†').
@@ -1581,26 +1582,31 @@ let portClonePrefixSeq = 0;
 
 function clonePorts(ports: Port[]): Port[] {
   const prefix = `p${Date.now()}-${portClonePrefixSeq++}`;
-  return ports.map((p, i) => {
+  return remapNormals(ports.map((p, i) => {
     const clone: Port = { ...p, id: `${prefix}-${i}` };
     // Deep clone nested objects
     if (p.capabilities) clone.capabilities = { ...p.capabilities };
     if (p.networkConfig) clone.networkConfig = { ...p.networkConfig };
     if (p.activeConfig) clone.activeConfig = { ...p.activeConfig };
     return clone;
-  });
+  }), cloneIdMap(ports, prefix));
+}
+
+/** Old id → clone id, for carrying normalling across a clone. */
+function cloneIdMap(from: Port[], prefix: string): Map<string, string> {
+  return new Map(from.map((p, i) => [p.id, `${prefix}-${i}`]));
 }
 
 /** Clone ports for a card installed in a slot, namespacing IDs and setting section. */
 function cloneCardPorts(ports: Port[], slotId: string, slotLabel: string): Port[] {
   const prefix = `slot-${slotId}-${Date.now()}-${portClonePrefixSeq++}`;
-  return ports.map((p, i) => {
+  return remapNormals(ports.map((p, i) => {
     const clone: Port = { ...p, id: `${prefix}-${i}`, section: slotLabel };
     if (p.capabilities) clone.capabilities = { ...p.capabilities };
     if (p.networkConfig) clone.networkConfig = { ...p.networkConfig };
     if (p.activeConfig) clone.activeConfig = { ...p.activeConfig };
     return clone;
-  });
+  }), cloneIdMap(ports, prefix));
 }
 
 /**
@@ -3499,9 +3505,6 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         const deviceData = n.data as DeviceData;
         const portMap = portMaps.get(n.id)!;
         const newPorts = clonedPorts.get(n.id)!;
-        for (const p of newPorts) {
-          if (p.normalledTo) p.normalledTo = portMap.get(p.normalledTo) ?? p.normalledTo;
-        }
         const remappedHidden = deviceData.hiddenPorts?.length
           ? deviceData.hiddenPorts
               .map((id) => portMap.get(id) ?? id)

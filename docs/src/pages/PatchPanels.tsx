@@ -133,6 +133,31 @@ export default function PatchPanelsPage() {
         </li>
       </ul>
 
+      <h2>Patchbay normalling</h2>
+      <p>
+        In a normalled patchbay, a source circuit (the top jack) feeds another circuit (the jack
+        below it) while nothing is patched in. Set it on a pass-through circuit in the device
+        editor: under <strong>Normal</strong>, pick the circuit it normals to, then choose{" "}
+        <strong>Full normal</strong>, <strong>Half normal</strong> or <strong>Non-normal</strong>.
+        Leaving it as <strong>Pass-through only</strong> gives a circuit with no pair.
+      </p>
+      <ul>
+        <li>
+          <strong>Normal top row to bottom row</strong> pairs the whole bay at once: the first half
+          of the circuits is the top row, the second half the bottom row.
+        </li>
+        <li>
+          Normalled circuits are tagged on the Patch Panels page, and the schedule's Normalling
+          column names the other end.
+        </li>
+        <li>
+          Templates, presets and JSON import keep normalling. In JSON, give each port an{" "}
+          <code>id</code>, then set <code>normalledTo</code> (the other port's id) and{" "}
+          <code>normalling</code> (<code>full</code>, <code>half</code> or <code>none</code>) on the
+          source circuit only.
+        </li>
+      </ul>
+
       <h2>Good to know</h2>
       <ul>
         <li>Copy/pasting a patched connection pastes it <em>unpatched</em> — two cables can't share one physical port.</li>
@@ -148,7 +173,10 @@ export default function PatchPanelsPage() {
           connection onto such a jack is refused instead: draw a new connection to the jack to get the adapter.
         </li>
         <li>Estimated lengths (from room distances) apply to whole runs, not per-segment; enter segment lengths via the label override editor or the cable schedule.</li>
-        <li>Audio patchbay normalling (full/half-normal) isn't modeled yet — the schedule reports it as "None".</li>
+        <li>
+          Normalling describes how the bay is wired. It doesn't yet create a signal path: signal
+          tracing and the cable reports follow only what you have connected or patched.
+        </li>
       </ul>
     </>
   );

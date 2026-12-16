@@ -345,7 +345,7 @@ function templateForm(d: DeviceData, rows: PortDraft[] = d.ports.map(portToDraft
   return { ...deviceEditorFields(d), ports: rows, existing: d, headerColor: NO_HEADER_COLOR, sourcePorts: source?.ports };
 }
 
-const INSTANCE_ONLY = ["templatePortId", "activeConfig", "normalledTo", "normalling"];
+const INSTANCE_ONLY = ["templatePortId", "activeConfig"];
 
 /** A placed patch panel whose ports carry every instance-only field, plus an installed card port. */
 function panelWithInstanceState(): string {
@@ -367,19 +367,18 @@ describe("instance-only port fields stay off templates, presets and submissions"
   it("Save as User Template carries every hardware port field and nothing instance-only", () => {
     const d = device(panelWithInstanceState());
     const tpl = buildDeviceTemplate(templateForm(d), { id: "custom-test" });
-    expect(tpl.ports.map(({ id: _id, ...rest }) => rest))
+    // Normalling is how the bay is wired, so it rides along, re-pointed at the template's ids.
+    expect(tpl.ports[0]).toMatchObject({ normalledTo: tpl.ports[1].id, normalling: "half" });
+    expect(tpl.ports.map(({ id: _id, normalledTo: _n, normalling: _m, ...rest }) => rest))
       .toEqual(patchPanel.ports.map(({ id: _id, ...rest }) => rest));
   });
 
-  it("Save as Preset keeps the template link but not the live config or normalling", () => {
+  it("Save as Preset keeps the template link and normalling but not the live config", () => {
     const d = device(panelWithInstanceState());
     const preset = buildTemplatePreset({ ports: d.ports.map(portToDraft), hiddenPorts: [], color: undefined, headerColor: NO_HEADER_COLOR });
     expect(preset.ports[0].templatePortId).toBe(patchPanel.ports[0].id);
-    for (const p of preset.ports) {
-      expect(p.activeConfig).toBeUndefined();
-      expect(p.normalledTo).toBeUndefined();
-      expect(p.normalling).toBeUndefined();
-    }
+    expect(preset.ports[0]).toMatchObject({ normalledTo: preset.ports[1].id, normalling: "half" });
+    for (const p of preset.ports) expect(p.activeConfig).toBeUndefined();
   });
 
   it("Submit to Community sends template-shaped ports only", () => {
@@ -391,7 +390,8 @@ describe("instance-only port fields stay off templates, presets and submissions"
     for (const p of ports) {
       for (const key of INSTANCE_ONLY) expect.soft(p, key).not.toHaveProperty(key);
     }
-    expect(ports.map(({ id: _id, ...rest }) => rest))
+    expect(ports[0]).toMatchObject({ normalledTo: ports[1].id, normalling: "half" });
+    expect(ports.map(({ id: _id, normalledTo: _n, normalling: _m, ...rest }) => rest))
       .toEqual(patchPanel.ports.map(({ id: _id, ...rest }) => rest));
     expect(draft.slots).toEqual([{ id: "slot-a", label: "Slot 1", slotFamily: "yamaha-my" }]);
   });
