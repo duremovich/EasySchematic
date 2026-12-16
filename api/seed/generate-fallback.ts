@@ -16,11 +16,15 @@ console.log(`Generated ${outPath} (${DEVICE_TEMPLATES.length} devices + ${CARD_T
 // fetch (offline, API down) keeps the committed file rather than wiping it.
 // The file is only rewritten when the content really changed, so builds leave a clean tree.
 // FALLBACK_TYPES_URL points it elsewhere (a local API, a self-hosted one), "off" skips it.
-const typesUrl = process.env.FALLBACK_TYPES_URL ?? "https://api.easyschematic.live/types";
+// --skip-types does the same as "off"; `predev` uses it because a flag, unlike an inline
+// env var, also works in Windows shells.
+const typesUrl = process.argv.includes("--skip-types")
+  ? "off"
+  : (process.env.FALLBACK_TYPES_URL ?? "https://api.easyschematic.live/types");
 
 async function bakeCommunityTypes(): Promise<void> {
   if (typesUrl === "off") {
-    console.log(`Skipped community types (FALLBACK_TYPES_URL=off); kept ${typesOutPath}`);
+    console.log(`Skipped community types; kept ${typesOutPath}`);
     return;
   }
   try {
