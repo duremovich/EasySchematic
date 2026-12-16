@@ -1,6 +1,7 @@
 import type { DeviceTemplate, Port, SlotDefinition } from "../types";
 import { DEVICE_TYPE_TO_CATEGORY, DEVICE_TYPE_ALIASES } from "../deviceTypeCategories";
 import { isKnownConnector, isKnownSignal } from "../typeRegistry";
+import { NORMALLING_LABELS } from "../normalling";
 
 const VALID_DEVICE_TYPES = new Set(Object.keys(DEVICE_TYPE_TO_CATEGORY));
 const VALID_DIRECTIONS = new Set(["input", "output", "bidirectional", "passthrough"]);
@@ -110,6 +111,15 @@ export function validateTemplate(t: Partial<DeviceTemplate>): TemplateValidation
       for (const field of ["gender", "rearGender", "frontGender"] as const) {
         if (port[field] != null && !VALID_GENDERS.has(port[field] as string)) {
           errors.push(`${prefix}.${field} must be male or female`);
+        }
+      }
+      if (port.normalling != null && !(port.normalling in NORMALLING_LABELS)) {
+        errors.push(`${prefix}.normalling must be full, half, or none`);
+      }
+      if (port.normalledTo != null) {
+        const partner = (t.ports as Partial<Port>[]).find((p) => p?.id === port.normalledTo);
+        if (port.direction !== "passthrough" || partner?.direction !== "passthrough" || partner === port) {
+          errors.push(`${prefix}.normalledTo must name another passthrough port's id`);
         }
       }
       if (port.exclusiveGroup != null) {

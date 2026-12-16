@@ -44,6 +44,7 @@ import {
   type PortDraft,
   type TemplateFormValues,
 } from "../deviceTemplateBuild";
+import { NORMALLING_LABELS, normalLinks, normalTopToBottom, setNormal, type NormalLink, type Normalling } from "../normalling";
 import { buildEditorDeviceData, portsMatchPreset, portsMatchTemplate, revertToPresetPorts, revertToTemplatePorts } from "../deviceEditorApply";
 import { carriesPowerCapacity } from "../deviceTypeCategories";
 import { visibleSaveActions, SAVE_ACTION_LABELS, SAVE_ACTION_TITLES, type SaveActionId } from "../deviceEditorActions";
@@ -1291,6 +1292,11 @@ export default function DeviceEditor() {
               direction="passthrough"
               deviceType={deviceType}
               ports={passthroughPorts}
+              normals={{
+                links: normalLinks(ports),
+                onSet: (sourceId, destinationId, type) => setPorts((ps) => setNormal(ps, sourceId, destinationId, type)),
+                onPairRows: (type) => setPorts((ps) => normalTopToBottom(ps, type)),
+              }}
               hint={deviceType === "patch-panel"
                 ? "Each circuit is one jack pair: a rear (field) connector and a front (patch) connector. Use + Bulk Add to build the whole panel, then Save as User Template to offer it in the Patch Bay's + Add panel list."
                 : undefined}
@@ -2403,6 +2409,19 @@ function PortVisibilitySection({
   );
 }
 
+interface NormalControls {
+  links: Map<string, NormalLink>;
+  onSet: (sourceId: string, destinationId: string | undefined, type: Normalling) => void;
+  onPairRows: (type: Normalling) => void;
+}
+
+/** A circuit's name in the normal pickers: its number in the list, plus its label. */
+function circuitName(port: PortDraft, index: number): string {
+  const label = port.label.trim();
+  if (!label) return `circuit ${index + 1}`;
+  return label === String(index + 1) ? label : `${index + 1} · ${label}`;
+}
+
 function PortSection({
   title,
   direction,
@@ -2422,6 +2441,7 @@ function PortSection({
   hiddenPorts,
   setHiddenPorts,
   hint,
+  normals,
 }: {
   title: string;
   direction: PortDirection;
@@ -2442,6 +2462,8 @@ function PortSection({
   onDragEnd: () => void;
   hiddenPorts: string[];
   setHiddenPorts: React.Dispatch<React.SetStateAction<string[]>>;
+  /** Patchbay normalling — passthrough circuits only. */
+  normals?: NormalControls;
 }) {
   const sectionRef = useRef<HTMLDivElement>(null);
   const [showBulkAdd, setShowBulkAdd] = useState(false);
@@ -2514,6 +2536,22 @@ function PortSection({
         <div className="text-[10px] text-[var(--color-text-muted)] px-1 pb-1.5">{hint}</div>
       )}
 
+      {normals && ports.length > 1 && (
+        <div className="flex items-center gap-2 px-1 pb-1.5 text-[10px] text-[var(--color-text-muted)]">
+          <span title="First half of the list is the top row, second half the bottom row">Normal top row to bottom row:</span>
+          {(Object.keys(NORMALLING_LABELS) as Normalling[]).map((type) => (
+            <button
+              key={type}
+              onClick={() => normals.onPairRows(type)}
+              className="text-blue-600 hover:text-blue-500 cursor-pointer"
+              title={`Pair circuit 1 with circuit ${Math.floor(ports.length / 2) + 1}, and so on, all ${NORMALLING_LABELS[type].toLowerCase()} (replaces existing pairs)`}
+            >
+              {NORMALLING_LABELS[type]}
+            </button>
+          ))}
+        </div>
+      )}
+
       {showBulkAdd && (
         <BulkAddForm
           direction={direction}
@@ -2554,6 +2592,11 @@ function PortSection({
                   deviceType={deviceType}
                   onRemove={() => onRemove(port.id)}
                   onDuplicate={() => onDuplicate(port.id)}
+                  normal={normals && {
+                    link: normals.links.get(port.id),
+                    partners: ports.flatMap((p, n) => p.id === port.id ? [] : [{ id: p.id, name: circuitName(p, n) }]),
+                    onSet: normals.onSet,
+                  }}
                   onUpdate={(u) => onUpdate(port.id, u)}
                   isDragging={draggedPortId === port.id}
                   setDraggedPortId={setDraggedPortId}
@@ -2604,6 +2647,7 @@ function PortRow({
   isLast,
   isHidden,
   onToggleVisibility,
+  normal,
 }: {
   port: PortDraft;
   index: number;
@@ -2620,6 +2664,11 @@ function PortRow({
   isLast: boolean;
   isHidden: boolean;
   onToggleVisibility: () => void;
+  normal?: {
+    link: NormalLink | undefined;
+    partners: { id: string; name: string }[];
+    onSet: NormalControls["onSet"];
+  };
 }) {
   useTypeRegistryVersion(); // the signal / connector pickers list community types
   const rowRef = useRef<HTMLDivElement>(null);
@@ -3138,6 +3187,43 @@ function PortRow({
               )}
             </div>
           </div>
+          {normal && (
+            <div className="col-span-2">
+              <span className="block text-[9px] text-[var(--color-text-muted)] mb-0.5">Normal</span>
+              {normal.link?.role === "destination" ? (
+                <div className="text-[10px] text-[var(--color-text-muted)] py-1">
+                  {NORMALLING_LABELS[normal.link.type]} from{" "}
+                  {normal.partners.find((p) => p.id === normal.link!.partnerId)?.name} — change it on that circuit
+                </div>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <select
+                    className="flex-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer"
+                    value={normal.link?.partnerId ?? ""}
+                    onChange={(e) => normal.onSet(port.id, e.target.value || undefined, normal.link?.type ?? "full")}
+                    title="The circuit this one feeds while nothing is patched in (on a patchbay, the jack below)"
+                  >
+                    <option value="">Pass-through only (not normalled)</option>
+                    {normal.partners.map((p) => (
+                      <option key={p.id} value={p.id}>Normals to {p.name}</option>
+                    ))}
+                  </select>
+                  {normal.link && (
+                    <select
+                      className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1 py-1 text-[10px] text-[var(--color-text-heading)] outline-none focus:border-blue-500 cursor-pointer shrink-0"
+                      value={normal.link.type}
+                      onChange={(e) => normal.onSet(port.id, normal.link!.partnerId, e.target.value as Normalling)}
+                      title="Normalling type"
+                    >
+                      {(Object.keys(NORMALLING_LABELS) as Normalling[]).map((type) => (
+                        <option key={type} value={type}>{NORMALLING_LABELS[type]}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

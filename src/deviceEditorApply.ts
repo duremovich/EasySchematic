@@ -2,6 +2,7 @@ import type { DeviceData, Port } from "./types";
 import type { DeviceEditorFields } from "./deviceEditorDirty";
 import { portToDraft, type PortDraft } from "./deviceTemplateBuild";
 import { autoNamePorts } from "./portNaming";
+import { pruneNormals, remapNormals } from "./normalling";
 import { trimTrailingEmpty } from "./auxiliaryData";
 import { carriesPowerCapacity } from "./deviceTypeCategories";
 import { dropBakedCardPorts, slotOwnedPortIds } from "./slotDefinitions";
@@ -65,7 +66,7 @@ export function buildEditorDeviceData(
     ...(f.wrapLabel !== undefined ? { wrapLabel: f.wrapLabel } : {}),
     ...(f.hostname.trim() ? { hostname: f.hostname.trim() } : {}),
     deviceType: f.deviceType.trim() || "custom",
-    ports: finalPorts,
+    ports: pruneNormals(finalPorts),
     ...(f.manufacturer.trim() ? { manufacturer: f.manufacturer.trim() } : {}),
     ...(f.modelNumber.trim() ? { modelNumber: f.modelNumber.trim() } : {}),
     ...(f.referenceUrl.trim() ? { referenceUrl: f.referenceUrl.trim() } : {}),
@@ -117,11 +118,14 @@ export function templatePortsToDrafts(templatePorts: Port[], devicePorts: Port[]
     const byLabel = devicePorts.find((dp) => !dp.templatePortId && dp.label === tp.label && !usedDeviceIds.has(dp.id));
     return byLabel?.id;
   };
-  return templatePorts.map((p) => {
+  const idMap = new Map<string, string>();
+  const rows = templatePorts.map((p) => {
     const deviceId = matchDeviceId(p);
     if (deviceId) usedDeviceIds.add(deviceId);
+    idMap.set(p.id, deviceId ?? p.id);
     return { ...portToDraft(p), id: deviceId ?? p.id, templatePortId: p.id };
   });
+  return remapNormals(rows, idMap);
 }
 
 /** The editor rows that belong to the chassis — every row but the ports an installed card

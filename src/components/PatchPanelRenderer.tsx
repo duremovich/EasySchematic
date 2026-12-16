@@ -3,6 +3,7 @@ import type { DeviceData } from "../types";
 import { useSchematicStore } from "../store";
 import {
   getPanelOccupancy,
+  isPatchPoint,
   resolvePortDisplay,
   checkHopConnectors,
   devicePoint,
@@ -10,6 +11,7 @@ import {
   type PortDisplay,
   type PortFaceDisplay,
 } from "../patchCircuits";
+import { NORMALLING_LABELS, normalLinks } from "../normalling";
 import { exportPatchPanelStripsPdf } from "../patchPanelPdf";
 import { connectorLabel, signalCssColor } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
@@ -50,7 +52,7 @@ export default function PatchPanelRenderer() {
   const panels = useMemo(
     () =>
       nodes
-        .filter((n) => n.type === "device" && (n.data as DeviceData).deviceType === "patch-panel")
+        .filter((n) => n.type === "device" && isPatchPoint(n.data as DeviceData))
         .sort((a, b) => ((a.data as DeviceData).label || "").localeCompare((b.data as DeviceData).label || "")),
     [nodes],
   );
@@ -219,7 +221,7 @@ export default function PatchPanelRenderer() {
       <div className="p-5 pb-16">
         {panels.length === 0 && (
           <div className="text-center text-neutral-400 text-sm mt-16">
-            No patch panels in this project yet.
+            No patch panels or wall plates in this project yet.
             <br />
             Use <b>+ Add panel</b> in the sidebar to create a virtual panel, or place one on the schematic.
           </div>
@@ -247,6 +249,8 @@ export default function PatchPanelRenderer() {
           const displays = displaysByPanel.get(panel.id) ?? [];
           // Once per jack: the face and the card under it share the caption / tooltip.
           const texts = visiblePorts.map((port, i) => patchBayPortText(port, i, displayLabel));
+          const links = normalLinks(data.ports);
+          const hasNormals = [...links.values()].some((l) => l.type !== "none");
 
           return (
             <div key={panel.id} id={`ppblk-${panel.id}`} className="mb-9">
@@ -328,8 +332,20 @@ export default function PatchPanelRenderer() {
                   <div style={{ width: EAR }} className="shrink-0" />
                   {visiblePorts.map((port, i) => {
                     const display = displays[i];
+                    const link = links.get(port.id);
+                    // -1 when the other end is hidden; the tag then drops the position.
+                    const partner = link ? visiblePorts.findIndex((p) => p.id === link.partnerId) : -1;
                     return (
                       <div key={port.id} className="shrink-0 px-0.5 flex flex-col gap-1" style={{ width: PITCH }}>
+                        {/* Every column keeps the tag row once any jack is normalled, so the cards stay level. */}
+                        {hasNormals && (
+                          <div
+                            className={`rounded text-center text-[9px] font-mono truncate h-3.5 ${link && link.type !== "none" ? "bg-neutral-200 text-neutral-600" : ""}`}
+                            title={link && link.type !== "none" ? `${NORMALLING_LABELS[link.type]} ${link.role === "source" ? "to" : "from"} ${partner < 0 ? "a hidden circuit" : texts[partner].position}` : undefined}
+                          >
+                            {link && link.type !== "none" && `${link.type === "full" ? "FULL" : "HALF"} ${link.role === "source" ? "→" : "←"} ${partner < 0 ? "" : texts[partner].position}`}
+                          </div>
+                        )}
                         {display ? (
                           <>
                             {renderChip(display, display.rear, "◀")}

@@ -12,7 +12,7 @@
  */
 import { jsPDF } from "jspdf";
 import type { ConnectionEdge, DeviceData, SchematicNode } from "./types";
-import { getPanelOccupancy, resolvePortDisplay } from "./patchCircuits";
+import { getPanelOccupancy, isPatchPoint, resolvePortDisplay } from "./patchCircuits";
 import { getPageDimensions, REPORT_MARGIN_MM } from "./reportLayout";
 
 const { widthMm: PAGE_W, heightMm: PAGE_H } = getPageDimensions("letter", "landscape");
@@ -28,7 +28,7 @@ export function exportPatchPanelStripsPdf(
   schematicName: string,
 ): void {
   const panels = nodes
-    .filter((n) => n.type === "device" && (n.data as DeviceData).deviceType === "patch-panel")
+    .filter((n) => n.type === "device" && isPatchPoint(n.data as DeviceData))
     .filter((n) => (n.data as DeviceData).ports.some((p) => p.direction === "passthrough"))
     .sort((a, b) => ((a.data as DeviceData).label || "").localeCompare((b.data as DeviceData).label || ""));
   if (panels.length === 0) return;

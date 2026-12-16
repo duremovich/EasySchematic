@@ -161,7 +161,7 @@ describe("a panel saved from the device editor reaches the Patch Bay (#424)", ()
     expect(offered[0].id).toBe(tpl.id); // the user's own panels list first
     // Bundled panels are still there, and non-panels aren't.
     expect(offered.some((t) => t.label === "Patch Panel 24-Port")).toBe(true);
-    expect(offered.every((t) => t.deviceType === "patch-panel")).toBe(true);
+    expect(offered.every((t) => t.deviceType === "patch-panel" || t.deviceType === "wall-plate")).toBe(true);
   });
 
   it("is not offered when saved with another device type", () => {
