@@ -5,6 +5,7 @@ import { useSchematicStore, CATEGORY_ORDER_DEFAULT } from "../store";
 import { scoreTemplate } from "../templateSearch";
 import { inventoryKeyFromDeviceData, inventoryKeyFromTemplate } from "../inventoryKey";
 import DeviceCreatorPicker from "./DeviceCreatorPicker";
+import DebouncedSearchInput from "./DebouncedSearchInput";
 import ImportDevicesDialog from "./ImportDevicesDialog";
 import { signalLabel } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
@@ -1340,21 +1341,11 @@ export default function DeviceLibrary() {
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" strokeLinecap="round" />
           </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+          <DebouncedSearchInput
+            initialValue={search}
             placeholder={libraryActiveTab === "owned" ? "Search owned gear..." : "Search devices..."}
-            className="w-full bg-white border border-[var(--color-border)] rounded pl-7 pr-2 py-1.5 text-xs text-[var(--color-text)] outline-none focus:border-blue-500 placeholder:text-[var(--color-text-muted)]"
+            onSearch={setSearch}
           />
-          {search && (
-            <button
-              onClick={() => setSearch("")}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] hover:text-[var(--color-text)] text-sm cursor-pointer"
-            >
-              &times;
-            </button>
-          )}
         </div>
         {query && (
           <div className="text-[10px] text-[var(--color-text-muted)] mt-1 px-0.5">
