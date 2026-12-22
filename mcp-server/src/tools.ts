@@ -502,4 +502,91 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "set_connection_properties",
+    description:
+      "Set cable details on one or more connections: cableId (the cable number shown on the line / stub tag, e.g. D001), label, sourceLabel, targetLabel, cableLength, hideLabel, hideCableId. An empty string clears a text field. For a stubbed connection pass either leg id (get_schematic marks legs stubbed:true); the cable ID is stored on the source-side leg and shown on both tags. Best-effort, per-item results.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        updates: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: {
+            type: "object",
+            properties: {
+              connectionId: { type: "string", description: "Connection (edge) id from get_schematic." },
+              properties: {
+                type: "object",
+                description: "Fields to set.",
+                properties: {
+                  cableId: { type: "string" },
+                  label: { type: "string" },
+                  sourceLabel: { type: "string" },
+                  targetLabel: { type: "string" },
+                  cableLength: { type: "string" },
+                  hideLabel: { type: "boolean" },
+                  hideCableId: { type: "boolean" },
+                },
+                additionalProperties: false,
+              },
+            },
+            required: ["connectionId", "properties"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["updates"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "stub_connections",
+    description:
+      "Convert connections into stub tags (off-wire labels): the drawn wire is replaced by a tag at each end showing the far device/port and cable ID, the same as right-click > Stub in the editor. The whole batch is one undo step. Connection X becomes legs X-src (device -> tag) and X-tgt (tag -> device). Use for long runs between rooms to declutter the drawing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        connectionIds: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: { type: "string" },
+          description: "Connection (edge) ids from get_schematic.",
+        },
+      },
+      required: ["connectionIds"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "capture_screenshot",
+    description:
+      "Take a picture of the schematic canvas so you can SEE the drawing (layout, overlaps, wiring, labels) — returns a PNG image. scope 'all' (default) fits every node; 'view' is exactly what the user's screen shows; 'nodes' fits the given nodeIds (a room id zooms to that room). Large drawings get scaled down: if the result says text is unreadable, re-capture a smaller area with scope 'nodes'. Works from rack/print pages too (it briefly shows the schematic and switches back). The response also gives the captured flow-coordinate region.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scope: {
+          type: "string",
+          enum: ["all", "view", "nodes"],
+          description: "What to capture (default 'all').",
+        },
+        nodeIds: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: { type: "string" },
+          description: "Device, room or note ids to fit (required for scope 'nodes').",
+        },
+        maxSize: {
+          type: "number",
+          minimum: 256,
+          maximum: 4096,
+          description: "Longest side of the image in px (default 1600). Bigger = more legible but costs more context.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
 ];

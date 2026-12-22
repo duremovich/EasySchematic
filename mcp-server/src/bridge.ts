@@ -1,7 +1,7 @@
 import { createServer, STATUS_CODES, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { authProof, classifyHandshake, isAuthHex, newNonce, proofMatches } from "./security.js";
-import { HANDSHAKE_TIMEOUT_MS, MIN_TOKEN_LENGTH, PROTOCOL_VERSION, TAB_AUTH_LABEL, authTranscript } from "./protocol.generated.js";
+import { COMMAND_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, MIN_TOKEN_LENGTH, PROTOCOL_VERSION, TAB_AUTH_LABEL, authTranscript, type CommandType } from "./protocol.generated.js";
 
 export interface BridgeOptions {
   port: number;
@@ -759,7 +759,7 @@ export class AppBridge {
     }
     // The owner applies the normal per-call timeout against the tab; ours is a
     // little longer so its precise error normally wins.
-    const timeoutMs = (this.opts.requestTimeoutMs ?? 15000) + 2000;
+    const timeoutMs = this.timeoutFor(command) + 2000;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.peerPending.delete(callId);
@@ -797,6 +797,13 @@ export class AppBridge {
     return Promise.reject(new Error(this.notReadyMessage()));
   }
 
+  /** Per-call timeout: the configured default, raised for commands known to be slow
+   *  (COMMAND_TIMEOUT_MS, e.g. capture_screenshot rendering a big drawing). */
+  private timeoutFor(command: string): number {
+    const base = this.opts.requestTimeoutMs ?? 15000;
+    return Math.max(base, COMMAND_TIMEOUT_MS[command as CommandType] ?? 0);
+  }
+
   private callTab(command: string, params: Record<string, unknown>): Promise<unknown> {
     if (!this.connected || !this.active) {
       return Promise.reject(
@@ -807,7 +814,7 @@ export class AppBridge {
       return Promise.reject(new Error("Too many EasySchematic calls in flight — try again shortly."));
     }
     const requestId = `req-${++this.seq}`;
-    const timeoutMs = this.opts.requestTimeoutMs ?? 15000;
+    const timeoutMs = this.timeoutFor(command);
     const socket = this.active;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
