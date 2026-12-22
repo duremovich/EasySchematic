@@ -61,6 +61,20 @@ export function stubLegs(
   return sourceLeg && targetLeg && sourceLeg !== targetLeg ? { sourceLeg, targetLeg } : null;
 }
 
+/** Each stubbed connection's source leg, by link id: the leg that owns the cable ID. */
+export function sourceLegByLink(
+  nodes: readonly SchematicNode[],
+  edges: readonly ConnectionEdge[],
+): Map<string, ConnectionEdge> {
+  const tagIds = new Set(nodes.filter((n) => n.type === "stub-label").map((n) => n.id));
+  const out = new Map<string, ConnectionEdge>();
+  for (const e of edges) {
+    const link = e.data?.linkedConnectionId;
+    if (link && !tagIds.has(e.source) && !out.has(link)) out.set(link, e);
+  }
+  return out;
+}
+
 /**
  * Where a connection-menu edit lands. An ordinary connection takes the patch as is. A
  * stubbed connection is one cable drawn as two legs, so the edit goes to both legs (as

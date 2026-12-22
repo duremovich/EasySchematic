@@ -8,8 +8,9 @@
  * remove_device_from_rack), the Ship-8 "notes" tools (update_note, delete_note;
  * get_schematic also reports rooms + notes), and the Ship-9 "batch structural" tools
  * (install_card_batch, place_device_in_rack_batch), and the four Ship-10 "room edit"
- * tools (move_room, resize_room, delete_room, rename_room). Each entry is a plain JSON-Schema tool
- * definition; the call is relayed verbatim to the editor over the bridge, which validates
+ * tools (move_room, resize_room, delete_room, rename_room), and the "tidy and check" tools
+ * (set_connection_properties, stub_connections, capture_screenshot). Each entry is a plain
+ * JSON-Schema tool definition; the call is relayed verbatim to the editor over the bridge, which validates
  * and executes it against the live store.
  *
  * In AV terms the user sees Device / Connection / Port; these tool names and the
@@ -27,7 +28,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_schematic",
     description:
-      "Get a summary of the current schematic: its name, every device (with ports), every connection, every room (container) and every note (text annotation). Call this first to see what already exists. Note ids and room ids here feed update_note/delete_note and place_device_in_room.",
+      "Get a summary of the current schematic: its name, every device (with ports), every connection (with its cable ID, label and whether it is stubbed), every room (container) and every note (text annotation). Call this first to see what already exists. Note ids and room ids here feed update_note/delete_note and place_device_in_room.",
     inputSchema: noArgs,
   },
   {
@@ -505,7 +506,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "set_connection_properties",
     description:
-      "Set cable details on one or more connections: cableId (the cable number shown on the line / stub tag, e.g. D001), label, sourceLabel, targetLabel, cableLength, hideLabel, hideCableId. An empty string clears a text field. For a stubbed connection pass either leg id (get_schematic marks legs stubbed:true); the cable ID is stored on the source-side leg and shown on both tags. Best-effort, per-item results.",
+      "Set cable details on one or more connections: cableId (the cable number shown on the line / stub tag, e.g. D001), label, sourceLabel, targetLabel, cableLength, hideLabel, hideCableId. An empty string clears a text field, except cableId: every connection keeps one, so give a new ID or set hideCableId. For a stubbed connection pass either leg id (get_schematic marks legs stubbed:true); the change applies to the whole connection. Connections with an end in a locked room are refused. Each update is handled on its own, with per-item results; the whole batch is one undo step, and a connection listed twice is reported once.",
     inputSchema: {
       type: "object",
       properties: {
@@ -544,7 +545,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "stub_connections",
     description:
-      "Convert connections into stub tags (off-wire labels): the drawn wire is replaced by a tag at each end showing the far device/port and cable ID, the same as right-click > Stub in the editor. The whole batch is one undo step. Connection X becomes legs X-src (device -> tag) and X-tgt (tag -> device). Use for long runs between rooms to declutter the drawing.",
+      "Convert connections into stub tags (off-wire labels): the drawn wire is replaced by a tag at each end showing the far device/port and cable ID, the same as right-click > Stub Connection in the editor. The whole batch is one undo step. Connection X becomes legs X-src (device -> tag) and X-tgt (tag -> device). Connections with an end in a locked room are refused (listed under locked). Use for long runs between rooms to declutter the drawing.",
     inputSchema: {
       type: "object",
       properties: {
@@ -563,7 +564,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "capture_screenshot",
     description:
-      "Take a picture of the schematic canvas so you can SEE the drawing (layout, overlaps, wiring, labels) — returns a PNG image. scope 'all' (default) fits every node; 'view' is exactly what the user's screen shows; 'nodes' fits the given nodeIds (a room id zooms to that room). Large drawings get scaled down: if the result says text is unreadable, re-capture a smaller area with scope 'nodes'. Works from rack/print pages too (it briefly shows the schematic and switches back). The response also gives the captured flow-coordinate region.",
+      "Take a picture of the schematic canvas so you can SEE the drawing (layout, overlaps, wiring, labels) — returns a PNG image. scope 'all' (default) fits everything on the canvas; 'view' is what the user's screen shows; 'nodes' fits the given nodeIds, which can be devices, rooms or notes (a room id zooms to that room). Large drawings get scaled down: if the result says text is unreadable, re-capture a smaller area with scope 'nodes'. Works from rack/print pages too (it briefly shows the schematic and switches back). The response also gives the captured region in canvas coordinates.",
     inputSchema: {
       type: "object",
       properties: {

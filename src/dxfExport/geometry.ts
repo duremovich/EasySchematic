@@ -433,8 +433,9 @@ export function emitCableIdLabels(
   globalMidOffset: number,
   trueColor: number,
   stubEnd: "source" | "target" | null = null,
+  cableId: string | undefined = edge.data?.cableId,
 ) {
-  if (!edge.data?.cableId) return;
+  if (!cableId) return;
   if (edge.data?.hideCableId) return;
 
   const gap = edge.data?.cableIdGap ?? globalGap;
@@ -443,14 +444,14 @@ export function emitCableIdLabels(
 
   if (effectiveMode === "midpoint") {
     const pos = findMidpointLabelPos(routed, midOffset);
-    emitLabelChip(writer, pos.x, pos.y, edge.data.cableId, 9, trueColor);
+    emitLabelChip(writer, pos.x, pos.y, cableId, 9, trueColor);
   } else {
     // Emit at both ends, minus any end that terminates at a stub label.
     for (const nearStart of [true, false]) {
       if (nearStart && stubEnd === "source") continue;
       if (!nearStart && stubEnd === "target") continue;
       const pos = findEndpointLabelPos(routed, nearStart, gap);
-      emitLabelChip(writer, pos.x, pos.y, edge.data.cableId, 9, trueColor);
+      emitLabelChip(writer, pos.x, pos.y, cableId, 9, trueColor);
     }
   }
 }

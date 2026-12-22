@@ -3,6 +3,7 @@ import { useSchematicStore } from "../store";
 import type { ConnectionEdge, DeviceData, SignalType } from "../types";
 import type { RoutedEdge } from "../edgeRouter";
 import { buildPrintPageLookup } from "../stubLabelResolve";
+import { sourceLegByLink } from "../connectionMenu";
 import { DxfWriter, type EntityStyle } from "./writer";
 import { pxToIn } from "./units";
 import { effectiveLineWidth, lineWidthToDxfLineweight } from "../lineWidth";
@@ -133,6 +134,9 @@ export function buildDxf(rfInstance: ReactFlowInstance): string | null {
   // Draining the labels once all geometry is down puts them all on top; each
   // label also carries its own opaque chip, which is what masks the label's OWN
   // line — ordering can't help there, since the label sits on it by design.
+  // Both legs of a stubbed connection print the source leg's cable ID: the copy stored on
+  // the target leg goes stale when the ID is edited (#482).
+  const sourceLegs = sourceLegByLink(nodes, edges);
   for (const { edge, routed, trueColor } of drawnEdges) {
     // A stub leg has exactly one endpoint on a stub-label node. That end's cable
     // ID is suppressed (the stub box names the connection there) and the custom
@@ -145,6 +149,7 @@ export function buildDxf(rfInstance: ReactFlowInstance): string | null {
       writer, edge, routed,
       state.cableIdLabelMode, state.cableIdGap, state.cableIdMidOffset,
       trueColor, stubEnd,
+      sourceLegs.get(edge.data?.linkedConnectionId ?? "")?.data?.cableId ?? edge.data?.cableId,
     );
     emitCustomLabel(writer, edge, routed, trueColor, stubEnd);
   }

@@ -3,6 +3,7 @@ import { toBlob, toSvg } from "html-to-image";
 import { freezeSvgColors } from "./freezeSvgColors";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import { useSchematicStore } from "./store";
+import { abortable, installFrameFallback } from "./captureGuards";
 
 export const EXPORT_PADDING = 40;
 
@@ -61,6 +62,10 @@ export interface FlowCaptureOptions {
   format: "png" | "svg";
   backgroundColor: string;
   budget?: RasterBudget;
+  /** Capture even if the tab is hidden, where the browser draws no animation frames. */
+  worksHidden?: boolean;
+  /** Give up (and put the canvas styling back) when this aborts. */
+  signal?: AbortSignal;
 }
 
 export interface FlowCaptureResult {
@@ -72,26 +77,30 @@ export interface FlowCaptureResult {
   pixelRatio: number;
 }
 
-/** Wait for the style override to flush. Two animation frames when the tab is
- *  visible; a background tab never runs rAF, so a short timer wins the race there
- *  (the MCP bridge captures while the user may be looking at another tab). */
-function settleFrames(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    requestAnimationFrame(() => requestAnimationFrame(finish));
-    setTimeout(finish, 100);
-  });
-}
+/** A capture restyles the whole document and patches a prototype while it runs, so an
+ *  export started during an MCP screenshot (or the reverse) waits its turn. */
+let captureQueue: Promise<unknown> = Promise.resolve();
 
 /** Render the schematic canvas cropped to `bounds` (flow coordinates, padded by
  *  EXPORT_PADDING) into an image blob. Shared by File → Export and the MCP
  *  capture_screenshot tool. Throws if the canvas isn't mounted or the capture fails. */
-export async function captureFlowRegion(
+export function captureFlowRegion(
   bounds: FlowRect,
   options: FlowCaptureOptions,
 ): Promise<FlowCaptureResult> {
-  const { format, backgroundColor, budget = IMAGE_RASTER_BUDGET } = options;
+  const run = captureQueue.then(() => {
+    options.signal?.throwIfAborted();
+    return captureNow(bounds, options);
+  });
+  captureQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function captureNow(
+  bounds: FlowRect,
+  options: FlowCaptureOptions,
+): Promise<FlowCaptureResult> {
+  const { format, backgroundColor, budget = IMAGE_RASTER_BUDGET, signal } = options;
 
   // Target dimensions with padding
   const width = bounds.width + EXPORT_PADDING * 2;
@@ -115,19 +124,28 @@ export async function captureFlowRegion(
     return origGetPropertyValue.call(this, prop) ?? '';
   };
 
-  // Force light-mode colors during capture — see [data-export-capturing] in index.css
-  document.documentElement.setAttribute("data-export-capturing", "");
-  // Let the style override flush before html-to-image reads computed styles
-  await settleFrames();
-
-  // Freeze var(--color-…) strokes to concrete colors so Chromium's html-to-image
-  // clone keeps the connection lines (#173).
-  const restoreColors = freezeSvgColors(viewportEl);
-  // XML-illegal characters in labels make the serialized SVG ill-formed; the
-  // capture then rejects with a bare Event (see exportCapturePrep.ts).
-  const restoreText = scrubXmlIllegalDom(viewportEl);
-
+  // Undone in reverse order, however the capture ends.
+  const restores: (() => void)[] = [
+    () => { CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue; },
+  ];
   try {
+    if (options.worksHidden) restores.push(installFrameFallback());
+
+    // Force light-mode colors during capture — see [data-export-capturing] in index.css
+    document.documentElement.setAttribute("data-export-capturing", "");
+    restores.push(() => document.documentElement.removeAttribute("data-export-capturing"));
+    // Let the style override flush before html-to-image reads computed styles
+    await abortable(new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    ), signal);
+
+    // Freeze var(--color-…) strokes to concrete colors so Chromium's html-to-image
+    // clone keeps the connection lines (#173).
+    restores.push(freezeSvgColors(viewportEl));
+    // XML-illegal characters in labels make the serialized SVG ill-formed; the
+    // capture then rejects with a bare Event (see exportCapturePrep.ts).
+    restores.push(scrubXmlIllegalDom(viewportEl));
+
     const captureOptions = {
       backgroundColor,
       width,
@@ -141,20 +159,17 @@ export async function captureFlowRegion(
     };
     let blob: Blob | null;
     if (format === "svg") {
-      const dataUrl = await toSvg(viewportEl, captureOptions);
+      const dataUrl = await abortable(toSvg(viewportEl, captureOptions), signal);
       const svgText = decodeURIComponent(
         dataUrl.replace(/^data:image\/svg\+xml;charset=utf-8,/, ""),
       );
       blob = new Blob([svgText], { type: "image/svg+xml" });
     } else {
-      blob = await toBlob(viewportEl, captureOptions);
+      blob = await abortable(toBlob(viewportEl, captureOptions), signal);
     }
     return { blob, width, height, pixelRatio: captureOptions.pixelRatio };
   } finally {
-    restoreText();
-    restoreColors();
-    CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
-    document.documentElement.removeAttribute("data-export-capturing");
+    for (const restore of restores.reverse()) restore();
   }
 }
 

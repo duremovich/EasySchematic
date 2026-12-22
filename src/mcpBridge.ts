@@ -16,6 +16,8 @@
 import { useEffect } from "react";
 import { useReactFlow, type Connection, type ReactFlowInstance } from "@xyflow/react";
 import { captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
+import { abortable } from "./captureGuards";
+import { connectionPatchTargets, sourceLegByLink } from "./connectionMenu";
 import { useSchematicStore } from "./store";
 import { getPortAbsolutePositions } from "./snapUtils";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates } from "./templateApi";
@@ -62,6 +64,7 @@ import {
   SCREENSHOT_DEFAULT_MAX_SIZE,
   SCREENSHOT_MIN_SIZE,
   SCREENSHOT_MAX_SIZE,
+  SCREENSHOT_TIMEOUT_MS,
   type ConnectionPropertyUpdate,
   CONNECTION_STRING_PROPS,
   CONNECTION_BOOL_PROPS,
@@ -85,8 +88,11 @@ import {
   validateUPosition,
   validateRackFace,
   validateRackSpec,
+  type BatchItemResult,
 } from "./mcp/validation";
 import type {
+  ConnectionData,
+  ConnectionEdge,
   DeviceData,
   DeviceTemplate,
   InstalledSlot,
@@ -531,8 +537,36 @@ function placeDeviceInRackCore(p: PlaceDeviceInRackParams) {
 }
 
 // ---------------------------------------------------------------------------
-// Command handlers — each returns a JSON-serializable result or throws CommandError.
+// Connection tools support
 // ---------------------------------------------------------------------------
+
+/** The locked room a connection reaches into, if any: a device (or stub tag) at either
+ *  end, on either leg of a stubbed connection, sits in it at any depth. */
+function lockedRoomOf(edge: ConnectionEdge): SchematicNode | undefined {
+  const byId = new Map(st().nodes.map((n) => [n.id, n] as const));
+  const link = edge.data?.linkedConnectionId;
+  const legs = link ? st().edges.filter((e) => e.data?.linkedConnectionId === link) : [edge];
+  for (const leg of legs) {
+    for (const end of [leg.source, leg.target]) {
+      const seen = new Set<string>();
+      let id = byId.get(end)?.parentId;
+      while (id && !seen.has(id)) {
+        seen.add(id);
+        const parent = byId.get(id);
+        if (parent?.type === "room" && (parent.data as { locked?: boolean }).locked) return parent;
+        id = parent?.parentId;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Same rule as delete_room: for the assistant, a locked room is "settled, hands off". */
+function lockedConnectionError(connectionId: string, room: SchematicNode): string {
+  return `Connection "${connectionId}" has an end in room "${room.id}", which is locked. `
+    + "Unlock it in the editor (right-click → Unlock Room) first.";
+}
+
 // ---------------------------------------------------------------------------
 // capture_screenshot support
 // ---------------------------------------------------------------------------
@@ -540,36 +574,54 @@ function placeDeviceInRackCore(p: PlaceDeviceInRackParams) {
 /** The editor's React Flow instance, registered by useMcpBridge (which runs inside
  *  the app's ReactFlowProvider). Needed for node bounds and screen→flow mapping. */
 let flowInstance: ReactFlowInstance | null = null;
+export function setFlowInstance(rf: ReactFlowInstance | null) {
+  flowInstance = rf;
+}
 
-/** Captures toggle a document-wide attribute and patch a prototype, so two must
- *  never overlap: chain them. */
+/** A capture may switch the page the user sees, so two must never overlap: chain them. */
 let captureChain: Promise<unknown> = Promise.resolve();
 
 function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** Run `fn` with the schematic page showing, then put the user back where they were.
- *  Waits (bounded) for the canvas to mount and its nodes to be measured. */
-async function withSchematicPage<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = st().activePage;
-  const switched = prev !== "schematic";
-  if (switched) st().setActivePage("schematic");
+/** The canvas is mounted and everything on it is measured. Connections aren't drawn
+ *  until the devices at their ends are. */
+function canvasReady(rf: ReactFlowInstance): boolean {
+  return !!document.querySelector(".react-flow__viewport")
+    && rf.getNodes().every((n) => n.hidden || rf.getInternalNode(n.id)?.internals.handleBounds !== undefined);
+}
+
+/** Run `fn` with the schematic page showing, then put the user back where they were,
+ *  unless they have moved to another page themselves in the meantime. */
+async function withSchematicPage<T>(rf: ReactFlowInstance, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  const { activePage: prev, patchAssignEdgeId, patchTracedEdgeId } = st();
+  if (prev === "schematic") return fn();
+  st().setActivePage("schematic");
   try {
-    if (switched) {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
-        const nodes = flowInstance?.getNodes() ?? [];
-        const ready = document.querySelector(".react-flow__viewport")
-          && nodes.every((n) => n.measured?.width !== undefined);
-        if (ready) break;
-        await delay(50);
+    const deadline = Date.now() + 5000;
+    while (!canvasReady(rf)) {
+      if (Date.now() >= deadline) {
+        throw new CommandError(
+          "The schematic page didn't finish loading (browsers pause a tab that isn't visible). "
+            + "Ask the user to bring the EasySchematic tab to the front, or to open its Schematic page, then try again.",
+        );
       }
-      await delay(100);
+      await abortable(delay(50), signal);
     }
-    return await fn();
+    await abortable(delay(100), signal);
+    const result = await fn();
+    if (st().activePage !== "schematic") {
+      throw new CommandError("The user switched to another page during the screenshot. Try again.");
+    }
+    return result;
   } finally {
-    if (switched) st().setActivePage(prev);
+    const { activePage, pages } = st();
+    if (activePage === "schematic" && pages.some((p) => p.id === prev)) {
+      st().setActivePage(prev);
+      // Leaving the Patch Bay drops these; the user never left as far as they know.
+      useSchematicStore.setState({ patchAssignEdgeId, patchTracedEdgeId });
+    }
   }
 }
 
@@ -585,7 +637,7 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-async function captureScreenshot(params: CaptureScreenshotParams): Promise<CaptureScreenshotResult> {
+async function captureScreenshot(params: CaptureScreenshotParams, signal: AbortSignal): Promise<CaptureScreenshotResult> {
   const scope = params.scope ?? "all";
   if (scope !== "all" && scope !== "view" && scope !== "nodes") {
     throw new CommandError(`scope must be "all", "view" or "nodes".`);
@@ -599,15 +651,14 @@ async function captureScreenshot(params: CaptureScreenshotParams): Promise<Captu
     if (!Array.isArray(ids) || ids.length === 0) throw new CommandError(`scope "nodes" needs a non-empty nodeIds list.`);
     if (ids.length > MAX_BATCH_ITEMS) throw new CommandError(`At most ${MAX_BATCH_ITEMS} nodeIds per capture.`);
     const missing = ids.filter((id) => !st().nodes.some((n) => n.id === id));
-    if (missing.length) throw new CommandError(`No node found with id(s): ${missing.join(", ")}.`);
+    if (missing.length) throw new CommandError(`No device, room or note found with id(s): ${missing.join(", ")}.`);
   }
 
   // The instance is provider-level, so it exists even while a rack page is showing.
   const rf = flowInstance;
   if (!rf) throw new CommandError("The schematic canvas isn't ready yet — try again in a moment.");
 
-  return withSchematicPage(async () => {
-
+  return withSchematicPage(rf, signal, async () => {
     let region: FlowRect;
     let nodeCount: number;
     if (scope === "view") {
@@ -645,7 +696,9 @@ async function captureScreenshot(params: CaptureScreenshotParams): Promise<Captu
 
     const longest = Math.max(region.width, region.height) + EXPORT_PADDING * 2;
     const pixelRatio = Math.min(2, maxSize / longest);
-    const shot = await captureFlowRegion(region, { pixelRatio, format: "png", backgroundColor: "#ffffff" });
+    const shot = await abortable(captureFlowRegion(region, {
+      pixelRatio, format: "png", backgroundColor: "#ffffff", worksHidden: true, signal,
+    }), signal);
     if (!shot.blob) {
       throw new CommandError("The browser couldn't render the schematic at this size — try a smaller maxSize or scope \"nodes\".");
     }
@@ -667,6 +720,9 @@ async function captureScreenshot(params: CaptureScreenshotParams): Promise<Captu
   });
 }
 
+// ---------------------------------------------------------------------------
+// Command handlers — each returns a JSON-serializable result or throws CommandError.
+// ---------------------------------------------------------------------------
 export const handlers: Record<CommandType, (params: Record<string, unknown>) => unknown | Promise<unknown>> = {
   get_schematic: () => {
     const devices = deviceNodes().map((n) => {
@@ -682,13 +738,20 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
         ports: (d.ports ?? []).map(portSummary),
       };
     });
+    // Both legs of a stubbed connection report the source leg's cable ID: a copy stored
+    // on the target leg can be out of date.
+    const sourceLegs = sourceLegByLink(st().nodes, st().edges);
+    const cableIdOf = (e: ConnectionEdge) => {
+      const owner = sourceLegs.get(e.data?.linkedConnectionId ?? "") ?? e;
+      return owner.data?.cableId || st().cableIdMap[owner.id];
+    };
     const connections = st().edges.map((e) => ({
       id: e.id,
       source: e.source,
       sourceHandle: e.sourceHandle,
       target: e.target,
       targetHandle: e.targetHandle,
-      ...(e.data?.cableId || st().cableIdMap?.[e.id] ? { cableId: e.data?.cableId || st().cableIdMap?.[e.id] } : {}),
+      ...(cableIdOf(e) ? { cableId: cableIdOf(e) } : {}),
       ...(e.data?.label ? { label: e.data.label } : {}),
       ...(e.data?.linkedConnectionId ? { stubbed: true, linkedConnectionId: e.data.linkedConnectionId } : {}),
     }));
@@ -1283,12 +1346,18 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   set_connection_properties: (params) => {
     const { updates } = (params ?? {}) as unknown as SetConnectionPropertiesParams;
+    const { nodes, edges } = st();
+    // Checked item by item first, applied together after: one undo step for the batch.
+    const patches = new Map<string, Partial<ConnectionData>>();
     const outcome = runBatch(updates, MAX_BATCH_ITEMS, (u: ConnectionPropertyUpdate) => {
-      const edges = st().edges;
       const edge = edges.find((e) => e.id === u?.connectionId);
       if (!edge) throw new CommandError(`No connection found with id "${u?.connectionId}".`);
+      const locked = lockedRoomOf(edge);
+      if (locked) throw new CommandError(lockedConnectionError(edge.id, locked));
       const props = u.properties;
-      if (!props || typeof props !== "object") throw new CommandError("properties must be an object.");
+      if (!props || typeof props !== "object" || Array.isArray(props) || Object.keys(props).length === 0) {
+        throw new CommandError("properties must be an object with at least one property.");
+      }
       const patch: Record<string, string | boolean | undefined> = {};
       for (const [k, v] of Object.entries(props)) {
         if ((CONNECTION_STRING_PROPS as readonly string[]).includes(k)) {
@@ -1303,29 +1372,63 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
           );
         }
       }
-      // A stubbed connection is two legs; the source-side leg (device -> stub tag) owns the
-      // cable ID and the app mirrors it to the partner via cableIdMap.
-      let cableTarget = edge.id;
-      const link = edge.data?.linkedConnectionId;
-      if (link) {
-        const stubIds = new Set(st().nodes.filter((n) => n.type === "stub-label").map((n) => n.id));
-        const srcLeg = edges.find((e) => e.data?.linkedConnectionId === link && !stubIds.has(e.source));
-        if (srcLeg) cableTarget = srcLeg.id;
+      if ("cableId" in patch && patch.cableId === undefined) {
+        throw new CommandError(
+          "cableId can't be cleared: a connection without one is given the next free number. "
+            + "Set a new cableId, or set hideCableId to true to hide it.",
+        );
       }
-      const { cableId, ...rest } = patch;
-      if ("cableId" in patch) st().patchEdgeData(cableTarget, { cableId } as never);
-      if (Object.keys(rest).length) st().patchEdgeData(edge.id, rest as never);
-      return { connectionId: edge.id, applied: Object.keys(patch) };
+      // The same split the connection menu uses, so either leg of a stub edits the whole connection.
+      for (const t of connectionPatchTargets(nodes, edges, edge.id, patch as Partial<ConnectionData>)) {
+        patches.set(t.edgeId, { ...patches.get(t.edgeId), ...t.patch });
+      }
+      return { connectionId: edge.id, link: edge.data?.linkedConnectionId, applied: Object.keys(patch) };
     });
     if (!outcome.ok) throw new CommandError(outcome.error);
-    st().recomputeCableIds();
-    return { results: outcome.results, succeeded: outcome.succeeded, failed: outcome.failed };
+    if (patches.size) {
+      st().batchPatchEdgeData([...patches].map(([edgeId, patch]) => ({ edgeId, patch })));
+      st().recomputeCableIds();
+    }
+    // A connection listed twice (or by both legs) is reported once, with everything applied to it.
+    const reported = new Map<string, { applied: string[] }>();
+    const results: BatchItemResult<{ connectionId: string; applied: string[] }>[] = [];
+    for (const { index, ok, error, result } of outcome.results) {
+      if (!ok || !result) {
+        results.push({ index, ok: false, error });
+        continue;
+      }
+      const key = result.link ?? result.connectionId;
+      const earlier = reported.get(key);
+      if (earlier) {
+        earlier.applied = [...new Set([...earlier.applied, ...result.applied])];
+        continue;
+      }
+      const entry = { connectionId: result.connectionId, applied: result.applied };
+      reported.set(key, entry);
+      results.push({ index, ok: true, result: entry });
+    }
+    return { results, succeeded: reported.size, failed: outcome.failed };
   },
 
   capture_screenshot: (params) => {
-    const run = captureChain.then(() => captureScreenshot(params as unknown as CaptureScreenshotParams));
+    // Counted from the request, so a call queued behind another still answers before the
+    // server stops listening.
+    const abort = new AbortController();
+    const timer = setTimeout(
+      () => abort.abort(new CommandError(
+        "The screenshot took too long and was cancelled. Try a smaller area (scope \"nodes\") or a smaller maxSize, "
+          + "or ask the user to bring the EasySchematic tab to the front.",
+      )),
+      SCREENSHOT_TIMEOUT_MS,
+    );
+    const run = captureChain
+      .then(() => {
+        abort.signal.throwIfAborted();
+        return captureScreenshot((params ?? {}) as unknown as CaptureScreenshotParams, abort.signal);
+      })
+      .finally(() => clearTimeout(timer));
     captureChain = run.catch(() => undefined);
-    return run;
+    return abortable(run, abort.signal);
   },
 
   stub_connections: (params) => {
@@ -1336,10 +1439,19 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     if (connectionIds.length > MAX_BATCH_ITEMS) {
       throw new CommandError(`At most ${MAX_BATCH_ITEMS} connections per call.`);
     }
-    const before = st().edges;
-    const missing = connectionIds.filter((id) => !before.some((e) => e.id === id));
-    const already = connectionIds.filter((id) => before.find((e) => e.id === id)?.data?.linkedConnectionId);
-    const targets = connectionIds.filter((id) => !missing.includes(id) && !already.includes(id));
+    const before = new Map(st().edges.map((e) => [e.id, e] as const));
+    const missing: string[] = [];
+    const already: string[] = [];
+    const locked: { connectionId: string; error: string }[] = [];
+    const targets: string[] = [];
+    for (const id of new Set(connectionIds)) {
+      const edge = before.get(id);
+      if (!edge) { missing.push(id); continue; }
+      if (edge.data?.linkedConnectionId) { already.push(id); continue; }
+      const room = lockedRoomOf(edge);
+      if (room) locked.push({ connectionId: id, error: lockedConnectionError(id, room) });
+      else targets.push(id);
+    }
     if (targets.length) st().convertEdgesToStubs(targets);
     const after = st().edges;
     // convertEdgeToStubs replaces edge X with legs "X-src" (device -> tag) and "X-tgt" (tag -> device).
@@ -1348,6 +1460,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     return {
       stubbed: stubbed.map((id) => ({ connectionId: id, sourceLeg: `${id}-src`, targetLeg: `${id}-tgt` })),
       failed: targets.filter((id) => !stubbed.includes(id)),
+      locked,
       alreadyStubbed: already,
       notFound: missing,
     };
@@ -1627,8 +1740,8 @@ export const mcpBridge = new BridgeController();
 export function useMcpBridge() {
   const rf = useReactFlow();
   useEffect(() => {
-    flowInstance = rf as unknown as ReactFlowInstance;
-    return () => { if (flowInstance === (rf as unknown)) flowInstance = null; };
+    setFlowInstance(rf as unknown as ReactFlowInstance);
+    return () => { if (flowInstance === (rf as unknown)) setFlowInstance(null); };
   }, [rf]);
   const enabled = useSchematicStore((s) => s.mcpBridgeEnabled);
   const token = useSchematicStore((s) => s.mcpBridgeToken);

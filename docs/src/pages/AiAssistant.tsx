@@ -222,6 +222,21 @@ node dist/index.js`}</code>
           the whole run, adapter included, just as deleting it on the canvas does.
         </li>
         <li>
+          <strong>Set connection details</strong> — cable ID, labels, cable length, and
+          whether the label or cable ID is hidden, on one connection or many. On a stubbed
+          connection the change applies to the whole connection. A cable ID can be changed
+          but not cleared.
+        </li>
+        <li>
+          <strong>Stub connections</strong> — replace long runs with a stub tag at each
+          end, the same as <strong>Stub Connection</strong> in the editor.
+        </li>
+        <li>
+          <strong>Take a screenshot</strong> of the whole schematic, what's on your screen,
+          or chosen rooms and devices, so the assistant can check the drawing. If you're on
+          another page, it shows the schematic for a moment and then goes back.
+        </li>
+        <li>
           <strong>Delete a device.</strong>
         </li>
         <li>
@@ -255,9 +270,17 @@ node dist/index.js`}</code>
           succeeded and what didn't. Items are applied in order, so an earlier one can
           affect a later one (for example, filling a slot or a rack position the next
           item wanted). Undo works just like doing each action one at a time (so a
-          batch takes a few presses of undo to fully reverse, not one).
+          batch takes a few presses of undo to fully reverse, not one). The exceptions are
+          setting connection details and stubbing connections, where one undo reverses the
+          whole batch.
         </li>
       </ul>
+
+      <p>
+        A <strong>locked room</strong> tells the assistant to leave it alone: it can rename
+        the room, but not move, resize or delete it, or set details on or stub a connection
+        with an end in it.
+      </p>
 
       <div
         className="border-l-4 border-amber-400 bg-amber-50 p-4 rounded-r my-4"

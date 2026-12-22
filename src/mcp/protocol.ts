@@ -31,7 +31,9 @@ export const PROTOCOL_VERSION = 3;
  *  remove_device_from_rack), the two Ship-8 "notes" tools (update_note,
  *  delete_note — get_schematic also now reports rooms + notes), the two Ship-9
  *  "batch structural" tools (install_card_batch, place_device_in_rack_batch), and the
- *  four Ship-10 "room edit" tools (move_room, resize_room, delete_room, rename_room). */
+ *  four Ship-10 "room edit" tools (move_room, resize_room, delete_room, rename_room), and
+ *  the three "tidy and check" tools (set_connection_properties, stub_connections,
+ *  capture_screenshot; get_schematic also reports cable IDs, labels and stub legs). */
 export type CommandType =
   | "get_schematic"
   | "list_devices"
@@ -465,7 +467,8 @@ export const SAFE_DEVICE_FIELDS: Record<string, SafeFieldKind> = {
   wrapLabel: "patch",
 };
 
-/** Connection fields the AI bridge may edit (all optional; empty string clears). */
+/** Connection fields the AI bridge may edit (all optional; an empty string clears a text
+ *  field, except cableId, which is never blank). */
 export const CONNECTION_STRING_PROPS = ["cableId", "label", "sourceLabel", "targetLabel", "cableLength"] as const;
 export const CONNECTION_BOOL_PROPS = ["hideLabel", "hideCableId"] as const;
 
@@ -486,7 +489,7 @@ export const SCREENSHOT_MIN_SIZE = 256;
 export const SCREENSHOT_MAX_SIZE = 4096;
 
 export interface CaptureScreenshotParams {
-  /** "all" (default) fits every node; "view" is exactly what the user's canvas shows
+  /** "all" (default) fits everything on the canvas; "view" is what the user's canvas shows
    *  right now; "nodes" fits the given nodeIds (devices, rooms or notes). */
   scope?: "all" | "view" | "nodes";
   /** Required when scope is "nodes". */
@@ -514,6 +517,10 @@ export interface CaptureScreenshotResult {
 export const COMMAND_TIMEOUT_MS: Partial<Record<CommandType, number>> = {
   capture_screenshot: 60000,
 };
+
+/** The app gives up on a screenshot (and puts the canvas back) before the server's
+ *  timeout above, so the assistant gets the reason rather than a bare timeout. */
+export const SCREENSHOT_TIMEOUT_MS = 45000;
 
 export interface StubConnectionsParams {
   /** Connection ids to convert into stub tags (one undo step for the batch). */

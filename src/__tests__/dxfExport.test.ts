@@ -1502,6 +1502,13 @@ describe("buildDxf — stub labels (#319)", () => {
     expect(texts.filter((t) => t === "C-014").length).toBe(2); // one per leg, device end only
   });
 
+  it("prints the source leg's cable ID on both legs when the target leg's copy is out of date (#482)", () => {
+    const edited = edges.map((e) => (e.id === "e-leg-a" ? { ...e, data: { ...e.data, cableId: "C-099" } } : e));
+    const texts = labelTexts(exportWithStubs({ edges: edited }));
+    expect(texts.filter((t) => t === "C-099").length).toBe(2);
+    expect(texts).not.toContain("C-014");
+  });
+
   it("keeps the cable ID at the stub end when the mode is midpoint", () => {
     // Midpoint labels aren't at an endpoint at all, so nothing is suppressed —
     // matching OffsetEdge, which only guards the endpoint branch.

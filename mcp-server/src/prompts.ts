@@ -21,7 +21,8 @@ Golden rules:
 - Use search_templates to get a templateId before adding a Device — never invent ids.
 - Prefer the batch tools (add_devices, connect_devices_batch, install_card_batch, place_device_in_rack_batch) over repeated single calls; each reports per-item success so you can retry only what failed.
 - Re-read get_device after a structural change (e.g. installing a card) before wiring the new Ports.
-- Rooms are editable after creation too: move_room, resize_room, rename_room and delete_room mirror the editor's room gestures — use them to clean up layout instead of recreating rooms. A locked room is the user saying "leave this alone": only rename_room works on it; ask the user to unlock it rather than working around the lock.
+- Rooms are editable after creation too: move_room, resize_room, rename_room and delete_room mirror the editor's room gestures — use them to clean up layout instead of recreating rooms. A locked room is the user saying "leave this alone": only rename_room works on it; ask the user to unlock it rather than working around the lock. Connections with an end in a locked room can't be edited or stubbed either.
+- Tidy and check your work: set_connection_properties sets cable IDs, labels and lengths, stub_connections turns long runs into stub tags, and capture_screenshot shows you the drawing.
 
 Three prompts hold step-by-step playbooks: "build-schematic" (lay out and wire a system), "rack-elevation" (build and populate a rack), and "modular-chassis" (fit cards into a chassis).`;
 
@@ -59,7 +60,8 @@ const BUILD_SCHEMATIC = `You are building or extending an AV signal-flow schemat
 5. Rooms are not one-shot: if the layout ends up wrong, fix it with move_room (contents travel with the room; devices falling inside are absorbed, falling-out ones are reported), resize_room (children pushed out are reported in detachedDeviceIds), rename_room, or delete_room with mode "keep-children" (contents survive at absolute positions) or "with-children". Never recreate a room just to move it.
 6. Make Connections with connect_devices_batch. For two-sided Ports give the face: bidirectional Ports use "in"/"out", passthrough Ports use "rear"/"front"; plain Ports need no face. Connections are validated, so read the per-item results and retry only the failures.
 7. After any structural change that adds Ports (e.g. installing a card) re-read get_device before wiring the new Ports.
-8. In anything you say to the user, use the AV terms Device, Connection and Port.`;
+8. To finish, look at the result with capture_screenshot (zoom into a room with scope "nodes" if text is too small), turn long runs between rooms into stub tags with stub_connections, and set cable IDs or labels with set_connection_properties if the brief asks for them.
+9. In anything you say to the user, use the AV terms Device, Connection and Port.`;
 
 const RACK_ELEVATION = `You are creating or populating an equipment rack elevation in EasySchematic through the live MCP bridge. Rack elevations are a separate view from the schematic canvas. Work in this order:
 

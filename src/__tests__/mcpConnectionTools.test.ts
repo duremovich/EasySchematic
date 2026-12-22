@@ -32,13 +32,25 @@ beforeAll(async () => {
 
 const file = fixture as unknown as SchematicFile;
 const st = () => useSchematicStore.getState();
+const edge = (id: string) => st().edges.find((e) => e.id === id)!;
+const set = (...updates: [string, Record<string, unknown>][]) =>
+  handlers.set_connection_properties({
+    updates: updates.map(([connectionId, properties]) => ({ connectionId, properties })),
+  }) as { results: { index: number; ok: boolean; error?: string; result?: Res }[]; succeeded: number; failed: number };
+const lockRoom = (id: string) => useSchematicStore.setState({
+  nodes: st().nodes.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, locked: true } } as SchematicNode) : n)),
+});
 type Res = Record<string, unknown>;
 
 beforeEach(() => {
   useSchematicStore.setState({
-    nodes: structuredClone(file.nodes) as SchematicNode[],
+    // The fixture's rooms are all locked, which these tools refuse to touch.
+    nodes: (structuredClone(file.nodes) as SchematicNode[]).map((n) =>
+      n.type === "room" ? ({ ...n, data: { ...n.data, locked: undefined } } as SchematicNode) : n),
     edges: structuredClone(file.edges) as ConnectionEdge[],
+    cableIdMap: {},
   });
+  st().recomputeCableIds();
 });
 
 describe("set_connection_properties", () => {
@@ -75,7 +87,100 @@ describe("set_connection_properties", () => {
   });
 });
 
+describe("set_connection_properties on stubbed connections", () => {
+  it.each(["edge-1-src", "edge-1-tgt"])("edits the whole connection from %s", (leg) => {
+    handlers.stub_connections({ connectionIds: ["edge-1"] });
+    set([leg, { cableId: "D009", cableLength: "50 ft", label: "HELLO", sourceLabel: "A", hideCableId: true }]);
+    expect(edge("edge-1-src").data).toMatchObject({ cableId: "D009", cableLength: "50 ft", label: "HELLO", sourceLabel: "A", hideCableId: true });
+    expect(edge("edge-1-tgt").data).toMatchObject({ label: "HELLO", sourceLabel: "A", hideCableId: true });
+    st().collapseStubsForEdge("edge-1-src");
+    expect(edge("edge-1").data).toMatchObject({ cableId: "D009", cableLength: "50 ft", label: "HELLO" });
+  });
+
+  it("get_schematic reports the current cable ID on both legs", () => {
+    handlers.stub_connections({ connectionIds: ["edge-1"] });
+    set(["edge-1-tgt", { cableId: "D009" }]);
+    const { connections } = handlers.get_schematic({}) as { connections: Res[] };
+    expect(connections.filter((c) => String(c.id).startsWith("edge-1-")).map((c) => c.cableId)).toEqual(["D009", "D009"]);
+  });
+});
+
+describe("set_connection_properties batches", () => {
+  it("is one undo step, and doesn't push older steps out of the history", () => {
+    const ids = st().edges.map((e) => e.id);
+    const before = st().edges.map((e) => [e.data?.cableId, e.data?.label]);
+    const steps = st().undoSize;
+    set(...Array.from({ length: 60 }, (_, i): [string, Res] => [ids[i % ids.length], { cableId: `Z${i}`, label: `L${i}` }]));
+    expect(st().undoSize).toBe(steps + 1);
+    st().undo();
+    expect(st().edges.map((e) => [e.data?.cableId, e.data?.label])).toEqual(before);
+  });
+
+  it("merges repeated updates to one connection and reports it once", () => {
+    handlers.stub_connections({ connectionIds: ["edge-3"] });
+    const r = set(["edge-1", { label: "one" }], ["edge-3-src", { label: "x" }], ["edge-1", { cableLength: "5 m" }], ["edge-3-tgt", { cableLength: "9 m" }]);
+    expect(edge("edge-1").data).toMatchObject({ label: "one", cableLength: "5 m" });
+    expect(edge("edge-3-src").data).toMatchObject({ label: "x", cableLength: "9 m" });
+    expect(r).toEqual({
+      results: [
+        { index: 0, ok: true, result: { connectionId: "edge-1", applied: ["label", "cableLength"] } },
+        { index: 1, ok: true, result: { connectionId: "edge-3-src", applied: ["label", "cableLength"] } },
+      ],
+      succeeded: 2,
+      failed: 0,
+    });
+  });
+
+  it("adds no undo step when every item is refused", () => {
+    const steps = st().undoSize;
+    expect(set(["edge-1", {}], ["nope", { label: "x" }]).failed).toBe(2);
+    expect(st().undoSize).toBe(steps);
+  });
+
+  it("refuses to clear a cable ID, and leaves the item untouched", () => {
+    const id = edge("edge-1").data?.cableId;
+    const r = set(["edge-1", { cableId: " ", label: "x" }]);
+    expect(r.results[0].error).toMatch(/can't be cleared/);
+    expect(edge("edge-1").data?.cableId).toBe(id);
+    expect(edge("edge-1").data?.label).toBeUndefined();
+  });
+});
+
+describe("locked rooms", () => {
+  it("refuses connections with an end in a locked room, and does the rest", () => {
+    lockRoom("room-3"); // edge-6 runs room-2 -> room-3; edge-1 stays inside room-1
+    const r = set(["edge-6", { label: "x" }], ["edge-1", { label: "y" }]);
+    expect(r).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(r.results[0].error).toMatch(/"edge-6".*"room-3", which is locked\. Unlock it in the editor/);
+    expect(edge("edge-6").data?.label).toBeUndefined();
+
+    const s = handlers.stub_connections({ connectionIds: ["edge-6", "edge-1"] }) as Res;
+    expect((s.locked as Res[]).map((l) => l.connectionId)).toEqual(["edge-6"]);
+    expect((s.stubbed as Res[]).map((l) => l.connectionId)).toEqual(["edge-1"]);
+    expect(edge("edge-6")).toBeDefined();
+  });
+
+  it("sees the far end of a stubbed connection, and a locked room further out", () => {
+    handlers.stub_connections({ connectionIds: ["edge-6"] });
+    lockRoom("room-3");
+    expect(set(["edge-6-src", { label: "x" }]).failed).toBe(1); // that leg is all in room-2
+
+    useSchematicStore.setState({
+      nodes: st().nodes.map((n) => (n.id === "room-1" ? ({ ...n, parentId: "room-3" } as SchematicNode) : n)),
+    });
+    expect(set(["edge-1", { label: "x" }]).failed).toBe(1);
+  });
+});
+
 describe("stub_connections", () => {
+  it("reports a repeated id once, and is one undo step", () => {
+    const steps = st().undoSize;
+    const r = handlers.stub_connections({ connectionIds: ["edge-1", "edge-1", "edge-3", "nope", "nope"] }) as Res;
+    expect((r.stubbed as Res[]).map((x) => x.connectionId)).toEqual(["edge-1", "edge-3"]);
+    expect(r.notFound).toEqual(["nope"]);
+    expect(st().undoSize).toBe(steps + 1);
+  });
+
   it("stubs connections, reports legs, and skips missing/already-stubbed ids", () => {
     const r = handlers.stub_connections({ connectionIds: ["edge-1", "edge-3", "missing"] }) as Res;
     expect((r.stubbed as unknown[]).length).toBe(2);
