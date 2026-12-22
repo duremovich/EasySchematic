@@ -590,4 +590,25 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "set_cable_id_format",
+    description:
+      "Set how the app numbers NEW connections' cable IDs for this schematic (same as Preferences > Cable IDs). scheme: \"type-prefix\" (a letter per signal type, e.g. E001 Ethernet) or \"sequential\" (one running number, C001). digits: zero-padding 1-6 (2 gives C01). prefixes: per-signal-type letter overrides keyed by signal type, e.g. {\"ethernet\": \"N\", \"rf\": \"R\", \"hdmi\": \"C\"}; \"\" clears one. Existing IDs are never changed (use set_connection_properties to rename them). Returns the resulting format.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scheme: { type: "string", enum: ["sequential", "type-prefix"] },
+        digits: { type: "integer", minimum: 1, maximum: 6 },
+        prefixes: { type: "object", additionalProperties: { type: "string" } },
+        sequentialPrefix: { type: "string" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "renumber_cable_ids",
+    description:
+      "Rewrite EVERY cable ID in the schematic to its current cable ID format (see set_cable_id_format), the same as Preferences > Cable IDs > Renumber all cable IDs. Cables sharing an ID keep sharing one; numbering follows the current ID order per prefix. One undo step. Returns old -> new for each cable. Destructive for printed labels, so confirm with the user first.",
+    inputSchema: noArgs,
+  },
 ];

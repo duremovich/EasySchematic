@@ -905,6 +905,12 @@ export interface SchematicFile {
   scrollConfig?: ScrollConfig;
   /** Cable naming scheme for cable schedule (#1) */
   cableNamingScheme?: "sequential" | "type-prefix";
+  /** Digits in auto-generated cable IDs (C01 = 2). Omitted = 3. */
+  cableIdDigits?: number;
+  /** Per-signal-type prefix overrides for type-prefix cable naming (e.g. { ethernet: "N" }). */
+  cableIdPrefixes?: Record<string, string>;
+  /** Prefix for sequential cable naming. Omitted = "C". */
+  cableIdSequentialPrefix?: string;
   /** Show line jump arcs where connections cross (#18) */
   showLineJumps?: boolean;
   /** @deprecated Use showCableIdLabels instead. Kept for backwards compatibility. */

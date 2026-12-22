@@ -64,6 +64,8 @@ export type CommandType =
   | "set_connection_properties"
   | "stub_connections"
   | "capture_screenshot"
+  | "set_cable_id_format"
+  | "renumber_cable_ids"
   | "move_room"
   | "resize_room"
   | "delete_room"
@@ -525,4 +527,15 @@ export const SCREENSHOT_TIMEOUT_MS = 45000;
 export interface StubConnectionsParams {
   /** Connection ids to convert into stub tags (one undo step for the batch). */
   connectionIds: string[];
+}
+
+export interface SetCableIdFormatParams {
+  /** "type-prefix" = a letter per signal type (E001, V001); "sequential" = one running number (C001). */
+  scheme?: "sequential" | "type-prefix";
+  /** Zero-padded digits, 1–6. */
+  digits?: number;
+  /** Per-signal-type prefix overrides; an empty string clears that override. */
+  prefixes?: Record<string, string>;
+  /** Prefix for sequential naming. */
+  sequentialPrefix?: string;
 }

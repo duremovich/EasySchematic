@@ -90,7 +90,50 @@ import { DEFAULT_BRIDGE_PORT } from "./mcp/protocol";
 import { syncDeviceWithTemplate, type SyncResult } from "./templateSync";
 import { chooseNewHandleSuffix, type SwapPlan, type NewPortRef } from "./deviceSwap";
 import { getSignalColorOverrides, applySignalColors, loadSignalColors, saveSignalColors } from "./signalColors";
-import { computeCableSchedule } from "./cableSchedule";
+import {
+  computeCableSchedule,
+  planCableRenumber,
+  normalizeCableIdDigits,
+  normalizeCableIdPrefix,
+  CABLE_ID_DIGITS_DEFAULT,
+  CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
+  type CableNamingOptions,
+} from "./cableSchedule";
+
+/** The schematic's cable-ID format as computeCableSchedule options. */
+export function cableNamingOptions(s: {
+  cableNamingScheme: "sequential" | "type-prefix";
+  cableIdDigits?: number;
+  cableIdPrefixes?: Record<string, string>;
+  cableIdSequentialPrefix?: string;
+}): CableNamingOptions {
+  return {
+    scheme: s.cableNamingScheme,
+    digits: s.cableIdDigits ?? CABLE_ID_DIGITS_DEFAULT,
+    prefixes: s.cableIdPrefixes ?? {},
+    sequentialPrefix: s.cableIdSequentialPrefix ?? CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
+  };
+}
+
+/** Load the cable-ID format fields from a saved schematic, dropping invalid values. */
+function resolveCableIdFormat(data: {
+  cableIdDigits?: unknown;
+  cableIdPrefixes?: unknown;
+  cableIdSequentialPrefix?: unknown;
+}): { cableIdDigits: number; cableIdPrefixes: Record<string, string>; cableIdSequentialPrefix: string } {
+  const prefixes: Record<string, string> = {};
+  if (data.cableIdPrefixes && typeof data.cableIdPrefixes === "object") {
+    for (const [k, v] of Object.entries(data.cableIdPrefixes as Record<string, unknown>)) {
+      const p = normalizeCableIdPrefix(v);
+      if (p) prefixes[k] = p;
+    }
+  }
+  return {
+    cableIdDigits: data.cableIdDigits === undefined ? CABLE_ID_DIGITS_DEFAULT : normalizeCableIdDigits(data.cableIdDigits),
+    cableIdPrefixes: prefixes,
+    cableIdSequentialPrefix: normalizeCableIdPrefix(data.cableIdSequentialPrefix) ?? CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
+  };
+}
 import { getPanelOccupancy, isPortAvailable } from "./patchCircuits";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
 import { autoFillSheetForRack } from "./printSheetAutoFill";
@@ -760,6 +803,16 @@ interface SchematicState {
   // Cable naming scheme (#1)
   cableNamingScheme: "sequential" | "type-prefix";
   setCableNamingScheme: (v: "sequential" | "type-prefix") => void;
+  /** Cable ID format (Preferences → Cable IDs); saved per schematic. */
+  cableIdDigits: number;
+  setCableIdDigits: (v: number) => void;
+  cableIdPrefixes: Record<string, string>;
+  /** Set (or clear with undefined/"") the prefix override for one signal type. */
+  setCableIdPrefix: (signalType: string, prefix: string | undefined) => void;
+  cableIdSequentialPrefix: string;
+  setCableIdSequentialPrefix: (v: string) => void;
+  /** Rewrite EVERY cable ID to the current format (one undo step). Returns old -> new. */
+  renumberAllCableIds: () => { from: string; to: string }[];
 
   // Label case preference — purely a display-time transform; data is never mutated.
   labelCase: LabelCaseMode;
@@ -2615,6 +2668,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   favoriteTemplates: [],
   scrollConfig: { ...DEFAULT_SCROLL_CONFIG },
   cableNamingScheme: "type-prefix" as "sequential" | "type-prefix",
+  cableIdDigits: CABLE_ID_DIGITS_DEFAULT,
+  cableIdPrefixes: {} as Record<string, string>,
+  cableIdSequentialPrefix: CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
   labelCase: DEFAULT_LABEL_CASE,
   currency: "USD",
   status: undefined,
@@ -6059,6 +6115,48 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     get().saveToLocalStorage();
   },
 
+  setCableIdDigits: (v) => {
+    set({ cableIdDigits: normalizeCableIdDigits(v) });
+    get().saveToLocalStorage();
+  },
+
+  setCableIdPrefix: (signalType, prefix) => {
+    const next = { ...get().cableIdPrefixes };
+    const p = normalizeCableIdPrefix(prefix);
+    if (p) next[signalType] = p;
+    else delete next[signalType];
+    set({ cableIdPrefixes: next });
+    get().saveToLocalStorage();
+  },
+
+  renumberAllCableIds: () => {
+    const state = get();
+    const plan = planCableRenumber(state.nodes, state.edges, cableNamingOptions(state));
+    if (plan.assign.size === 0 && plan.clear.length === 0) return [];
+    pushUndo({ nodes: state.nodes, edges: state.edges });
+    const clear = new Set(plan.clear);
+    set({
+      edges: state.edges.map((e) => {
+        const to = plan.assign.get(e.id);
+        if (to !== undefined && e.data) return { ...e, data: { ...e.data, cableId: to } };
+        if (clear.has(e.id) && e.data) {
+          const { cableId: _drop, ...rest } = e.data;
+          void _drop;
+          return { ...e, data: rest as typeof e.data };
+        }
+        return e;
+      }),
+    });
+    get().recomputeCableIds();
+    get().saveToLocalStorage();
+    return plan.changes;
+  },
+
+  setCableIdSequentialPrefix: (v) => {
+    set({ cableIdSequentialPrefix: normalizeCableIdPrefix(v) ?? CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT });
+    get().saveToLocalStorage();
+  },
+
   setLabelCase: (mode) => {
     const state = get();
     set({ labelCase: mode });
@@ -6207,7 +6305,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   recomputeCableIds: () => {
     const state = get();
-    const rows = computeCableSchedule(state.nodes, state.edges, state.cableNamingScheme);
+    const rows = computeCableSchedule(state.nodes, state.edges, cableNamingOptions(state));
     const map: Record<string, string> = {};
     for (const r of rows) {
       if (map[r.edgeId]) continue;                // patched edges emit N segment rows — first wins
@@ -7196,6 +7294,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       globalReportFooterLayout: state.globalReportFooterLayout ?? undefined,
       scrollConfig: isDefaultScrollConfig(state.scrollConfig) ? undefined : state.scrollConfig,
       cableNamingScheme: state.cableNamingScheme !== "type-prefix" ? state.cableNamingScheme : undefined,
+      cableIdDigits: state.cableIdDigits !== CABLE_ID_DIGITS_DEFAULT ? state.cableIdDigits : undefined,
+      cableIdPrefixes: Object.keys(state.cableIdPrefixes ?? {}).length ? state.cableIdPrefixes : undefined,
+      cableIdSequentialPrefix: state.cableIdSequentialPrefix !== CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT ? state.cableIdSequentialPrefix : undefined,
       labelCase: state.labelCase !== "as-typed" ? state.labelCase : undefined,
       currency: state.currency !== "USD" ? state.currency : undefined,
       status: state.status,
@@ -7300,6 +7401,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
             globalReportFooterLayout: data.globalReportFooterLayout ?? null,
             scrollConfig: resolveScrollConfig(data),
             cableNamingScheme: data.cableNamingScheme ?? "type-prefix",
+            ...resolveCableIdFormat(data),
             labelCase: resolveLabelCase(data.labelCase),
             currency: data.currency ?? "USD",
             status: data.status,
@@ -7404,6 +7506,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         globalReportFooterLayout: data.globalReportFooterLayout ?? null,
         scrollConfig: resolveScrollConfig(data),
         cableNamingScheme: data.cableNamingScheme ?? "type-prefix",
+        ...resolveCableIdFormat(data),
         labelCase: resolveLabelCase(data.labelCase),
         currency: data.currency ?? "USD",
         status: data.status,
@@ -7508,6 +7611,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       globalReportFooterLayout: state.globalReportFooterLayout ?? undefined,
       scrollConfig: isDefaultScrollConfig(state.scrollConfig) ? undefined : state.scrollConfig,
       cableNamingScheme: state.cableNamingScheme !== "type-prefix" ? state.cableNamingScheme : undefined,
+      cableIdDigits: state.cableIdDigits !== CABLE_ID_DIGITS_DEFAULT ? state.cableIdDigits : undefined,
+      cableIdPrefixes: Object.keys(state.cableIdPrefixes ?? {}).length ? state.cableIdPrefixes : undefined,
+      cableIdSequentialPrefix: state.cableIdSequentialPrefix !== CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT ? state.cableIdSequentialPrefix : undefined,
       labelCase: state.labelCase !== "as-typed" ? state.labelCase : undefined,
       currency: state.currency !== "USD" ? state.currency : undefined,
       status: state.status,
@@ -7616,6 +7722,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       globalReportFooterLayout: data.globalReportFooterLayout ?? null,
       scrollConfig: resolveScrollConfig(data),
       cableNamingScheme: data.cableNamingScheme ?? "type-prefix",
+      ...resolveCableIdFormat(data),
       labelCase: resolveLabelCase(data.labelCase),
       currency: data.currency ?? "USD",
       status: data.status,
@@ -7751,6 +7858,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         globalReportFooterLayout: null,
         scrollConfig: { ...DEFAULT_SCROLL_CONFIG },
         cableNamingScheme: "type-prefix",
+        cableIdDigits: CABLE_ID_DIGITS_DEFAULT,
+        cableIdPrefixes: {},
+        cableIdSequentialPrefix: CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
         showLineJumps: true,
         showConnectionLabels: true,
         showCableIdLabels: true,

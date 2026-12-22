@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSchematicStore } from "../store";
+import CableIdPreferences from "./CableIdPreferences";
 import { HEADER_COLOR_SWATCH_FALLBACK, resolveDefaultDeviceHeaderColor } from "../deviceHeaderColor";
 import { DEFAULT_SCROLL_CONFIG, DEFAULT_STUB_LABEL_SHOW_ARROW, DEFAULT_STUB_LABEL_SHOW_PORT, DEFAULT_STUB_LABEL_PAGE_MODE, DEFAULT_STUB_LABEL_MODE, DEFAULT_CONNECTION_TYPE, PROJECT_STATUS_LABELS } from "../types";
 import type { DefaultConnectionType, LabelCaseMode, PanMode, ProjectStatus, ScrollAction, ScrollConfig, StubLabelMode, StubLabelPageMode } from "../types";
@@ -156,11 +157,12 @@ function ColorRow({
   );
 }
 
-type PrefTab = "canvas" | "display" | "types" | "ai";
+type PrefTab = "canvas" | "display" | "cableIds" | "types" | "ai";
 
 const TAB_LABELS: Record<PrefTab, string> = {
   canvas: "Canvas",
   display: "Display",
+  cableIds: "Cable IDs",
   types: "Custom types",
   ai: "AI (Beta)",
 };
@@ -720,6 +722,8 @@ export default function PreferencesDialog({ onClose }: { onClose: () => void }) 
               </div>
             </>
           )}
+
+          {activeTab === "cableIds" && <CableIdPreferences />}
 
           {activeTab === "types" && <CustomTypesPanel />}
 

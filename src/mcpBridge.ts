@@ -19,6 +19,7 @@ import { captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils"
 import { abortable } from "./captureGuards";
 import { connectionPatchTargets, sourceLegByLink } from "./connectionMenu";
 import { useSchematicStore } from "./store";
+import { normalizeCableIdPrefix } from "./cableSchedule";
 import { getPortAbsolutePositions } from "./snapUtils";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates } from "./templateApi";
 import { inferRackForm, inferRackHeightU } from "./rackUtils";
@@ -68,6 +69,7 @@ import {
   type ConnectionPropertyUpdate,
   CONNECTION_STRING_PROPS,
   CONNECTION_BOOL_PROPS,
+  type SetCableIdFormatParams,
   type MoveRoomParams,
   type ResizeRoomParams,
   type DeleteRoomParams,
@@ -1342,6 +1344,49 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     // the same path.
     st().deleteNode(noteId);
     return { deleted: true, noteId };
+  },
+
+  renumber_cable_ids: () => {
+    const changes = st().renumberAllCableIds();
+    return { renumbered: changes.filter((c) => c.from !== c.to).length, changes };
+  },
+
+  set_cable_id_format: (params) => {
+    const p = (params ?? {}) as unknown as SetCableIdFormatParams;
+    const st0 = st();
+    if (p.scheme !== undefined) {
+      if (p.scheme !== "sequential" && p.scheme !== "type-prefix") {
+        throw new CommandError('scheme must be "sequential" or "type-prefix".');
+      }
+      st0.setCableNamingScheme(p.scheme);
+    }
+    if (p.digits !== undefined) {
+      if (typeof p.digits !== "number" || !Number.isInteger(p.digits) || p.digits < 1 || p.digits > 6) {
+        throw new CommandError("digits must be a whole number from 1 to 6.");
+      }
+      st0.setCableIdDigits(p.digits);
+    }
+    if (p.sequentialPrefix !== undefined) {
+      if (!normalizeCableIdPrefix(p.sequentialPrefix)) throw new CommandError("sequentialPrefix must be 1-4 letters.");
+      st0.setCableIdSequentialPrefix(p.sequentialPrefix);
+    }
+    if (p.prefixes !== undefined) {
+      if (!p.prefixes || typeof p.prefixes !== "object") throw new CommandError("prefixes must be an object.");
+      for (const [type, prefix] of Object.entries(p.prefixes)) {
+        if (prefix !== "" && !normalizeCableIdPrefix(prefix)) {
+          throw new CommandError(`Prefix for "${type}" must be 1-4 letters (or "" to clear).`);
+        }
+      }
+      for (const [type, prefix] of Object.entries(p.prefixes)) st0.setCableIdPrefix(type, prefix || undefined);
+    }
+    const s1 = st();
+    return {
+      scheme: s1.cableNamingScheme,
+      digits: s1.cableIdDigits,
+      prefixes: s1.cableIdPrefixes,
+      sequentialPrefix: s1.cableIdSequentialPrefix,
+      note: "Only affects cable IDs generated for new connections; existing IDs are unchanged.",
+    };
   },
 
   set_connection_properties: (params) => {

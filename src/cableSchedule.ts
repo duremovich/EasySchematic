@@ -57,10 +57,59 @@ export interface CableScheduleRow {
   baseCableId?: string;
 }
 
+/** How auto-generated cable IDs are formed (Preferences → Cable IDs). Saved per schematic.
+ *  Only IDs the app generates follow it; stored/user-set IDs are never rewritten. */
+export interface CableNamingOptions {
+  scheme: "sequential" | "type-prefix";
+  /** Zero-padded digits in the number part (C001 = 3, C01 = 2). Default 3. */
+  digits?: number;
+  /** Per-signal-type prefix overrides for type-prefix naming (e.g. ethernet: "N"). */
+  prefixes?: Partial<Record<string, string>>;
+  /** Prefix for sequential naming. Default "C". */
+  sequentialPrefix?: string;
+}
+
+/** A bare scheme name (legacy callers) or the full options. */
+export type CableNaming = "sequential" | "type-prefix" | CableNamingOptions;
+
+export const CABLE_ID_DIGITS_DEFAULT = 3;
+export const CABLE_ID_DIGITS_MIN = 1;
+export const CABLE_ID_DIGITS_MAX = 6;
+export const CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT = "C";
+
+/** Prefixes must stay parseable by the max+1 numbering (/^[A-Z]+\d+$/): 1–4 letters, upper-case. */
+export function normalizeCableIdPrefix(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const p = v.trim().toUpperCase();
+  return /^[A-Z]{1,4}$/.test(p) ? p : undefined;
+}
+
+export function normalizeCableIdDigits(v: unknown): number {
+  const n = typeof v === "number" ? Math.round(v) : NaN;
+  return Number.isFinite(n)
+    ? Math.min(CABLE_ID_DIGITS_MAX, Math.max(CABLE_ID_DIGITS_MIN, n))
+    : CABLE_ID_DIGITS_DEFAULT;
+}
+
+function resolveNaming(n: CableNaming): Required<Pick<CableNamingOptions, "scheme" | "digits" | "sequentialPrefix">> & { prefixes: Partial<Record<string, string>> } {
+  const o: CableNamingOptions = typeof n === "string" ? { scheme: n } : n;
+  return {
+    scheme: o.scheme,
+    digits: normalizeCableIdDigits(o.digits ?? CABLE_ID_DIGITS_DEFAULT),
+    sequentialPrefix: normalizeCableIdPrefix(o.sequentialPrefix) ?? CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
+    prefixes: o.prefixes ?? {},
+  };
+}
+
+/** The built-in letter for a signal type under type-prefix naming (before overrides). */
+export function defaultCableIdPrefix(signalType: string): string {
+  return cablePrefix(signalType as SignalType);
+}
+
 export function computeCableSchedule(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
-  namingScheme: "sequential" | "type-prefix" = "sequential",
+  naming: CableNaming = "sequential",
   distanceContext?: CableScheduleDistanceContext,
   bundles?: Record<string, BundleMeta>,
 ): CableScheduleRow[] {
@@ -176,17 +225,18 @@ export function computeCableSchedule(
     const m = c.storedCableId?.match(/^([A-Z]+)(\d+)$/);
     if (m) noteUsed(m[1], Number(m[2]));
   }
+  const fmt = resolveNaming(naming);
   const nextId = (prefix: string): string => {
     const n = (usedNumbers.get(prefix) ?? 0) + 1;
     noteUsed(prefix, n);
-    return `${prefix}${String(n).padStart(3, "0")}`;
+    return `${prefix}${String(n).padStart(fmt.digits, "0")}`;
   };
 
   let rows: CableScheduleRow[];
-  if (namingScheme === "type-prefix") {
+  if (fmt.scheme === "type-prefix") {
     // Per-type counters for type-prefix naming (e.g. S001, S002, E001)
     rows = connections.map((c) => {
-      const prefix = cablePrefix(c.rawSignalType);
+      const prefix = normalizeCableIdPrefix(fmt.prefixes[c.rawSignalType]) ?? cablePrefix(c.rawSignalType);
       return {
         edgeId: c.edgeId,
         cableId: c.storedCableId || nextId(prefix),
@@ -215,7 +265,7 @@ export function computeCableSchedule(
 
   rows = connections.map((c) => ({
     edgeId: c.edgeId,
-    cableId: c.storedCableId || nextId("C"),
+    cableId: c.storedCableId || nextId(fmt.sequentialPrefix),
     sourceDevice: c.sourceDevice,
     sourcePort: c.sourcePort,
     sourceConnector: c.sourceConnector,
@@ -321,12 +371,78 @@ function computeRowEstimatedLength(
 export function computeCableScheduleForCsv(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
-  namingScheme: "sequential" | "type-prefix" = "sequential",
+  namingScheme: CableNaming = "sequential",
   distanceContext?: CableScheduleDistanceContext,
   bundles?: Record<string, BundleMeta>,
 ): CableScheduleRow[] {
   return withRawLabels(() =>
     computeCableSchedule(nodes, edges, namingScheme, distanceContext, bundles));
+}
+
+/** Result of planning a full renumber: the new ID per schedule edge, and the stub
+ *  target legs whose stale stored ID must be cleared (the source leg owns a stub's ID). */
+export interface CableRenumberPlan {
+  /** edgeId -> new cable ID (every edge that carries a logical cable's ID). */
+  assign: Map<string, string>;
+  /** Stubbed target-leg edge ids to strip `cableId` from. */
+  clear: string[];
+  /** old ID -> new ID, one entry per logical cable, in numbering order. */
+  changes: { from: string; to: string }[];
+}
+
+/**
+ * Renumber EVERY cable to the given format (Preferences → Cable IDs → Renumber all).
+ * One logical cable = all schedule rows sharing an ID (multi-conductor runs such as
+ * stereo L/R keep one shared number). Cables are numbered per prefix in the order of
+ * their current IDs (prefix A–Z, then number), so the existing sequence is preserved.
+ */
+export function planCableRenumber(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  naming: CableNaming,
+): CableRenumberPlan {
+  const fmt = resolveNaming(naming);
+  const rows = computeCableSchedule(nodes, edges, naming);
+  const edgeById = new Map(edges.map((e) => [e.id, e] as const));
+  type Group = { id: string; edgeIds: string[]; signal: string; order: number };
+  const groups = new Map<string, Group>();
+  rows.forEach((r, i) => {
+    const id = r.baseCableId ?? r.cableId;
+    let g = groups.get(id);
+    if (!g) {
+      const sig = (edgeById.get(r.edgeId)?.data?.signalType as string | undefined) ?? "custom";
+      g = { id, edgeIds: [], signal: sig, order: i };
+      groups.set(id, g);
+    }
+    if (!g.edgeIds.includes(r.edgeId)) g.edgeIds.push(r.edgeId);
+  });
+  const key = (g: Group): [string, number, number] => {
+    const m = g.id.match(/^([A-Z]+)(\d+)$/);
+    return m ? [m[1], Number(m[2]), g.order] : ["~", 0, g.order];
+  };
+  const ordered = [...groups.values()].sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1] || ka[2] - kb[2];
+  });
+  const counters = new Map<string, number>();
+  const assign = new Map<string, string>();
+  const changes: { from: string; to: string }[] = [];
+  for (const g of ordered) {
+    const prefix = fmt.scheme === "sequential"
+      ? fmt.sequentialPrefix
+      : normalizeCableIdPrefix(fmt.prefixes[g.signal]) ?? cablePrefix(g.signal as SignalType);
+    const n = (counters.get(prefix) ?? 0) + 1;
+    counters.set(prefix, n);
+    const to = `${prefix}${String(n).padStart(fmt.digits, "0")}`;
+    for (const id of g.edgeIds) assign.set(id, to);
+    changes.push({ from: g.id, to });
+  }
+  // Stub target legs (tag -> device) mirror their partner's ID; drop any stale copy.
+  const stubIds = new Set(nodes.filter((n) => n.type === "stub-label").map((n) => n.id));
+  const clear = edges
+    .filter((e) => e.data?.linkedConnectionId && stubIds.has(e.source) && !assign.has(e.id) && e.data?.cableId)
+    .map((e) => e.id);
+  return { assign, clear, changes };
 }
 
 /** Build the cable-schedule CSV file contents (including the UTF-8 BOM). */
