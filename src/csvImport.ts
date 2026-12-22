@@ -8,6 +8,7 @@ import { normalizeHeaderColor } from "./deviceHeaderColor";
 import { estimateDeviceWidth, stampNewDevice, DEVICE_MIN_WIDTH_PX } from "./deviceWidth";
 import { scoreTemplate } from "./templateSearch";
 import { allSignals, defaultConnector, perRegistryVersion, signalAliases, signalCssColor, signalLabel } from "./typeRegistry";
+import { remapNormals } from "./normalling";
 
 // ---------- Types ----------
 
@@ -690,10 +691,11 @@ export function buildImportResult(
     if (match.template) {
       // Use template ports with fresh IDs
       const prefix = `p${++importCounter}`;
-      ports = match.template.ports.map((p, i) => ({
-        ...p,
-        id: `${prefix}-${i}`,
-      }));
+      const templatePorts = match.template.ports;
+      ports = remapNormals(
+        templatePorts.map((p, i) => ({ ...p, id: `${prefix}-${i}` })),
+        new Map(templatePorts.map((p, i) => [p.id, `${prefix}-${i}`])),
+      );
       deviceType = match.template.deviceType;
       color = match.template.color;
       const presetHeaderColor = match.template.id

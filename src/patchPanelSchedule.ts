@@ -106,16 +106,33 @@ function hasLegacyPatchPanelRow(rows: Pick<PatchPanelScheduleRow, "face">[]): bo
   return rows.some((r) => r.face !== "Passthrough");
 }
 
+/** Marks a stored preference in which Port Notes is showing. */
+const PORT_NOTES_SHOWN = "+portNotes";
+
+/** The preference to store for these hidden columns; read back by resolvePatchPanelHiddenColumns. */
+export function storedPatchPanelHiddenColumns(hidden: Iterable<string>): string[] {
+  const ids = [...hidden];
+  return ids.includes("portNotes") ? ids : [...ids, PORT_NOTES_SHOWN];
+}
+
 /** Which Patch Panel Schedule columns the table should hide, given the rows currently in
  *  view and the document's stored per-table preference. `stored` is undefined when the
  *  user has never touched the column picker, in which case the single-face columns hide
  *  themselves unless a legacy row is in view. Any stored array — including an empty one,
- *  meaning "show everything" — is an explicit choice and wins (#311). */
+ *  meaning "show everything" — is an explicit choice and wins (#311).
+ *
+ *  Port Notes came later (#484), so a preference saved before it can't say anything about it:
+ *  unless the stored list carries PORT_NOTES_SHOWN the column stays hidden, and a table
+ *  narrowed to a chosen few columns doesn't gain one. */
 export function resolvePatchPanelHiddenColumns(
   rows: Pick<PatchPanelScheduleRow, "face">[],
   stored: string[] | undefined,
 ): Set<string> {
-  if (stored) return new Set(stored);
+  if (stored) {
+    const hidden = new Set(stored);
+    if (!hidden.delete(PORT_NOTES_SHOWN)) hidden.add("portNotes");
+    return hidden;
+  }
   return hasLegacyPatchPanelRow(rows) ? new Set<string>() : new Set<string>(PATCH_PANEL_LEGACY_COLUMN_IDS);
 }
 

@@ -6,7 +6,7 @@ import type {
 } from "./types";
 import { getTemplateById } from "./templateApi";
 import { findPortByHandle } from "./portHandles";
-import { remapNormals } from "./normalling";
+import { NORMALLING_LABELS, normalLinks, unlinked, type NormalLink, type Normalling } from "./normalling";
 
 export interface TemplateDrift {
   template: DeviceTemplate;
@@ -41,6 +41,10 @@ export interface SyncPreview {
   portsAdded: Port[];
   portsRemovedSafe: Port[];
   portsOrphanedWithEdges: Port[];
+  /** Circuits whose normal the sync sets, changes or removes, one readable line each. */
+  normallingChanges: string[];
+  /** True when the device keeps normalling of its own that differs from the template's. */
+  normallingKept: boolean;
 }
 
 export interface SyncResult {
@@ -137,12 +141,65 @@ function mergePort(templatePort: Port, devicePort: Port): Port {
   if (devicePort.usbcPowerDrawW != null) merged.usbcPowerDrawW = devicePort.usbcPowerDrawW;
   if (devicePort.linkSpeed) merged.linkSpeed = devicePort.linkSpeed;
   if (devicePort.gender) merged.gender = devicePort.gender;
-  // A programmable bay's normals are set per device; keep them over the template's.
-  if (devicePort.normalledTo) {
-    merged.normalledTo = devicePort.normalledTo;
-    merged.normalling = devicePort.normalling;
+  return merged; // normals are resolved for the whole device afterwards — see resolveNormals
+}
+
+interface NormalPair { from: string; to: string; type: Normalling }
+
+/** The pairs these ports hold, with ids translated by `idFor`; a pair with an end that
+ *  doesn't translate is left out. */
+function normalPairs(ports: readonly Port[], idFor: (id: string) => string | undefined): NormalPair[] {
+  return [...normalLinks(ports)].flatMap(([id, link]) => {
+    const from = idFor(id), to = idFor(link.partnerId);
+    return link.role === "source" && from && to ? [{ from, to, type: link.type }] : [];
+  });
+}
+
+const hasPair = (pairs: readonly NormalPair[], p: NormalPair) =>
+  pairs.some((q) => q.from === p.from && q.to === p.to && q.type === p.type);
+
+/**
+ * The pairs a device should have after a sync; all ids are the device's own. A placed device
+ * carries copies of its template's normals, so its pairs alone don't say which are the user's.
+ *
+ * With `previous` (the pairs of the template version the device is on) they can be told apart:
+ * every circuit in a pair that was added, changed or cleared on the device is the user's and
+ * stays as it is; all other circuits follow the new template, removals included.
+ *
+ * Without it, normalling is all or nothing: a device with any pair keeps exactly what it has,
+ * and one with none takes the template's. That never loses or re-adds part of a user's work.
+ */
+function resolveNormals(
+  current: NormalPair[],
+  next: NormalPair[],
+  previous: NormalPair[] | undefined,
+  isCardPort: (id: string) => boolean,
+): NormalPair[] {
+  if (!previous) {
+    // An installed card's own pairs aren't the template's business either way.
+    const cardOnly = current.filter((p) => isCardPort(p.from) && isCardPort(p.to));
+    return cardOnly.length < current.length ? current : [...cardOnly, ...next];
   }
-  return merged;
+  const own = current.filter((p) => !hasPair(previous, p));
+  const cleared = previous.filter((p) => !hasPair(current, p));
+  const userCircuits = new Set([...own, ...cleared].flatMap((p) => [p.from, p.to]));
+  return [...own, ...next.filter((p) => !userCircuits.has(p.from) && !userCircuits.has(p.to))];
+}
+
+/** One line per circuit whose outgoing normal differs between two versions of a device. */
+function describeNormalChanges(before: Port[], after: Port[]): string[] {
+  const text = (ports: Port[], link: NormalLink | undefined) =>
+    link?.role === "source"
+      ? `${NORMALLING_LABELS[link.type]} to ${ports.find((p) => p.id === link.partnerId)?.label}`
+      : "not normalled";
+  const old = normalLinks(before), now = normalLinks(after);
+  const labels = new Map([...before, ...after].map((p) => [p.id, p.label]));
+  return [...labels].flatMap(([id, label]) => {
+    const a = old.get(id), b = now.get(id);
+    const from = a?.role === "source" ? a : undefined, to = b?.role === "source" ? b : undefined;
+    return from?.partnerId === to?.partnerId && from?.type === to?.type
+      ? [] : [`${label}: ${text(before, from)} → ${text(after, to)}`];
+  });
 }
 
 /** Whether any connection lands on this port, by any of its handles (bare, `-in`/`-out`,
@@ -168,7 +225,8 @@ function portHasEdge(portId: string, device: DeviceData, deviceNodeId: string, e
  *
  * `previousTemplate` is the template as it was before this update, when the caller knows
  * it (the device editor's Update User Template / Update as Custom). It lets ports whose
- * links an older Apply stripped be matched by id, so a rename doesn't lose them.
+ * links an older Apply stripped be matched by id, so a rename doesn't lose them, and — for a
+ * device on that very version — lets normals the user set be told from inherited ones.
  */
 export function syncDeviceWithTemplate(
   device: DeviceData,
@@ -191,10 +249,12 @@ export function syncDeviceWithTemplate(
   const recovered = recoverLinks(basePorts, previousTemplate);
   const linkOf = (p: Port) => recovered.get(p.id) ?? p.templatePortId;
 
+  const deviceIdFor = new Map<string, string>(); // template port id → this device's port id
   for (const tp of template.ports) {
     const match = findTemplatePortMatch(tp, basePorts, usedDevicePortIds, linkOf);
     if (match) {
       usedDevicePortIds.add(match.id);
+      deviceIdFor.set(tp.id, match.id);
       newBasePorts.push(mergePort(tp, match));
     } else {
       const fresh: Port = {
@@ -202,6 +262,7 @@ export function syncDeviceWithTemplate(
         id: nextPortId(deviceNodeId),
         templatePortId: tp.id,
       };
+      deviceIdFor.set(tp.id, fresh.id);
       newBasePorts.push(fresh);
       portsAdded.push(fresh);
     }
@@ -219,11 +280,34 @@ export function syncDeviceWithTemplate(
     }
   }
 
-  // Normals taken from the template name its ports; point them at the device's.
-  const deviceIdFor = new Map<string, string>();
-  for (const p of newBasePorts) if (p.templatePortId) deviceIdFor.set(p.templatePortId, p.id);
-  for (const p of newBasePorts) deviceIdFor.set(p.id, p.id);
-  const updatedPorts = [...remapNormals(newBasePorts, deviceIdFor), ...slotPorts];
+  // The previous template tells inherited normals from the user's only if the device is on
+  // that version: an older copy may simply never have received what it is missing.
+  let previousPairs: NormalPair[] | undefined;
+  if (previousTemplate && (previousTemplate.version || 0) === (device.templateVersion || 0)) {
+    const used = new Set<string>();
+    const previousIdFor = new Map<string, string>();
+    for (const tp of previousTemplate.ports) {
+      const match = findTemplatePortMatch(tp, basePorts, used, linkOf);
+      if (!match) continue;
+      used.add(match.id);
+      previousIdFor.set(tp.id, match.id);
+    }
+    previousPairs = normalPairs(previousTemplate.ports, (id) => previousIdFor.get(id));
+  }
+
+  const syncedPorts = [...newBasePorts, ...slotPorts];
+  const circuits = new Set(syncedPorts.filter((p) => p.direction === "passthrough").map((p) => p.id));
+  const templatePairs = normalPairs(template.ports, (id) => deviceIdFor.get(id));
+  const pairs = resolveNormals(
+    normalPairs(device.ports, (id) => id), templatePairs, previousPairs, (id) => slotPortIds.has(id),
+  ).filter((p) => circuits.has(p.from) && circuits.has(p.to));
+  const pairFrom = new Map(pairs.map((p) => [p.from, p]));
+  const updatedPorts = syncedPorts.map((p) => {
+    const pair = pairFrom.get(p.id);
+    if (pair) return { ...p, normalledTo: pair.to, normalling: pair.type };
+    return p.normalledTo || p.normalling ? unlinked(p) : p;
+  });
+  const chassisPairs = pairs.filter((p) => !slotPortIds.has(p.from) || !slotPortIds.has(p.to));
 
   // Build factual-change preview before mutating the device.
   const factualChanges: FactualChange[] = [];
@@ -256,6 +340,8 @@ export function syncDeviceWithTemplate(
       portsAdded,
       portsRemovedSafe,
       portsOrphanedWithEdges,
+      normallingChanges: describeNormalChanges(device.ports, updatedPorts),
+      normallingKept: chassisPairs.length !== templatePairs.length || chassisPairs.some((p) => !hasPair(templatePairs, p)),
     },
   };
 }

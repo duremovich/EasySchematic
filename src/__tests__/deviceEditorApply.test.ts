@@ -146,7 +146,8 @@ describe("device editor Apply keeps what the form doesn't own (#450)", () => {
       { normalledTo: ports[0].id, normalling: "half" },
     ];
     useSchematicStore.getState().patchDeviceData(id, {
-      ports: ports.map((p, i) => ({ ...p, ...(extra[i] ?? {}) })),
+      // The first two are passthrough circuits: a normal only holds between those.
+      ports: ports.map((p, i) => ({ ...p, ...(i < 2 ? { direction: "passthrough" as const } : {}), ...(extra[i] ?? {}) })),
     });
     const before = device(id).ports;
     const after = editAndApply(id).ports;

@@ -42,26 +42,26 @@ export function normalLinks(ports: readonly Port[]): Map<string, NormalLink> {
   return links;
 }
 
-function unlinked<T extends Port>(port: T): T {
+export function unlinked<T extends Port>(port: T): T {
   const { normalledTo: _n, normalling: _m, ...rest } = port;
   return rest as T;
 }
 
 /**
  * Carry links over to new port ids. `ports` already have their new ids; `idMap` is old id →
- * new id and must cover every port a link may still point at. A link whose other end didn't
- * come along is dropped.
+ * new id and must cover every port a link may still point at. A link is dropped when its other
+ * end didn't come along, or when either end is no longer a passthrough circuit.
  */
 export function remapNormals<T extends Port>(ports: T[], idMap: ReadonlyMap<string, string>): T[] {
-  const ids = new Set(ports.map((p) => p.id));
+  const circuits = new Set(ports.filter((p) => p.direction === "passthrough").map((p) => p.id));
   return ports.map((p) => {
     if (!p.normalledTo) return p;
     const to = idMap.get(p.normalledTo);
-    return to && ids.has(to) ? { ...p, normalledTo: to } : unlinked(p);
+    return to && circuits.has(p.id) && circuits.has(to) ? { ...p, normalledTo: to } : unlinked(p);
   });
 }
 
-/** Drop links to ports that no longer exist (the editor keeps them until Apply, so that
+/** Drop links to ports that no longer exist or are no longer passthrough circuits (the editor keeps them until Apply, so that
  *  undoing a delete brings the pair back). */
 export function pruneNormals<T extends Port>(ports: T[]): T[] {
   return remapNormals(ports, new Map(ports.map((p) => [p.id, p.id])));

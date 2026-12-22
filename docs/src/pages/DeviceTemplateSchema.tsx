@@ -258,6 +258,16 @@ export default function DeviceTemplateSchemaPage() {
       <pre><code>{`{ "label": "AUX IN (Front)", "signalType": "analog-audio", "connectorType": "trs-eighth", "direction": "input", "exclusiveGroup": "in1" },
 { "label": "IN (Rear)",      "signalType": "analog-audio", "connectorType": "rca",        "direction": "input", "exclusiveGroup": "in1" }`}</code></pre>
 
+      <h3><code>normalledTo</code> and <code>normalling</code> — patchbay normals</h3>
+      <p>
+        On a <code>passthrough</code> port, set <code>normalledTo</code> to the <code>id</code> of the
+        passthrough port it feeds while nothing is patched in, and <code>normalling</code> to{" "}
+        <code>full</code>, <code>half</code> or <code>none</code>. Set both on the source (top) circuit
+        only, and give the ports an explicit <code>id</code> so there is something to point at.
+      </p>
+      <pre><code>{`{ "id": "top-1", "label": "1 Top",    "direction": "passthrough", "normalledTo": "bot-1", "normalling": "half" },
+{ "id": "bot-1", "label": "1 Bottom", "direction": "passthrough" }`}</code></pre>
+
       <h2>Port direction values</h2>
       <ul>
         <li><code>input</code> — accepts signal flowing in</li>

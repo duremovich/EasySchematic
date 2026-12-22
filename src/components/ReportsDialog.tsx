@@ -29,6 +29,7 @@ import {
   exportPatchPanelScheduleCsv,
   getPatchPanelScheduleTableData,
   resolvePatchPanelHiddenColumns,
+  storedPatchPanelHiddenColumns,
   filterPatchPanelScheduleRows,
   sortPatchPanelScheduleRows,
   groupPatchPanelScheduleRows,
@@ -2272,9 +2273,9 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
   const toggleCol = useCallback((id: string) => {
     const next = new Set(hiddenCols);
     if (next.has(id)) next.delete(id); else next.add(id);
-    setReportHiddenColumns("patchPanel", [...next]);
+    setReportHiddenColumns("patchPanel", storedPatchPanelHiddenColumns(next));
   }, [hiddenCols, setReportHiddenColumns]);
-  const showAllCols = useCallback(() => setReportHiddenColumns("patchPanel", []), [setReportHiddenColumns]);
+  const showAllCols = useCallback(() => setReportHiddenColumns("patchPanel", storedPatchPanelHiddenColumns([])), [setReportHiddenColumns]);
   const resetCols = useCallback(() => setReportHiddenColumns("patchPanel", undefined), [setReportHiddenColumns]);
 
   const toggleSort = (key: PatchPanelSortKey) => {

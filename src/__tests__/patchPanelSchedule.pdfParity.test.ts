@@ -19,6 +19,7 @@ import {
   computePatchPanelSchedule,
   getPatchPanelScheduleTableData,
   resolvePatchPanelHiddenColumns,
+  storedPatchPanelHiddenColumns,
   filterPatchPanelScheduleRows,
   buildPatchPanelScheduleCsv,
   PATCH_PANEL_LEGACY_COLUMN_IDS,
@@ -178,7 +179,7 @@ describe("patch panel schedule — PDF/table parity (#362)", () => {
 
   it("honours a column the user hid by hand", () => {
     const rows = computePatchPanelSchedule(ALL_NODES, ALL_EDGES);
-    const view = tabView(rows, {}, ["gender", "multicableLabel"]);
+    const view = tabView(rows, {}, storedPatchPanelHiddenColumns(["gender", "multicableLabel"]));
     const printed = pdfColumns(view);
     expect(printed).not.toContain("gender");
     expect(printed).not.toContain("multicableLabel");
@@ -202,6 +203,9 @@ describe("patch panel schedule — PDF/table parity (#362)", () => {
     }
     expect(stored).toHaveLength(27);
     for (const id of PATCH_PANEL_LEGACY_COLUMN_IDS) expect(stored).toContain(id);
+
+    // The same table narrowed before Port Notes existed prints the same 8 columns (#484).
+    expect(pdfColumns(tabView(rows, {}, stored.filter((id) => id !== "portNotes")))).toEqual(keep);
 
     // That preference lives on the document, so the next export gets the same 8 columns
     // without the user redoing anything in the preview.

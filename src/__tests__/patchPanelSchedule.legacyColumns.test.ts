@@ -14,6 +14,7 @@ import { describe, it, expect } from "vitest";
 import {
   computePatchPanelSchedule,
   resolvePatchPanelHiddenColumns,
+  storedPatchPanelHiddenColumns,
   PATCH_PANEL_LEGACY_COLUMN_IDS,
 } from "../patchPanelSchedule";
 import type { SchematicNode, ConnectionEdge } from "../types";
@@ -113,15 +114,31 @@ describe("patch panel schedule — single-face column visibility (#311)", () => 
 
   it("an explicit empty preference means show everything, and beats the default", () => {
     const rows = computePatchPanelSchedule([passthroughPanelNode("pp-1", "PP-01", 8)], []);
-    expect(resolvePatchPanelHiddenColumns(rows, []).size).toBe(0);
+    expect(resolvePatchPanelHiddenColumns(rows, storedPatchPanelHiddenColumns([])).size).toBe(0);
+  });
+
+  it("a preference saved before Port Notes existed leaves it hidden and is otherwise untouched (#484)", () => {
+    const rows = computePatchPanelSchedule([passthroughPanelNode("pp-1", "PP-01", 8)], []);
+    const old = Object.freeze(["gender", "snake"]) as string[];
+    expect([...resolvePatchPanelHiddenColumns(rows, old)]).toEqual(["gender", "snake", "portNotes"]);
+    // An untouched table shows it.
+    expect(resolvePatchPanelHiddenColumns(rows, undefined).has("portNotes")).toBe(false);
+  });
+
+  it("remembers Port Notes once the user turns it on or off (#484)", () => {
+    const rows = computePatchPanelSchedule([passthroughPanelNode("pp-1", "PP-01", 8)], []);
+    for (const hidden of [["gender"], ["gender", "portNotes"], []]) {
+      const stored = storedPatchPanelHiddenColumns(hidden);
+      expect([...resolvePatchPanelHiddenColumns(rows, stored)]).toEqual(hidden);
+    }
   });
 
   it("an explicit partial preference is used verbatim, in both directions", () => {
     const passthroughRows = computePatchPanelSchedule([passthroughPanelNode("pp-1", "PP-01", 8)], []);
-    expect([...resolvePatchPanelHiddenColumns(passthroughRows, ["gender"])]).toEqual(["gender"]);
+    expect([...resolvePatchPanelHiddenColumns(passthroughRows, storedPatchPanelHiddenColumns(["gender"]))]).toEqual(["gender"]);
 
     const legacyRows = computePatchPanelSchedule([legacyPanelNode("pp-2", "ST Fiber Bulkhead")], []);
-    expect([...resolvePatchPanelHiddenColumns(legacyRows, ["gender"])]).toEqual(["gender"]);
+    expect([...resolvePatchPanelHiddenColumns(legacyRows, storedPatchPanelHiddenColumns(["gender"]))]).toEqual(["gender"]);
   });
 
   it("hides nothing for an empty report", () => {
