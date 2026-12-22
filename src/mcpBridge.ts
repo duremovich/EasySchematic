@@ -1137,6 +1137,9 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 // ---------------------------------------------------------------------------
 // Connection controller — a singleton driven by the useMcpBridge() hook.
 // ---------------------------------------------------------------------------
+/** How often the tab retries after a pairing refusal or a failed server proof. */
+export const PAIRING_RETRY_MS = 30_000;
+
 export class BridgeController {
   /** The tab waits a bit longer than the server's own handshake limit, so the
    *  server's verdict normally arrives first. Overridable for tests. */
@@ -1153,8 +1156,12 @@ export class BridgeController {
     typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}`;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private backoffMs = 1000;
-  /** Set when pairing was refused (bad token / superseded) so we stop retrying. */
+  /** Set when retrying can't help (no WebCrypto) or another tab took the connection. */
   private halted = false;
+  /** Why we halted: "superseded" resumes when this window is used again; "fatal" never does. */
+  private haltReason: "superseded" | "fatal" | null = null;
+  private connected = false;
+  private wakeListening = false;
 
   /** (Re)start with the latest settings. Idempotent for unchanged inputs. */
   start(token: string, port: number) {
@@ -1166,12 +1173,43 @@ export class BridgeController {
     this.token = token;
     this.port = port || DEFAULT_BRIDGE_PORT;
     this.halted = false;
+    this.haltReason = null;
+    this.backoffMs = 1000;
+    this.listenForWake(true);
+    this.connect();
+  }
+
+  /**
+   * Coming back to this window reconnects at once instead of waiting out a backoff that
+   * a hidden tab's throttled timers may have stretched to minutes. It also reclaims the
+   * connection after "Another tab took the AI connection": the window in use gets it.
+   */
+  private readonly wake = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (!this.enabled || this.connected || this.haltReason === "fatal") return;
+    if (this.ws && !this.halted) return; // an attempt is already in flight
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.halted = false;
+    this.haltReason = null;
     this.backoffMs = 1000;
     this.connect();
+  };
+
+  private listenForWake(on: boolean) {
+    if (typeof window === "undefined" || on === this.wakeListening) return;
+    this.wakeListening = on;
+    const f = on ? "addEventListener" : "removeEventListener";
+    window[f]("focus", this.wake);
+    document[f]("visibilitychange", this.wake);
   }
 
   stop() {
     this.enabled = false;
+    this.connected = false;
+    this.listenForWake(false);
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -1188,10 +1226,15 @@ export class BridgeController {
     setStatus("off");
   }
 
-  private scheduleReconnect() {
+  /** `delayMs` overrides the backoff (pairing problems retry slowly, see PAIRING_RETRY_MS). */
+  private scheduleReconnect(delayMs?: number) {
     if (!this.enabled || this.halted) return;
-    this.reconnectTimer = setTimeout(() => this.connect(), this.backoffMs);
-    this.backoffMs = Math.min(this.backoffMs * 2, 15000);
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delayMs ?? this.backoffMs);
+    if (delayMs === undefined) this.backoffMs = Math.min(this.backoffMs * 2, 15000);
   }
 
   /**
@@ -1204,6 +1247,7 @@ export class BridgeController {
     if (!this.enabled || this.halted) return;
     if (!hasWebCrypto()) {
       this.halted = true;
+      this.haltReason = "fatal";
       setStatus("error", "The AI connection needs a secure page: open EasySchematic over https, or on localhost.");
       return;
     }
@@ -1222,9 +1266,12 @@ export class BridgeController {
     const nonce = newNonce();
     let stage: "hello" | "verifying" | "awaiting_ack" | "connected" = "hello";
 
-    // Drop this socket with a status message: halt for a refusal or a failed proof
-    // (retrying can't fix it), otherwise retry with backoff.
-    const abandon = (detail: string, halt: boolean) => {
+    // Drop this socket with a status message. A refusal or failed proof means the program
+    // on the port isn't (yet) a matching server: several MCP clients on one PC hand the
+    // port between their servers as sessions start and end, and the next owner may well
+    // match. Retry slowly instead of stopping for good. Retrying leaks nothing: the tab
+    // only proves itself to a server that proved itself first.
+    const abandon = (detail: string, slow: boolean) => {
       clearTimeout(timer);
       ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
       try {
@@ -1234,9 +1281,8 @@ export class BridgeController {
       }
       if (this.ws !== ws) return;
       this.ws = null;
-      if (halt) this.halted = true;
-      setStatus("error", detail);
-      if (!halt) this.scheduleReconnect();
+      setStatus("error", slow ? `${detail} Retrying every ${PAIRING_RETRY_MS / 1000} s.` : detail);
+      this.scheduleReconnect(slow ? PAIRING_RETRY_MS : undefined);
     };
     const notBridge = `Something on port ${port} answered, but not as the EasySchematic MCP server.`;
     const timer = setTimeout(() => {
@@ -1262,7 +1308,9 @@ export class BridgeController {
       if (stage === "connected") {
         if (msg.type === "superseded") {
           this.halted = true;
-          setStatus("error", "Another tab took the AI connection.");
+          this.haltReason = "superseded";
+          this.connected = false;
+          setStatus("error", "Another tab took the AI connection. Click in this window to take it back.");
         } else if (msg.type === "command") {
           await this.runCommand(ws, msg as unknown as CommandMessage);
         }
@@ -1298,6 +1346,7 @@ export class BridgeController {
       if ((stage === "hello" || stage === "awaiting_ack") && msg.type === "hello_ack") {
         if (msg.ok === true && stage === "awaiting_ack") {
           stage = "connected";
+          this.connected = true;
           clearTimeout(timer);
           this.backoffMs = 1000;
           setStatus("connected", msg.weakToken === true ? WEAK_TOKEN_TEXT : undefined);
@@ -1320,7 +1369,10 @@ export class BridgeController {
 
     ws.onclose = () => {
       clearTimeout(timer);
-      if (this.ws === ws) this.ws = null;
+      if (this.ws === ws) {
+        this.ws = null;
+        this.connected = false;
+      }
       if (this.enabled && !this.halted) {
         setStatus("connecting", "Reconnecting…");
         this.scheduleReconnect();
