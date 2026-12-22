@@ -93,9 +93,14 @@ node dist/index.js`}</code>
       </p>
 
       <p>
-        If the status shows an error instead, the message says what to do:
+        If the status shows something else, here is what to do:
       </p>
       <ul>
+        <li>
+          <em>“Reconnecting…”</em> that never turns into <em>Connected</em> — the
+          server isn't running, or it doesn't allow the address you open
+          EasySchematic at (<code>EASYSCHEMATIC_MCP_ORIGINS</code>, step 3).
+        </li>
         <li>
           <em>“Pairing failed”</em> — the token in Preferences doesn't match the
           one the server printed. Copy it again. If it already matches, another
@@ -132,16 +137,26 @@ node dist/index.js`}</code>
       </p>
 
       <pre>
-        <code>{`claude mcp add easyschematic -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js`}</code>
+        <code>{`claude mcp add easyschematic --env EASYSCHEMATIC_MCP_ORIGINS=https://easyschematic.live -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js`}</code>
       </pre>
 
       <p>
-        To give every copy the same pairing token (see above), pass it as an
-        environment variable when you register the server:
+        <code>EASYSCHEMATIC_MCP_ORIGINS</code> is the address you open EasySchematic
+        at. By default the server only accepts an editor running on{" "}
+        <code>localhost</code>, so without this setting easyschematic.live can't
+        connect. To allow more than one address, separate them with commas, for
+        example{" "}
+        <code>https://easyschematic.live,https://beta.easyschematic.live</code>.
+      </p>
+
+      <p>
+        To give every copy the same pairing token (see above), pass it the same
+        way. Keep the name <code>easyschematic</code> before the first{" "}
+        <code>--env</code>, or the command fails:
       </p>
 
       <pre>
-        <code>{`claude mcp add --env EASYSCHEMATIC_MCP_TOKEN=pick-a-long-random-string easyschematic -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js`}</code>
+        <code>{`claude mcp add easyschematic --env EASYSCHEMATIC_MCP_ORIGINS=https://easyschematic.live --env EASYSCHEMATIC_MCP_TOKEN=pick-a-long-random-string -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js`}</code>
       </pre>
 
       <p>
@@ -257,9 +272,10 @@ node dist/index.js`}</code>
         to, or takes instructions from, a program that can't prove it has it, and
         tells it nothing about you or your schematic. If you set your own token,
         make it long and random (EasySchematic warns under its status if it's
-        short). If you self-host EasySchematic on
-        a non-localhost address, set <code>EASYSCHEMATIC_MCP_ORIGINS</code> on the
-        server to allow that origin.
+        short). The server
+        only accepts an editor on <code>localhost</code> or at an address listed in{" "}
+        <code>EASYSCHEMATIC_MCP_ORIGINS</code> (see step 3), so add your own address
+        there if you self-host.
       </div>
     </>
   );

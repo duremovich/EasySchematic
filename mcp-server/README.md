@@ -53,7 +53,7 @@ on. If the port is already taken, it says so instead (see *More than one instanc
 |----------|---------|---------|
 | `EASYSCHEMATIC_MCP_PORT` | `8765` | WebSocket port (must match the app's setting). |
 | `EASYSCHEMATIC_MCP_TOKEN` | random | Fixed pairing token (otherwise a new one each run). Use a long random value; under 16 characters, the server logs a warning and the editor shows one under its status. |
-| `EASYSCHEMATIC_MCP_ORIGINS` | — | Comma-separated extra allowed Origins for self-hosted editors on a non-localhost domain. |
+| `EASYSCHEMATIC_MCP_ORIGINS` | — | Comma-separated addresses the editor may connect from, besides localhost. Set it to `https://easyschematic.live` to use the hosted editor, or to your own domain if you self-host. |
 
 ### More than one instance
 
@@ -117,15 +117,21 @@ connection; an earlier tab shows *Not connected*.
 Add the server to your MCP config so Claude can attach to it, e.g.:
 
 ```bash
-claude mcp add easyschematic -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js
+claude mcp add easyschematic --env EASYSCHEMATIC_MCP_ORIGINS=https://easyschematic.live -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js
 ```
+
+`EASYSCHEMATIC_MCP_ORIGINS` is the address you open the editor at; without it only an
+editor on localhost can connect.
 
 If your client may start more than one instance (see *More than one instance*),
 give them all the same token when you register:
 
 ```bash
-claude mcp add --env EASYSCHEMATIC_MCP_TOKEN=pick-a-long-random-string easyschematic -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js
+claude mcp add easyschematic --env EASYSCHEMATIC_MCP_ORIGINS=https://easyschematic.live --env EASYSCHEMATIC_MCP_TOKEN=pick-a-long-random-string -- node /absolute/path/to/EasySchematic/mcp-server/dist/index.js
 ```
+
+Keep the server name before the first `--env`: it takes several values, so a name after
+it is read as another variable and the command fails.
 
 Then ask Claude things like *“search for a 4K display, add it, and connect the
 laptop's HDMI output to it.”*
