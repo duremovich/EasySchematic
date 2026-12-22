@@ -26,6 +26,7 @@
     "cad"
   ],
   "scripts": {
+    "predev": "npm run generate-fallback -- --skip-types",
     "dev": "vite",
     "generate-fallback": "npx tsx api/seed/generate-fallback.ts",
     "build": "npm run generate-fallback && tsc -b && vite build",
