@@ -79,6 +79,15 @@ describe("computeCableSchedule cable-ID format", () => {
     expect(ids(rows)).toEqual(["N07", "N0012", "N13"]);
   });
 
+  it("continues from stored IDs whose built-in prefix ends in a digit (PL1/PL2/PL3)", () => {
+    const { nodes, edges } = scene(
+      ["power-l1", "power-l1", "power-l2", "power-l2", "power-l3", "power-l3", "power-neutral", "power-neutral"],
+      ["PL1001", undefined, "PL2001", undefined, "PL3001", undefined, "PN001", undefined],
+    );
+    const rows = computeCableSchedule(nodes, edges, "type-prefix");
+    expect(ids(rows)).toEqual(["PL1001", "PL1002", "PL2001", "PL2002", "PL3001", "PL3002", "PN001", "PN002"]);
+  });
+
   it("ignores invalid prefixes (falls back to the built-in letter)", () => {
     const { nodes, edges } = scene(["ethernet"]);
     const rows = computeCableSchedule(nodes, edges, { scheme: "type-prefix", prefixes: { ethernet: "n1" } });

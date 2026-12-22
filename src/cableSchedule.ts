@@ -209,6 +209,7 @@ export function computeCableSchedule(
   // Generated numbers must therefore never collide with a stored ID, and must not
   // recycle a deleted cable's number into a gap: each prefix continues from the highest
   // number in use (max+1), whether that number came from generation or a user edit.
+  const fmt = resolveNaming(naming);
   const usedNumbers = new Map<string, number>();
   const noteUsed = (prefix: string, n: number) => {
     if (n > (usedNumbers.get(prefix) ?? 0)) usedNumbers.set(prefix, n);
@@ -216,8 +217,18 @@ export function computeCableSchedule(
   for (const c of connections) {
     const m = c.storedCableId?.match(/^([A-Z]+)(\d+)$/);
     if (m) noteUsed(m[1], Number(m[2]));
+    // Some built-in prefixes end in a digit (PL1/PL2/PL3, RS5, A5…), so the
+    // letters/digits split above reads PL1001 as prefix "PL", number 1001 and
+    // the PL1 counter never advances — the next cable duplicates PL1001.
+    // Also note the number under this cable's own effective prefix.
+    const prefix = fmt.scheme === "type-prefix"
+      ? normalizeCableIdPrefix(fmt.prefixes[c.rawSignalType]) ?? cablePrefix(c.rawSignalType)
+      : fmt.sequentialPrefix;
+    const rest = c.storedCableId?.startsWith(prefix)
+      ? c.storedCableId.slice(prefix.length)
+      : undefined;
+    if (rest && /^\d+$/.test(rest)) noteUsed(prefix, Number(rest));
   }
-  const fmt = resolveNaming(naming);
   const nextId = (prefix: string): string => {
     const n = (usedNumbers.get(prefix) ?? 0) + 1;
     noteUsed(prefix, n);
