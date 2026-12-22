@@ -10,7 +10,7 @@
  * (install_card_batch, place_device_in_rack_batch), and the four Ship-10 "room edit"
  * tools (move_room, resize_room, delete_room, rename_room), and the "tidy and check" tools
  * (set_connection_properties, stub_connections, capture_screenshot), and the "cable ID"
- * tools (set_cable_id_format, renumber_cable_ids). Each entry is a plain JSON-Schema tool
+ * tools (set_cable_id_format, renumber_cable_ids), and set_room_lock. Each entry is a plain JSON-Schema tool
  * definition; the call is relayed verbatim to the editor over the bridge, which validates
  * and executes it against the live store.
  *
@@ -247,7 +247,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "move_room",
     description:
-      "Move a room on the canvas. Its contents travel with it (their positions are room-relative and unchanged). x and y are the room's new top-left position in the same coordinate space get_schematic reports (canvas coordinates, or relative to the parent room when the room is nested), snapped to the grid. Devices that end up inside the moved room are absorbed into it and listed in absorbedDeviceIds (their coordinates become room-relative — re-read them before reusing old positions); ones that fall out are listed in detachedDeviceIds. Locked rooms are refused — unlock the room in the editor first.",
+      "Move a room on the canvas. Its contents travel with it (their positions are room-relative and unchanged). x and y are the room's new top-left position in the same coordinate space get_schematic reports (canvas coordinates, or relative to the parent room when the room is nested), snapped to the grid. Devices that end up inside the moved room are absorbed into it and listed in absorbedDeviceIds (their coordinates become room-relative — re-read them before reusing old positions); ones that fall out are listed in detachedDeviceIds. Refused if the room is locked, contains a locked room, or would overlap one.",
     inputSchema: {
       type: "object",
       properties: {
@@ -262,7 +262,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "resize_room",
     description:
-      "Resize a room. Both width and height are required (a resize always sets both; minimums 200x150, same as the editor's resizer). Children whose centers fall outside the new bounds are released at absolute canvas positions and listed in detachedDeviceIds — re-read them before reusing old coordinates. Locked rooms are refused — unlock the room in the editor first.",
+      "Resize a room. Both width and height are required (a resize always sets both; minimums 200x150, same as the editor's resizer). Children whose centers fall outside the new bounds are released at absolute canvas positions and listed in detachedDeviceIds — re-read them before reusing old coordinates. Locked rooms are refused, and so is a size overlapping one.",
     inputSchema: {
       type: "object",
       properties: {
@@ -277,7 +277,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "delete_room",
     description:
-      "Delete a room. mode \"keep-children\" is the editor's Delete Room: the room goes, its contents survive and are released at absolute canvas positions (listed in releasedIds — their coordinates changed, re-read them). mode \"with-children\" is the editor's Delete Room & Contents: the room and everything nested inside it are deleted (listed in deletedIds). Connections between surviving Devices are kept; Connections to deleted Devices go with them. Locked rooms are refused (unlike the editor, the assistant may not delete a locked room — unlock it in the editor first), and \"with-children\" is also refused when a locked room is nested inside.",
+      "Delete a room. mode \"keep-children\" is the editor's Delete Room: the room goes, its contents survive and are released at absolute canvas positions (listed in releasedIds — their coordinates changed, re-read them). mode \"with-children\" is the editor's Delete Room & Contents: the room and everything nested inside it are deleted (listed in deletedIds). Connections between surviving Devices are kept; Connections to deleted Devices go with them. Locked rooms are refused; \"with-children\" is also refused when a locked room is nested inside, or when it would delete a connection with an end in one.",
     inputSchema: {
       type: "object",
       properties: {
@@ -295,7 +295,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "rename_room",
     description:
-      "Rename a room. The label is trimmed on the way in (same as renaming in the editor); renaming to the same name is a reported no-op. Works on locked rooms too.",
+      "Rename a room. The label is trimmed on the way in (same as renaming in the editor); renaming to the same name is a reported no-op. Locked rooms are refused.",
     inputSchema: {
       type: "object",
       properties: {
@@ -303,6 +303,20 @@ export const TOOLS: ToolDef[] = [
         label: { type: "string", description: "The room's new name, shown on the canvas." },
       },
       required: ["roomId", "label"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_room_lock",
+    description:
+      "Lock or unlock a room (one undo step; no change if it is already that way). Refused unless the user has turned on \"Let the assistant change locked rooms\" in Preferences > AI (Beta) — get_schematic reports that as canEditLockedRooms. While it is on, the other tools work in locked rooms without unlocking them, so only change a lock when the user asks for it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string", description: "The room id (from get_schematic or create_room)." },
+        locked: { type: "boolean", description: "true to lock the room, false to unlock it." },
+      },
+      required: ["roomId", "locked"],
       additionalProperties: false,
     },
   },

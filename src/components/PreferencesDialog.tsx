@@ -215,6 +215,8 @@ export default function PreferencesDialog({ onClose }: { onClose: () => void }) 
   const setMcpToken = useSchematicStore((s) => s.setMcpBridgeToken);
   const mcpPort = useSchematicStore((s) => s.mcpBridgePort);
   const setMcpPort = useSchematicStore((s) => s.setMcpBridgePort);
+  const mcpEditLockedRooms = useSchematicStore((s) => s.mcpEditLockedRooms);
+  const setMcpEditLockedRooms = useSchematicStore((s) => s.setMcpEditLockedRooms);
   const mcpStatus = useSchematicStore((s) => s.mcpBridgeStatus);
   const mcpStatusDetail = useSchematicStore((s) => s.mcpBridgeStatusDetail);
   const [autoRoutePref, setAutoRoutePref] = useState(
@@ -745,6 +747,19 @@ export default function PreferencesDialog({ onClose }: { onClose: () => void }) 
                 </label>
                 <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">
                   Connects this tab to the EasySchematic MCP server running on your computer, so an AI assistant (Claude) can add devices, set properties, and make connections live. Off by default; your drawing is only reachable while this is on.
+                </p>
+
+                <label className="flex items-center justify-between py-1 mt-3 cursor-pointer">
+                  <span className="text-xs text-[var(--color-text)]">Let the assistant change locked rooms</span>
+                  <input
+                    type="checkbox"
+                    checked={mcpEditLockedRooms}
+                    onChange={(e) => setMcpEditLockedRooms(e.target.checked)}
+                    className="cursor-pointer accent-blue-600"
+                  />
+                </label>
+                <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">
+                  While this is off, the assistant can look at a locked room but can’t change it, anything in it, or its connections. Turn it on to let the assistant work in locked rooms, and lock and unlock them. Saved in this browser, not in the schematic.
                 </p>
 
                 <div className="flex items-center justify-between py-1 mt-3">

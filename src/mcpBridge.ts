@@ -18,10 +18,12 @@ import { useReactFlow, type Connection, type ReactFlowInstance } from "@xyflow/r
 import { captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
 import { abortable, runExclusiveCapture } from "./captureGuards";
 import { connectionPatchTargets, sourceLegByLink } from "./connectionMenu";
-import { useSchematicStore } from "./store";
+import { findBestEnclosingRoom, getAbsolutePosition, nodeCenterFromAbsolute, useSchematicStore, type HoldInRoom } from "./store";
 import { CABLE_ID_DIGITS_MAX, CABLE_ID_DIGITS_MIN, normalizeCableIdPrefix } from "./cableIdFormat";
 import { isKnownSignal } from "./typeRegistry";
-import { getPortAbsolutePositions } from "./snapUtils";
+import { estimateDeviceHeight, getPortAbsolutePositions } from "./snapUtils";
+import { estimateDeviceWidth } from "./deviceWidth";
+import { findPortByHandle } from "./portHandles";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates } from "./templateApi";
 import { inferRackForm, inferRackHeightU } from "./rackUtils";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
@@ -75,6 +77,7 @@ import {
   type ResizeRoomParams,
   type DeleteRoomParams,
   type RenameRoomParams,
+  type SetRoomLockParams,
   type PortFace,
 } from "./mcp/protocol";
 import { GRID_SIZE } from "./gridConstants";
@@ -146,12 +149,19 @@ function portSummary(p: Port) {
  *  default` chain the rest of the app uses (snapUtils.nodeRect), so a room whose live
  *  measured size differs from its style isn't misreported; defaults mirror addRoom (400x300). */
 function roomSummary(n: SchematicNode) {
-  const style = (n.style ?? {}) as { width?: number; height?: number };
   return {
     roomId: n.id,
     label: (n.data as { label?: string }).label,
     position: n.position,
     parentId: n.parentId,
+    ...roomSize(n),
+    ...((n.data as { locked?: boolean }).locked ? { locked: true } : {}),
+  };
+}
+
+function roomSize(n: SchematicNode): { width: number; height: number } {
+  const style = (n.style ?? {}) as { width?: number; height?: number };
+  return {
     width: n.measured?.width ?? (n.width as number | undefined) ?? style.width ?? 400,
     height: n.measured?.height ?? (n.height as number | undefined) ?? style.height ?? 300,
   };
@@ -191,18 +201,7 @@ function requireRoom(roomId: string): SchematicNode {
  *  but the grid the rest of the app aligns to (routing, reload snap) is absolute, so
  *  move_room snaps in absolute space via this offset. */
 function roomOriginOffset(room: SchematicNode): { x: number; y: number } {
-  const byId = new Map(st().nodes.map((n) => [n.id, n] as const));
-  let x = 0;
-  let y = 0;
-  let cur = room;
-  while (cur.parentId) {
-    const parent = byId.get(cur.parentId);
-    if (!parent) break;
-    x += parent.position.x;
-    y += parent.position.y;
-    cur = parent;
-  }
-  return { x, y };
+  return room.parentId ? getAbsolutePosition(room.parentId, nodesById()) : { x: 0, y: 0 };
 }
 
 /** Compact view of a device's modular slot, for get_device. `filled` is the quick
@@ -322,6 +321,144 @@ function resolveHandle(node: SchematicNode, portId: string, face: PortFace | und
 }
 
 // ---------------------------------------------------------------------------
+// Locked rooms (#488). For the assistant a locked room is "settled, hands off": it may not
+// change the room, anything in it at any depth, or a connection that reaches into it. The
+// user can lift that in Preferences → AI (Beta). Every check goes through lockOn, the only
+// place that reads the preference. Rack elevations are separate drawings, so racking a
+// device from a locked room is fine.
+// ---------------------------------------------------------------------------
+
+const UNLOCK_HINT = "Ask the user to unlock it (right-click → Unlock Room), or to turn on "
+  + '"Let the assistant change locked rooms" in Preferences → AI (Beta).';
+
+const nodesById = () => new Map(st().nodes.map((n) => [n.id, n] as const));
+
+/** The locked room that `id` is, or sits in at any depth. */
+function lockOn(id: string | undefined, byId = nodesById()): SchematicNode | undefined {
+  if (st().mcpEditLockedRooms) return undefined;
+  const seen = new Set<string>();
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const node = byId.get(id);
+    if (node?.type === "room" && (node.data as { locked?: boolean }).locked) return node;
+    id = node?.parentId;
+  }
+  return undefined;
+}
+
+/** The locked room `node` would belong to with its top-left at `position` (absolute). A device
+ *  dropped there joins the room the next time the editor works out what is inside what. */
+function lockAt(node: SchematicNode, position: { x: number; y: number }, byId = nodesById()): SchematicNode | undefined {
+  const measured = node.measured?.width && node.measured?.height ? node.measured
+    : node.type === "device"
+      ? { width: estimateDeviceWidth(node.data as DeviceData), height: estimateDeviceHeight(node) }
+      : { width: 200, height: 100 }; // addNote's size
+  const center = nodeCenterFromAbsolute({ ...node, measured } as SchematicNode, position);
+  return lockOn(findBestEnclosingRoom(node.id, false, center.x, center.y, st().nodes, byId)?.id, byId);
+}
+
+/** The locked room a device or note is in: by its parent, or by where it sits if it has none.
+ *  Connecting two devices can put an adapter between them, wherever that is; it belongs to
+ *  the connection, so lying over a locked room doesn't make it part of the room. */
+function lockAround(node: SchematicNode, byId = nodesById()): SchematicNode | undefined {
+  if (node.parentId) return lockOn(node.parentId, byId);
+  return (node.data as DeviceData).deviceType === "adapter" ? undefined : lockAt(node, node.position, byId);
+}
+
+/** Room membership is worked out again for every device when any room changes; a locked room
+ *  keeps exactly what it has. */
+const holdLockedRooms: HoldInRoom = (node, toRoomId) => Boolean(lockOn(node.parentId) ?? lockOn(toRoomId));
+
+/** Connections a deletion takes away or changes: ones on the deleted devices, and ones
+ *  patched through them. */
+function connectionsLosing(gone: ReadonlySet<string>): ConnectionEdge[] {
+  return st().edges.filter((e) =>
+    gone.has(e.source) || gone.has(e.target) || e.data?.patchHops?.some((h) => gone.has(h.panelNodeId)));
+}
+
+/** The locked room a connection reaches into, if any. Follows the whole run: both legs of a
+ *  stubbed connection, and on through hidden adapters, which are deleted along with it. */
+function lockOnConnection(edge: ConnectionEdge, byId = nodesById()): SchematicNode | undefined {
+  const { edges, hiddenAdapterNodeIds } = st();
+  const run = new Set([edge]);
+  for (const leg of run) { // grows while iterating
+    const link = leg.data?.linkedConnectionId;
+    if (link) for (const e of edges) if (e.data?.linkedConnectionId === link) run.add(e);
+    for (const end of [leg.source, leg.target]) {
+      const node = byId.get(end);
+      const room = node?.type === "device" ? lockAround(node, byId) : lockOn(end, byId);
+      if (room) return room;
+      if (hiddenAdapterNodeIds.has(end)) {
+        for (const e of edges) if (e.source === end || e.target === end) run.add(e);
+      }
+    }
+  }
+  return undefined;
+}
+
+function isInside(id: string, roomId: string, byId = nodesById()): boolean {
+  const seen = new Set<string>();
+  for (let cur: string | undefined = id; cur && !seen.has(cur); cur = byId.get(cur)?.parentId) {
+    if (cur === roomId) return true;
+    seen.add(cur);
+  }
+  return false;
+}
+
+/** A locked room under `rect` (absolute), other than ones around or inside `roomId`: the
+ *  devices they share would change rooms. */
+function lockUnder(rect: { x: number; y: number; width: number; height: number }, roomId?: string): SchematicNode | undefined {
+  const byId = nodesById();
+  const holds = (outer: string, inner: string) => isInside(inner, outer, byId);
+  return st().nodes.find((n) => {
+    if (n.type !== "room" || !lockOn(n.id, byId)) return false;
+    if (roomId && (holds(roomId, n.id) || holds(n.id, roomId))) return false;
+    const at = getAbsolutePosition(n.id, byId);
+    const size = roomSize(n);
+    return rect.x < at.x + size.width && at.x < rect.x + rect.width
+      && rect.y < at.y + size.height && at.y < rect.y + rect.height;
+  });
+}
+
+/** Throw if `room` (from one of the finders above) is a locked room. `subject` says how the
+ *  request touches it, e.g. `Device "x" is in`. */
+function refuseLocked(room: SchematicNode | undefined, subject: string) {
+  if (room) throw new CommandError(`${subject} room "${room.id}", which is locked. ${UNLOCK_HINT}`);
+}
+
+/** requireDevice for tools that change the device. */
+function requireUnlockedDevice(nodeId: string): SchematicNode {
+  const node = requireDevice(nodeId);
+  refuseLocked(lockAround(node), `Device "${nodeId}" is in`);
+  return node;
+}
+
+/** requireNote for tools that change the note. */
+function requireUnlockedNote(noteId: string): SchematicNode {
+  const node = requireNote(noteId);
+  refuseLocked(lockAround(node), `Note "${noteId}" is in`);
+  return node;
+}
+
+function refuseLockedRoom(roomId: string) {
+  const room = lockOn(roomId);
+  if (room?.id === roomId) throw new CommandError(`Room "${roomId}" is locked. ${UNLOCK_HINT}`);
+  refuseLocked(room, `Room "${roomId}" is inside`);
+}
+
+function refuseLockedConnection(edge: ConnectionEdge) {
+  refuseLocked(lockOnConnection(edge), `Connection "${edge.id}" has an end in`);
+}
+
+/** Refuse a deletion that would take a connection reaching into a locked room with it. */
+function refuseLosingLockedConnections(edges: ConnectionEdge[], what: string) {
+  const byId = nodesById();
+  for (const edge of edges) {
+    refuseLocked(lockOnConnection(edge, byId), `${what} would remove or change connection "${edge.id}", which has an end in`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Shared cores — one device / one connection. Used by both the singular tools and
 // the batch tools (add_devices / connect_devices_batch), so the two stay identical.
 // Each throws CommandError on failure.
@@ -332,6 +469,12 @@ function addDeviceCore(spec: AddDeviceParams, templates: DeviceTemplate[]) {
   const tpl = resolveTemplate(templateId, templates);
   if (!tpl) throw new CommandError(`No template found for "${templateId}". Use search_templates first.`);
   const position = { x: x ?? 0, y: y ?? 0 };
+  // Any overlap counts: the template only gives a rough size for the device it becomes.
+  const size = {
+    width: estimateDeviceWidth(tpl as unknown as DeviceData),
+    height: estimateDeviceHeight({ data: tpl } as unknown as SchematicNode),
+  };
+  refuseLocked(lockUnder({ ...position, ...size }), `A device at (${position.x}, ${position.y}) would overlap`);
   const before = new Set(st().nodes.map((n) => n.id));
   st().addDevice(tpl, position);
   const added = st().nodes.find((n) => !before.has(n.id));
@@ -346,6 +489,7 @@ function addDeviceCore(spec: AddDeviceParams, templates: DeviceTemplate[]) {
 function connectDevicesCore(p: ConnectDevicesParams) {
   const sourceNode = requireDevice(p.sourceNodeId);
   const targetNode = requireDevice(p.targetNodeId);
+  for (const n of [sourceNode, targetNode]) refuseLocked(lockAround(n), `Device "${n.id}" is in`);
   const sourceHandle = resolveHandle(sourceNode, p.sourcePortId, p.sourceFace);
   const targetHandle = resolveHandle(targetNode, p.targetPortId, p.targetFace);
   const connection: Connection = {
@@ -390,7 +534,7 @@ function connectDevicesCore(p: ConnectDevicesParams) {
  *  structural swapCard, then re-reads to confirm. Throws CommandError on any failure. */
 function installCardCore(p: InstallCardParams) {
   const { deviceId, slotId, cardTemplateId } = p;
-  const device = requireDevice(deviceId);
+  const device = requireUnlockedDevice(deviceId);
   const slot = requireSlot(device, slotId);
   // Refuse to overwrite a filled slot: swapCard would replace the card and drop its
   // ports + connected connections. Make the AI remove_card first so that loss is
@@ -537,37 +681,6 @@ function placeDeviceInRackCore(p: PlaceDeviceInRackParams) {
     heightU,
     halfRackSide: preferredHalfRackSide,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Connection tools support
-// ---------------------------------------------------------------------------
-
-/** The locked room a connection reaches into, if any: a device (or stub tag) at either
- *  end, on either leg of a stubbed connection, sits in it at any depth. */
-function lockedRoomOf(edge: ConnectionEdge): SchematicNode | undefined {
-  const byId = new Map(st().nodes.map((n) => [n.id, n] as const));
-  const link = edge.data?.linkedConnectionId;
-  const legs = link ? st().edges.filter((e) => e.data?.linkedConnectionId === link) : [edge];
-  for (const leg of legs) {
-    for (const end of [leg.source, leg.target]) {
-      const seen = new Set<string>();
-      let id = byId.get(end)?.parentId;
-      while (id && !seen.has(id)) {
-        seen.add(id);
-        const parent = byId.get(id);
-        if (parent?.type === "room" && (parent.data as { locked?: boolean }).locked) return parent;
-        id = parent?.parentId;
-      }
-    }
-  }
-  return undefined;
-}
-
-/** Same rule as delete_room: for the assistant, a locked room is "settled, hands off". */
-function lockedConnectionError(connectionId: string, room: SchematicNode): string {
-  return `Connection "${connectionId}" has an end in room "${room.id}", which is locked. `
-    + "Unlock it in the editor (right-click → Unlock Room) first.";
 }
 
 // ---------------------------------------------------------------------------
@@ -772,6 +885,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
       connectionCount: connections.length,
       roomCount: rooms.length,
       noteCount: notes.length,
+      canEditLockedRooms: st().mcpEditLockedRooms,
       devices,
       connections,
       rooms,
@@ -838,7 +952,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   set_device_property: (params) => {
     const { nodeId, properties } = params as unknown as SetDevicePropertyParams;
-    requireDevice(nodeId);
+    requireUnlockedDevice(nodeId);
     if (!properties || typeof properties !== "object") {
       throw new CommandError("properties must be an object.");
     }
@@ -858,16 +972,25 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   delete_device: (params) => {
     const { nodeId } = params as unknown as DeleteDeviceParams;
-    requireDevice(nodeId);
+    requireUnlockedDevice(nodeId);
+    refuseLosingLockedConnections(
+      connectionsLosing(new Set([nodeId])),
+      `Deleting device "${nodeId}"`,
+    );
     st().deleteNode(nodeId);
     return { deleted: true, nodeId };
   },
 
   move_device: (params) => {
     const { nodeId, x, y } = params as unknown as MoveDeviceParams;
-    requireDevice(nodeId);
+    const device = requireUnlockedDevice(nodeId);
     const pos = validatePosition(x, y);
     if (!pos.ok) throw new CommandError(pos.error);
+    const parent = roomOriginOffset(device);
+    refuseLocked(
+      lockAt(device, { x: pos.position.x + parent.x, y: pos.position.y + parent.y }),
+      `Position (${pos.position.x}, ${pos.position.y}) is in`,
+    );
     st().moveDevice(nodeId, pos.position);
     return { nodeId, position: pos.position };
   },
@@ -877,6 +1000,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     if (!connectionId) throw new CommandError("connectionId is required.");
     const plan = planConnectionRemoval(st().edges, connectionId);
     if (!plan.ok) throw new CommandError(plan.error);
+    refuseLockedConnection(st().edges.find((e) => e.id === plan.removeId)!);
     const { removedStubLinks, removedHiddenAdapters } = st().deleteConnection(plan.removeId);
     // Deleting one half of a stubbed connection takes the other half and both stub
     // labels with it (#318), and a connection through a hidden adapter takes the adapter
@@ -918,9 +1042,10 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     if (!pos.ok) throw new CommandError(pos.error);
     const size = validateRoomSize(width, height);
     if (!size.ok) throw new CommandError(size.error);
+    refuseLocked(lockUnder({ ...pos.position, width: 400, height: 300, ...size.size }), "The new room would overlap");
     const beforeRooms = new Set(st().nodes.filter((n) => n.type === "room").map((n) => n.id));
     const beforeParents = new Map(deviceNodes().map((n) => [n.id, n.parentId] as const));
-    st().addRoom(label, pos.position, size.size);
+    st().addRoom(label, pos.position, size.size, { hold: holdLockedRooms });
     const room = st().nodes.find((n) => n.type === "room" && !beforeRooms.has(n.id));
     if (!room) throw new CommandError("Room was not created (no new room node appeared).");
     // addRoom runs reparentAllDevices, which pulls any existing devices that now fall
@@ -941,10 +1066,11 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   place_device_in_room: (params) => {
     const { deviceId, roomId, x, y } = params as unknown as PlaceDeviceInRoomParams;
-    requireDevice(deviceId);
+    requireUnlockedDevice(deviceId);
     const room = st().nodes.find((n) => n.id === roomId);
     if (!room) throw new CommandError(`No room found with id "${roomId}".`);
     if (room.type !== "room") throw new CommandError(`Node "${roomId}" is not a room.`);
+    refuseLockedRoom(roomId);
     let rel = { x: 16, y: 16 };
     if (x !== undefined || y !== undefined) {
       const pos = validatePosition(x, y);
@@ -971,19 +1097,10 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     const { roomId, x, y } = params as unknown as MoveRoomParams;
     const room = requireRoom(roomId);
     // Mirrors the UI: a locked room is not draggable (toggleRoomLock sets
-    // draggable:false), so the bridge refuses too. Delete/rename stay available —
-    // the editor's context menu and double-click rename have no lock gate.
-    if ((room.data as { locked?: boolean }).locked) {
-      throw new CommandError(
-        `Room "${roomId}" is locked. Unlock it in the editor (right-click → Unlock Room) first.`,
-      );
-    }
+    // draggable:false), so the bridge refuses too.
+    refuseLockedRoom(roomId);
     const pos = validatePosition(x, y);
     if (!pos.ok) throw new CommandError(pos.error);
-    const before = new Map(deviceNodes().map((n) => [n.id, n.parentId ?? null] as const));
-    // The same gesture the UI's room drag makes (App.tsx onNodeDragStart/Stop):
-    // snapshot at gesture start, mutate silently, flush the undo step at the end.
-    st().setPendingUndoSnapshot();
     // Snap in ABSOLUTE space: a nested room's position is parent-relative, but the
     // grid the rest of the app aligns to is absolute (same concern the drag path's
     // snapRoomChildrenToGrid comment describes).
@@ -992,6 +1109,19 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
       x: Math.round((pos.position.x + off.x) / GRID_SIZE) * GRID_SIZE - off.x,
       y: Math.round((pos.position.y + off.y) / GRID_SIZE) * GRID_SIZE - off.y,
     };
+    // Whatever is inside travels with the room.
+    refuseLocked(
+      st().nodes.find((n) => n.type === "room" && isInside(n.id, roomId) && lockOn(n.id)),
+      `Moving room "${roomId}" would also move`,
+    );
+    refuseLocked(
+      lockUnder({ x: snapped.x + off.x, y: snapped.y + off.y, ...roomSize(room) }, roomId),
+      `Room "${roomId}" would overlap`,
+    );
+    const before = new Map(deviceNodes().map((n) => [n.id, n.parentId ?? null] as const));
+    // The same gesture the UI's room drag makes (App.tsx onNodeDragStart/Stop):
+    // snapshot at gesture start, mutate silently, flush the undo step at the end.
+    st().setPendingUndoSnapshot();
     useSchematicStore.setState({
       nodes: st().nodes.map((n) => (n.id === roomId ? { ...n, position: snapped } : n)),
     });
@@ -999,7 +1129,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     // inside the moved room become its children (coords rewritten room-relative),
     // ones that fell out get unparented. The room's own children already travelled
     // with it via relative coords.
-    st().reparentAllDevices({ skipUndo: true });
+    st().reparentAllDevices({ skipUndo: true, hold: holdLockedRooms });
     // An off-grid origin would knock every child off the absolute grid — the same
     // correction the drag path applies.
     st().snapRoomChildrenToGrid(roomId);
@@ -1018,11 +1148,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     const { roomId, width, height } = params as unknown as ResizeRoomParams;
     const room = requireRoom(roomId);
     // Mirrors the UI: the room resizer is hidden on locked rooms (RoomNode.tsx).
-    if ((room.data as { locked?: boolean }).locked) {
-      throw new CommandError(
-        `Room "${roomId}" is locked. Unlock it in the editor (right-click → Unlock Room) first.`,
-      );
-    }
+    refuseLockedRoom(roomId);
     // Unlike create_room (optional pair, defaults 400x300), a resize always sets both.
     if (width === undefined || height === undefined) {
       throw new CommandError("width and height are both required for resize_room.");
@@ -1033,6 +1159,13 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     // Hoisted to a const: TS narrowing of size.size doesn't survive into the map
     // closure below.
     const newSize = size.size;
+    const off = roomOriginOffset(room);
+    const old = roomSize(room);
+    const grows = newSize.width > old.width || newSize.height > old.height;
+    if (grows) refuseLocked(
+      lockUnder({ x: room.position.x + off.x, y: room.position.y + off.y, ...newSize }, roomId),
+      `Room "${roomId}" would overlap`,
+    );
     const before = new Map(deviceNodes().map((n) => [n.id, n.parentId ?? null] as const));
     // The same gesture the UI's resizer drag makes: snapshot at gesture start, write
     // the size silently — onRoomResizeEnd's own pushUndo then consumes the pending
@@ -1059,7 +1192,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     // The resizer's commit (RoomNode.tsx handleResizeEnd → store.onRoomResizeEnd):
     // reparent membership — children pushed out detach at absolute positions — and
     // re-align children onto the absolute grid.
-    st().onRoomResizeEnd(roomId);
+    st().onRoomResizeEnd(roomId, { hold: holdLockedRooms });
     // onRoomResizeEnd's reparent/snap save only when they had updates; the new size
     // itself must persist regardless (a hand drag saves via onNodesChange).
     st().saveToLocalStorage();
@@ -1071,15 +1204,11 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   delete_room: (params) => {
     const { roomId, mode } = params as unknown as DeleteRoomParams;
-    const room = requireRoom(roomId);
+    requireRoom(roomId);
     // Stricter than the editor on purpose (#452 review): a human can still delete a
     // locked room from its context menu, but for the assistant "locked" means
-    // "settled — hands off". Only rename_room works on a locked room.
-    if ((room.data as { locked?: boolean }).locked) {
-      throw new CommandError(
-        `Room "${roomId}" is locked. Unlock it in the editor (right-click → Unlock Room) first.`,
-      );
-    }
+    // "settled — hands off".
+    refuseLockedRoom(roomId);
     if (mode !== "keep-children" && mode !== "with-children") {
       throw new CommandError(
         'mode is required: "keep-children" (the editor\'s Delete Room — contents ' +
@@ -1112,14 +1241,18 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     // A locked room nested inside is protected too: deleting the parent "& Contents"
     // would take it with it.
     const lockedInside = st().nodes.find(
-      (n) => n.id !== roomId && toDelete.has(n.id) && n.type === "room" && (n.data as { locked?: boolean }).locked,
+      (n) => n.id !== roomId && toDelete.has(n.id) && n.type === "room" && lockOn(n.id),
     );
     if (lockedInside) {
       throw new CommandError(
-        `Room "${roomId}" contains locked room "${lockedInside.id}". Unlock it in the editor first, ` +
-          'or use mode "keep-children" to delete only the outer room.',
+        `Room "${roomId}" contains locked room "${lockedInside.id}". ${UNLOCK_HINT} ` +
+          'Or use mode "keep-children" to delete only the outer room.',
       );
     }
+    refuseLosingLockedConnections(
+      connectionsLosing(toDelete),
+      `Deleting room "${roomId}" and its contents`,
+    );
     st().deleteNodeAndChildren(roomId);
     return { deleted: true, roomId, mode, deletedIds: [...toDelete] };
   },
@@ -1127,6 +1260,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
   rename_room: (params) => {
     const { roomId, label } = params as unknown as RenameRoomParams;
     const room = requireRoom(roomId);
+    refuseLockedRoom(roomId);
     if (typeof label !== "string" || label.trim() === "") {
       throw new CommandError("label is required (a non-empty room name).");
     }
@@ -1140,6 +1274,22 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     return { roomId, label: trimmed, changed: true };
   },
 
+  set_room_lock: (params) => {
+    const { roomId, locked } = (params ?? {}) as unknown as SetRoomLockParams;
+    const room = requireRoom(roomId);
+    if (typeof locked !== "boolean") throw new CommandError("locked must be true or false.");
+    // Otherwise unlocking would be a way around every other check.
+    if (!st().mcpEditLockedRooms) {
+      throw new CommandError(
+        "The assistant may not lock or unlock rooms. Ask the user to do it (right-click the room), or to turn on "
+          + '"Let the assistant change locked rooms" in Preferences → AI (Beta).',
+      );
+    }
+    const changed = Boolean((room.data as { locked?: boolean }).locked) !== locked;
+    if (changed) st().toggleRoomLock(roomId);
+    return { roomId, locked, changed };
+  },
+
   add_note: (params) => {
     const { text, x, y } = params as unknown as AddNoteParams;
     if (typeof text !== "string" || text.trim() === "") {
@@ -1147,6 +1297,10 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     }
     const pos = validatePosition(x, y);
     if (!pos.ok) throw new CommandError(pos.error);
+    refuseLocked(
+      lockAt({ id: "", type: "note", position: pos.position, data: {} } as unknown as SchematicNode, pos.position),
+      `Position (${pos.position.x}, ${pos.position.y}) is in`,
+    );
     // No store action returns the new note's id, and addNote/updateNoteHtml are two
     // calls — but only addNote pushes undo, so the pair is a single undo step. Snapshot
     // ids, create the (empty) note, then set its escaped HTML on the new node.
@@ -1194,13 +1348,25 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   remove_card: (params) => {
     const { deviceId, slotId } = params as unknown as RemoveCardParams;
-    const device = requireDevice(deviceId);
+    const device = requireUnlockedDevice(deviceId);
     const slot = requireSlot(device, slotId);
     // Empty slot -> nothing to remove. Reject WITHOUT calling swapCard, which would
     // push an empty undo step and rebuild the (already-empty) slot for no reason.
     if (!slot.cardTemplateId) {
       throw new CommandError(`Slot "${slotId}" is already empty.`);
     }
+    // The card's ports go, and their connections with them, including those of any card
+    // fitted in a slot on this one.
+    const slots = (device.data as DeviceData).slots ?? [];
+    const going = new Set([slot]);
+    for (const s of going) for (const child of slots) if (child.parentSlotId === s.slotId) going.add(child);
+    const portIds = new Set([...going].flatMap((s) => s.portIds));
+    const usesCard = (nodeId: string, handle: string | null | undefined) =>
+      nodeId === deviceId && !!handle && portIds.has(findPortByHandle(device.data as DeviceData, handle)?.id ?? "");
+    refuseLosingLockedConnections(
+      st().edges.filter((e) => usesCard(e.source, e.sourceHandle) || usesCard(e.target, e.targetHandle)),
+      `Removing the card in slot "${slotId}"`,
+    );
     st().swapCard(deviceId, slotId, null);
     const after = requireSlot(requireDevice(deviceId), slotId);
     if (after.cardTemplateId) {
@@ -1323,7 +1489,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   update_note: (params) => {
     const { noteId, text } = params as unknown as UpdateNoteParams;
-    requireNote(noteId);
+    requireUnlockedNote(noteId);
     if (typeof text !== "string" || text.trim() === "") {
       throw new CommandError("text is required (a non-empty note).");
     }
@@ -1345,7 +1511,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   delete_note: (params) => {
     const { noteId } = params as unknown as DeleteNoteParams;
-    requireNote(noteId);
+    requireUnlockedNote(noteId);
     // deleteNode selects only this note and routes through removeSelected (undoable, full
     // cleanup). Notes have no ports/edges/children, so nothing cascades. delete_device uses
     // the same path.
@@ -1355,12 +1521,13 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
 
   renumber_cable_ids: () => {
     // It would rewrite connections set_connection_properties refuses to touch.
+    const byId = nodesById();
     for (const edge of st().edges) {
-      const room = lockedRoomOf(edge);
+      const room = lockOnConnection(edge, byId);
       if (room) {
         throw new CommandError(
-          `Room "${room.id}" is locked, and renumbering changes every connection. Unlock it in the editor `
-            + "(right-click → Unlock Room) first, or ask the user to run Preferences → Cable IDs → Renumber all cable IDs.",
+          `Room "${room.id}" is locked, and renumbering changes every connection. ${UNLOCK_HINT} `
+            + "They can also renumber themselves: Preferences → Cable IDs → Renumber all cable IDs.",
         );
       }
     }
@@ -1419,8 +1586,7 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
     const outcome = runBatch(updates, MAX_BATCH_ITEMS, (u: ConnectionPropertyUpdate) => {
       const edge = edges.find((e) => e.id === u?.connectionId);
       if (!edge) throw new CommandError(`No connection found with id "${u?.connectionId}".`);
-      const locked = lockedRoomOf(edge);
-      if (locked) throw new CommandError(lockedConnectionError(edge.id, locked));
+      refuseLockedConnection(edge);
       const props = u.properties;
       if (!props || typeof props !== "object" || Array.isArray(props) || Object.keys(props).length === 0) {
         throw new CommandError("properties must be an object with at least one property.");
@@ -1515,9 +1681,12 @@ export const handlers: Record<CommandType, (params: Record<string, unknown>) => 
       const edge = before.get(id);
       if (!edge) { missing.push(id); continue; }
       if (edge.data?.linkedConnectionId) { already.push(id); continue; }
-      const room = lockedRoomOf(edge);
-      if (room) locked.push({ connectionId: id, error: lockedConnectionError(id, room) });
-      else targets.push(id);
+      try {
+        refuseLockedConnection(edge);
+        targets.push(id);
+      } catch (e) {
+        locked.push({ connectionId: id, error: (e as Error).message });
+      }
     }
     if (targets.length) st().convertEdgesToStubs(targets);
     const after = st().edges;

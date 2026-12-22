@@ -12,10 +12,10 @@
  *   - rename_room = the in-room label edit's commit() (RoomNode.tsx → updateRoomLabel).
  *
  * Locked-room policy (pinned here): for the assistant a lock means "hands off".
- * move, resize and delete are refused for locked rooms — stricter than the editor,
- * whose context menu still lets a human delete one — and delete "with-children" is
- * also refused when a locked room is nested inside. rename stays available
- * (metadata, not layout).
+ * move, resize, rename and delete are refused for locked rooms — stricter than the
+ * editor, whose context menu still lets a human delete one — and delete "with-children"
+ * is also refused when a locked room is nested inside. The rest of the policy, and the
+ * preference that lifts it, are covered in mcpLockedRooms.test.ts.
  *
  * The store reads editor preferences from localStorage at import time, so we install
  * a minimal in-memory localStorage and import the store and bridge handlers
@@ -403,14 +403,12 @@ describe("rename_room handler", () => {
     expect(() => handlers.rename_room({ roomId: "room-1", label: "" })).toThrow(/label is required/i);
   });
 
-  it("renames a locked room (the in-editor double-click rename has no lock gate)", () => {
+  it("refuses a locked room", () => {
     useSchematicStore.setState({
       nodes: [roomNode("room-1", 0, 0, 400, 300, { locked: true })],
       edges: [],
     });
-    const res = handlers.rename_room({ roomId: "room-1", label: "Amp Room" }) as { changed: boolean };
-    expect(res.changed).toBe(true);
-    expect((node("room-1").data as { label: string }).label).toBe("Amp Room");
+    expect(() => handlers.rename_room({ roomId: "room-1", label: "Amp Room" })).toThrow(/locked/i);
   });
 
   it("refuses unknown room ids and non-room ids", () => {

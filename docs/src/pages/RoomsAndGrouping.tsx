@@ -75,7 +75,8 @@ export default function RoomsAndGroupingPage() {
       <p>
         Lock a room to <strong>prevent accidental dragging</strong>. Locked rooms show a lock icon on their
         label and cannot be moved until unlocked. Child devices inside a locked room can still be
-        repositioned. Toggle the lock from the right-click context menu.
+        repositioned. Toggle the lock from the right-click context menu. The AI assistant leaves locked
+        rooms alone unless you allow it in <strong>Preferences → AI (Beta)</strong>.
       </p>
 
       <h2>Room styling</h2>

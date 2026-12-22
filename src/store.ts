@@ -175,6 +175,7 @@ const MINIMAP_PREF_KEY = "easyschematic-show-minimap";
 const MCP_ENABLED_KEY = "easyschematic-mcp-enabled";
 const MCP_TOKEN_KEY = "easyschematic-mcp-token";
 const MCP_PORT_KEY = "easyschematic-mcp-port";
+const MCP_EDIT_LOCKED_ROOMS_KEY = "easyschematic-mcp-edit-locked-rooms";
 
 /** Minimap visibility is an editor preference (not document data), persisted to
  *  localStorage and shared across schematics/sessions. Default visible. (#210) */
@@ -191,6 +192,15 @@ function loadShowMinimap(): boolean {
 function loadMcpEnabled(): boolean {
   try {
     return localStorage.getItem(MCP_ENABLED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+/** Whether the assistant may change locked rooms (#488). Kept out of the schematic file on
+ *  purpose: opening someone else's file must not grant it. */
+function loadMcpEditLockedRooms(): boolean {
+  try {
+    return localStorage.getItem(MCP_EDIT_LOCKED_ROOMS_KEY) === "1";
   } catch {
     return false;
   }
@@ -417,6 +427,11 @@ export interface PortEditConflict {
  */
 export type ReconnectOutcome = "reconnected" | "deleted" | "stub-label-end" | "none";
 
+/** Keeps a device or note where it is when room membership is worked out again: true if
+ *  `node` may not move to room `toRoomId` (undefined = out of every room). Used by the MCP
+ *  bridge for locked rooms. */
+export type HoldInRoom = (node: SchematicNode, toRoomId: string | undefined) => boolean;
+
 interface SchematicState {
   nodes: SchematicNode[];
   edges: ConnectionEdge[];
@@ -537,7 +552,7 @@ interface SchematicState {
    *  take it back off the schematic along with every canvas step pushed while its editor
    *  was open (slot edits, editor undo of them), not just the last one (#413). */
   discardProvisionalDevice: (nodeId: string) => void;
-  addRoom: (label: string, position: { x: number; y: number }, size?: { width: number; height: number }) => void;
+  addRoom: (label: string, position: { x: number; y: number }, size?: { width: number; height: number }, options?: { hold?: HoldInRoom }) => void;
   updateRoomLabel: (nodeId: string, label: string) => void;
   updateRoom: (nodeId: string, data: import("./types").RoomData) => void;
   updateAnnotation: (nodeId: string, data: Partial<import("./types").AnnotationData>) => void;
@@ -558,10 +573,10 @@ interface SchematicState {
   /** Re-evaluate room membership for every non-room node. Used after a room is
    *  created, resized, or moved so devices get parented/unparented to match
    *  the new layout. */
-  reparentAllDevices: (options?: { skipUndo?: boolean }) => void;
+  reparentAllDevices: (options?: { skipUndo?: boolean; hold?: HoldInRoom }) => void;
   /** Called when a room's NodeResizer finishes. Snapshots undo and reconciles
    *  device membership against the new bounds. */
-  onRoomResizeEnd: (nodeId: string) => void;
+  onRoomResizeEnd: (nodeId: string, options?: { hold?: HoldInRoom }) => void;
   /** Re-snap every node parented (directly or transitively) under `roomId` onto
    *  the ABSOLUTE grid. Room geometry changes (drag, edge resize) shift children
    *  by the origin delta, which is not grid-aligned when the origin sits off-grid
@@ -914,11 +929,14 @@ interface SchematicState {
   mcpBridgeEnabled: boolean;
   mcpBridgeToken: string;
   mcpBridgePort: number;
+  /** Let the assistant change locked rooms and what is in them. Off by default (#488). */
+  mcpEditLockedRooms: boolean;
   mcpBridgeStatus: "off" | "connecting" | "connected" | "error";
   mcpBridgeStatusDetail?: string;
   setMcpBridgeEnabled: (enabled: boolean) => void;
   setMcpBridgeToken: (token: string) => void;
   setMcpBridgePort: (port: number) => void;
+  setMcpEditLockedRooms: (allowed: boolean) => void;
 
   /** Rack: show connector-level face-plate detail (default off; advanced) */
   showFacePlateDetail: boolean;
@@ -1839,7 +1857,7 @@ function sortNodesParentFirst(nodes: SchematicNode[]): SchematicNode[] {
 }
 
 /** Walk parent chain to compute a node's absolute canvas position. */
-function getAbsolutePosition(
+export function getAbsolutePosition(
   nodeId: string,
   nodeMap: Map<string, SchematicNode>,
 ): { x: number; y: number } {
@@ -1871,7 +1889,7 @@ function isAncestorOf(
 /** Find the smallest-area room whose bounds enclose (centerX, centerY). Skips
  *  self and any descendant (for rooms being reparented). Returns undefined if
  *  no room contains the point. */
-function findBestEnclosingRoom(
+export function findBestEnclosingRoom(
   candidateId: string,
   candidateIsRoom: boolean,
   centerX: number,
@@ -1906,7 +1924,7 @@ function findBestEnclosingRoom(
  *  measured-size fallbacks reparentNode and reparentAllDevices rely on (room
  *  400x300, device 144x48). Shared so any room-membership pre-check stays in
  *  lockstep with the reparent that follows it. */
-function nodeCenterFromAbsolute(
+export function nodeCenterFromAbsolute(
   node: SchematicNode,
   absolutePosition: { x: number; y: number },
 ): { x: number; y: number } {
@@ -2684,6 +2702,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   mcpBridgeEnabled: loadMcpEnabled(),
   mcpBridgeToken: loadMcpToken(),
   mcpBridgePort: loadMcpPort(),
+  mcpEditLockedRooms: loadMcpEditLockedRooms(),
   mcpBridgeStatus: "off",
   mcpBridgeStatusDetail: undefined,
   showFacePlateDetail: false,
@@ -4802,7 +4821,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     get().saveToLocalStorage();
   },
 
-  addRoom: (label, position, size) => {
+  addRoom: (label, position, size, options) => {
     const state = get();
     pushUndo({ nodes: state.nodes, edges: state.edges });
     const newRoom: SchematicNode = {
@@ -4819,7 +4838,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const deselected = state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n));
     set({ nodes: [newRoom, ...deselected] });
     // Capture any existing devices that now fall inside the new room's bounds
-    get().reparentAllDevices({ skipUndo: true });
+    get().reparentAllDevices({ skipUndo: true, hold: options?.hold });
     get().saveToLocalStorage();
   },
 
@@ -5090,6 +5109,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       const targetRoom = findBestEnclosingRoom(node.id, false, centerX, centerY, state.nodes, nodeMap);
       const newParent = targetRoom?.id;
       if (node.parentId === newParent) continue;
+      if (options?.hold?.(node, newParent)) continue;
 
       if (targetRoom) {
         const targetAbs = getAbsolutePosition(targetRoom.id, nodeMap);
@@ -5118,7 +5138,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     get().saveToLocalStorage();
   },
 
-  onRoomResizeEnd: (nodeId) => {
+  onRoomResizeEnd: (nodeId, options) => {
     const state = get();
     pushUndo({ nodes: state.nodes, edges: state.edges });
     // Capture the descendant set BEFORE reconciling membership: a shrink can push
@@ -5130,7 +5150,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     for (const n of state.nodes) {
       if (isAncestorOf(nodeId, n.id, nodeMap)) wasUnderRoom.add(n.id);
     }
-    get().reparentAllDevices({ skipUndo: true });
+    get().reparentAllDevices({ skipUndo: true, hold: options?.hold });
     // A left/top-edge resize moves the room origin by arbitrary px — children
     // travel with it, so pull them back onto the absolute grid.
     get().snapRoomChildrenToGrid(nodeId, wasUnderRoom);
@@ -6201,6 +6221,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   setMcpBridgeToken: (token) => {
     try { localStorage.setItem(MCP_TOKEN_KEY, token); } catch { /* ignore */ }
     set({ mcpBridgeToken: token });
+  },
+  setMcpEditLockedRooms: (allowed) => {
+    try { localStorage.setItem(MCP_EDIT_LOCKED_ROOMS_KEY, allowed ? "1" : "0"); } catch { /* ignore */ }
+    set({ mcpEditLockedRooms: allowed });
   },
   setMcpBridgePort: (port) => {
     try { localStorage.setItem(MCP_PORT_KEY, String(port)); } catch { /* ignore */ }

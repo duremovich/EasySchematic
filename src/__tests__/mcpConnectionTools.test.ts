@@ -151,7 +151,7 @@ describe("locked rooms", () => {
     lockRoom("room-3"); // edge-6 runs room-2 -> room-3; edge-1 stays inside room-1
     const r = set(["edge-6", { label: "x" }], ["edge-1", { label: "y" }]);
     expect(r).toMatchObject({ succeeded: 1, failed: 1 });
-    expect(r.results[0].error).toMatch(/"edge-6".*"room-3", which is locked\. Unlock it in the editor/);
+    expect(r.results[0].error).toMatch(/"edge-6".*"room-3", which is locked\. Ask the user to unlock it/);
     expect(edge("edge-6").data?.label).toBeUndefined();
 
     const s = handlers.stub_connections({ connectionIds: ["edge-6", "edge-1"] }) as Res;

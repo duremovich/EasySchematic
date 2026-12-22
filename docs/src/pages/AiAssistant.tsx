@@ -282,11 +282,28 @@ node dist/index.js`}</code>
         </li>
       </ul>
 
+      <h3>Locked rooms</h3>
+
       <p>
-        A <strong>locked room</strong> tells the assistant to leave it alone: it can rename
-        the room, but not move, resize or delete it, or set details on or stub a connection
-        with an end in it. It can't renumber all cables while any connection has an end in a
-        locked room; you can still do that yourself in Preferences.
+        A <strong>locked room</strong> tells the assistant to leave it alone. It can look
+        at the room and take screenshots of it, but it can't change the room, anything in
+        it, or a connection with an end in it, and it can't add anything there. That also
+        rules out deleting a device elsewhere if one of its connections runs into a locked
+        room, and renumbering every cable while any of them does. Rack elevations are
+        separate, so it can still rack a device from a locked room.
+        Automatic numbering still covers every device with the same name, so adding a second
+        Camera anywhere can turn a locked room's Camera into Camera 1 or 2, as it does when
+        you add one yourself.
+      </p>
+
+      <p>
+        The rooms in the starting schematic are locked. To let the assistant work in a
+        room, <strong>right-click</strong> it and choose <strong>Unlock Room</strong>. To
+        let it work in all of them, turn on{" "}
+        <strong>Let the assistant change locked rooms</strong> in{" "}
+        <strong>Preferences → AI (Beta)</strong>. The assistant can then also lock and
+        unlock rooms for you. The setting is off to begin with, is saved in your browser
+        rather than in the schematic, and the assistant can't turn it on itself.
       </p>
 
       <div

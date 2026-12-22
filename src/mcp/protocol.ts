@@ -34,7 +34,7 @@ export const PROTOCOL_VERSION = 3;
  *  four Ship-10 "room edit" tools (move_room, resize_room, delete_room, rename_room), and
  *  the three "tidy and check" tools (set_connection_properties, stub_connections,
  *  capture_screenshot; get_schematic also reports cable IDs, labels and stub legs), and
- *  the two "cable ID" tools (set_cable_id_format, renumber_cable_ids). */
+ *  the two "cable ID" tools (set_cable_id_format, renumber_cable_ids), and set_room_lock. */
 export type CommandType =
   | "get_schematic"
   | "list_devices"
@@ -70,7 +70,8 @@ export type CommandType =
   | "move_room"
   | "resize_room"
   | "delete_room"
-  | "rename_room";
+  | "rename_room"
+  | "set_room_lock";
 
 /** Max items accepted by a single batch tool call (input arrives over the bridge,
  *  so it is capped). The mcp-server tool schemas mirror this as `maxItems`. */
@@ -333,6 +334,14 @@ export interface RenameRoomParams {
   roomId: string;
   /** New name, trimmed on the way in (same semantics as the in-editor rename). */
   label: string;
+}
+
+export interface SetRoomLockParams {
+  /** The room id, from get_schematic / create_room. */
+  roomId: string;
+  /** true locks the room, false unlocks it. Refused unless the user has turned on
+   *  "Let the assistant change locked rooms". */
+  locked: boolean;
 }
 
 export interface AddNoteParams {
