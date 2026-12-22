@@ -17,6 +17,7 @@ import {
   cableCostKey,
 } from "../packList";
 import {
+  compareScheduleText,
   computeCableSchedule,
   computeCableScheduleForCsv,
   exportCableScheduleCsv,
@@ -1602,7 +1603,7 @@ function CableScheduleTabInline() {
   const sorted = useMemo(() => {
     const copy = [...filtered];
     copy.sort((a, b) => {
-      const cmp = (a[sortKey] ?? "").localeCompare(b[sortKey] ?? "");
+      const cmp = compareScheduleText(a[sortKey] ?? "", b[sortKey] ?? "");
       return sortAsc ? cmp : -cmp;
     });
     return copy;

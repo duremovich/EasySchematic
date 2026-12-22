@@ -3,12 +3,8 @@ import { useShallow } from "zustand/react/shallow";
 import { useSchematicStore } from "../store";
 import { allSignals, signalLabel } from "../typeRegistry";
 import type { SignalType } from "../types";
-import {
-  CABLE_ID_DIGITS_MAX,
-  CABLE_ID_DIGITS_MIN,
-  defaultCableIdPrefix,
-  normalizeCableIdPrefix,
-} from "../cableSchedule";
+import { defaultCableIdPrefix } from "../cableSchedule";
+import { CABLE_ID_DIGITS_MAX, CABLE_ID_DIGITS_MIN, normalizeCableIdPrefix } from "../cableIdFormat";
 
 const selectClass =
   "bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-2 py-1 text-xs outline-none cursor-pointer w-[140px]";

@@ -3,7 +3,8 @@ import type {
   ConnectionEdge,
   DeviceData,
 } from "./types";
-import { computeCableSchedule, type CableNaming, type CableScheduleDistanceContext } from "./cableSchedule";
+import { compareScheduleText, computeCableSchedule, type CableScheduleDistanceContext } from "./cableSchedule";
+import type { CableNaming } from "./cableIdFormat";
 import { resolvePort, resolvePortLabel, getRoomLabel, escapeCsv, csvRow } from "./packList";
 import { PATCH_PANEL_SCHEDULE_COLUMNS } from "./patchPanelColumns";
 import { effectiveSignalType, resolvePortGender } from "./connectorTypes";
@@ -562,7 +563,7 @@ export function sortPatchPanelScheduleRows(
     return typeof v === "string" ? v : "";
   };
   copy.sort((a, b) => {
-    const cmp = cell(a).localeCompare(cell(b));
+    const cmp = compareScheduleText(cell(a), cell(b));
     return ascending ? cmp : -cmp;
   });
   return copy;

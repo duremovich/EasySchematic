@@ -33,7 +33,8 @@ export const PROTOCOL_VERSION = 3;
  *  "batch structural" tools (install_card_batch, place_device_in_rack_batch), and the
  *  four Ship-10 "room edit" tools (move_room, resize_room, delete_room, rename_room), and
  *  the three "tidy and check" tools (set_connection_properties, stub_connections,
- *  capture_screenshot; get_schematic also reports cable IDs, labels and stub legs). */
+ *  capture_screenshot; get_schematic also reports cable IDs, labels and stub legs), and
+ *  the two "cable ID" tools (set_cable_id_format, renumber_cable_ids). */
 export type CommandType =
   | "get_schematic"
   | "list_devices"

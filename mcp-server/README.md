@@ -7,8 +7,8 @@ to the assistant over stdio, and connects to the editor over a localhost WebSock
 > Beta — supported actions: read the schematic, search the device library, add and
 > delete devices, set safe device properties, connect and disconnect devices (refusals
 > say why; exclusive-port conflicts come back as `warnings`), set cable IDs, labels and
-> lengths on connections, turn connections into stub tags, take a screenshot of the
-> drawing, move a device, group devices into rooms, add/edit/delete text notes, fit expansion cards
+> lengths on connections, turn connections into stub tags, set the cable ID format and
+> renumber every cable, take a screenshot of the drawing, move a device, group devices into rooms, add/edit/delete text notes, fit expansion cards
 > into modular-chassis slots, and build rack elevations (create racks, mount devices).
 > Adding devices, making connections, installing cards and mounting devices in racks
 > each have a batch version for doing many at once.

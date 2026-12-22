@@ -396,22 +396,34 @@ export default function ConnectionsPage() {
 
       <h2>Cable IDs &amp; labels</h2>
       <p>
-        Every connection can have a <strong>cable ID</strong> label displayed on the canvas. EasySchematic offers two
-        naming schemes:
+        Every connection can have a <strong>cable ID</strong> label displayed on the canvas. Choose how
+        they are numbered in <strong>Preferences → Cable IDs</strong>:
       </p>
       <ul>
         <li>
-          <strong>Type-prefix</strong> (default) — IDs based on the signal type, e.g. "SDI-1", "HDMI-2"
+          <strong>Letter per signal type</strong> (default) — each signal type has its own letter and its own
+          count, e.g. "E001" for Ethernet and "H001" for HDMI. You can give any signal type your own prefix of 1–4
+          letters; types that share a prefix count up together.
         </li>
         <li>
-          <strong>Sequential</strong> — simple numbered IDs like "Cable 1", "Cable 2"
+          <strong>One running number</strong> — every cable counts up together, e.g. "C001", "C002". You can change
+          the prefix.
         </li>
       </ul>
       <p>
-        Cable IDs are <strong>permanent</strong>: each connection's ID is assigned once, saved in your schematic
-        file, and never renumbered — so printed labels and pull sheets stay valid as the drawing evolves. Switching
-        the naming scheme only affects connections that don't have an ID yet; new connections continue numbering
-        from the highest stored ID. Duplicating or pasting a connection gets a fresh ID (it's a new physical cable).
+        You can also set how many digits the number has, from 1 to 6 (3 by default). These settings are saved with
+        the schematic.
+      </p>
+      <p>
+        Each connection's ID is assigned once and saved in your schematic file, and it stays the same unless you
+        change it, so printed labels and pull sheets stay valid as the drawing evolves. Changing the format only
+        affects new connections, which continue from the highest number in use for their prefix.
+        Duplicating or pasting a connection gets a fresh ID (it's a new physical cable).
+      </p>
+      <p>
+        To bring existing cables in line with the format, click <strong>Renumber all cable IDs</strong> in the same
+        tab. Every cable gets a new ID, including ones you typed, in the current order; cables that share an ID keep
+        sharing one. Printed labels with the old IDs will no longer match. One undo reverses it.
       </p>
       <p>
         Use the <strong>View</strong> menu to toggle cable labels on or off across the entire canvas. You can also

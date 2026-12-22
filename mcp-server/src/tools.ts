@@ -9,8 +9,9 @@
  * get_schematic also reports rooms + notes), and the Ship-9 "batch structural" tools
  * (install_card_batch, place_device_in_rack_batch), and the four Ship-10 "room edit"
  * tools (move_room, resize_room, delete_room, rename_room), and the "tidy and check" tools
- * (set_connection_properties, stub_connections, capture_screenshot). Each entry is a plain
- * JSON-Schema tool definition; the call is relayed verbatim to the editor over the bridge, which validates
+ * (set_connection_properties, stub_connections, capture_screenshot), and the "cable ID"
+ * tools (set_cable_id_format, renumber_cable_ids). Each entry is a plain JSON-Schema tool
+ * definition; the call is relayed verbatim to the editor over the bridge, which validates
  * and executes it against the live store.
  *
  * In AV terms the user sees Device / Connection / Port; these tool names and the
@@ -593,7 +594,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "set_cable_id_format",
     description:
-      "Set how the app numbers NEW connections' cable IDs for this schematic (same as Preferences > Cable IDs). scheme: \"type-prefix\" (a letter per signal type, e.g. E001 Ethernet) or \"sequential\" (one running number, C001). digits: zero-padding 1-6 (2 gives C01). prefixes: per-signal-type letter overrides keyed by signal type, e.g. {\"ethernet\": \"N\", \"rf\": \"R\", \"hdmi\": \"C\"}; \"\" clears one. Existing IDs are never changed (use set_connection_properties to rename them). Returns the resulting format.",
+      "Set how the app numbers NEW connections' cable IDs for this schematic (same as Preferences > Cable IDs). scheme: \"type-prefix\" (a letter per signal type, e.g. E001 Ethernet) or \"sequential\" (one running number, C001). digits: zero-padding 1-6 (2 gives C01). prefixes: per-signal-type letter overrides keyed by signal type, e.g. {\"ethernet\": \"N\", \"rf\": \"R\", \"hdmi\": \"C\"}; \"\" clears one. Unknown signal types are refused, and a refused call changes nothing. Existing IDs are never changed (use set_connection_properties to rename them). Returns the resulting format.",
     inputSchema: {
       type: "object",
       properties: {
@@ -608,7 +609,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "renumber_cable_ids",
     description:
-      "Rewrite EVERY cable ID in the schematic to its current cable ID format (see set_cable_id_format), the same as Preferences > Cable IDs > Renumber all cable IDs. Cables sharing an ID keep sharing one; numbering follows the current ID order per prefix. One undo step. Returns old -> new for each cable. Destructive for printed labels, so confirm with the user first.",
+      "Rewrite EVERY cable ID in the schematic to its current cable ID format (see set_cable_id_format), the same as Preferences > Cable IDs > Renumber all cable IDs. Cables sharing an ID keep sharing one; numbering follows the current ID order per prefix. One undo step. Refused while any connection has an end in a locked room. Returns old -> new for each cable. Destructive for printed labels, so confirm with the user first.",
     inputSchema: noArgs,
   },
 ];

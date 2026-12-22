@@ -16,6 +16,14 @@ import { getPatchSegments, resolvableHops, type PatchPointInfo } from "./patchCi
 // schedule's computedLength column and the on-canvas cable-length badge.
 import { computeEdgeLengthEstimate } from "./cableLengthLabel";
 import { cablePrefix, connectorLabel, signalLabel } from "./typeRegistry";
+import {
+  CABLE_ID_DIGITS_DEFAULT,
+  CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
+  normalizeCableIdDigits,
+  normalizeCableIdPrefix,
+  type CableNaming,
+  type CableNamingOptions,
+} from "./cableIdFormat";
 
 export interface CableScheduleDistanceContext {
   roomDistances?: Record<string, number>;
@@ -57,40 +65,6 @@ export interface CableScheduleRow {
   baseCableId?: string;
 }
 
-/** How auto-generated cable IDs are formed (Preferences → Cable IDs). Saved per schematic.
- *  Only IDs the app generates follow it; stored/user-set IDs are never rewritten. */
-export interface CableNamingOptions {
-  scheme: "sequential" | "type-prefix";
-  /** Zero-padded digits in the number part (C001 = 3, C01 = 2). Default 3. */
-  digits?: number;
-  /** Per-signal-type prefix overrides for type-prefix naming (e.g. ethernet: "N"). */
-  prefixes?: Partial<Record<string, string>>;
-  /** Prefix for sequential naming. Default "C". */
-  sequentialPrefix?: string;
-}
-
-/** A bare scheme name (legacy callers) or the full options. */
-export type CableNaming = "sequential" | "type-prefix" | CableNamingOptions;
-
-export const CABLE_ID_DIGITS_DEFAULT = 3;
-export const CABLE_ID_DIGITS_MIN = 1;
-export const CABLE_ID_DIGITS_MAX = 6;
-export const CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT = "C";
-
-/** Prefixes must stay parseable by the max+1 numbering (/^[A-Z]+\d+$/): 1–4 letters, upper-case. */
-export function normalizeCableIdPrefix(v: unknown): string | undefined {
-  if (typeof v !== "string") return undefined;
-  const p = v.trim().toUpperCase();
-  return /^[A-Z]{1,4}$/.test(p) ? p : undefined;
-}
-
-export function normalizeCableIdDigits(v: unknown): number {
-  const n = typeof v === "number" ? Math.round(v) : NaN;
-  return Number.isFinite(n)
-    ? Math.min(CABLE_ID_DIGITS_MAX, Math.max(CABLE_ID_DIGITS_MIN, n))
-    : CABLE_ID_DIGITS_DEFAULT;
-}
-
 function resolveNaming(n: CableNaming): Required<Pick<CableNamingOptions, "scheme" | "digits" | "sequentialPrefix">> & { prefixes: Partial<Record<string, string>> } {
   const o: CableNamingOptions = typeof n === "string" ? { scheme: n } : n;
   return {
@@ -100,6 +74,10 @@ function resolveNaming(n: CableNaming): Required<Pick<CableNamingOptions, "schem
     prefixes: o.prefixes ?? {},
   };
 }
+
+/** Order for the schedules' text columns: digits compare as numbers, so C2 comes before
+ *  C10 whatever the number of digits. */
+export const compareScheduleText = new Intl.Collator(undefined, { numeric: true }).compare;
 
 /** The built-in letter for a signal type under type-prefix naming (before overrides). */
 export function defaultCableIdPrefix(signalType: string): string {
@@ -379,12 +357,13 @@ export function computeCableScheduleForCsv(
     computeCableSchedule(nodes, edges, namingScheme, distanceContext, bundles));
 }
 
-/** Result of planning a full renumber: the new ID per schedule edge, and the stub
- *  target legs whose stale stored ID must be cleared (the source leg owns a stub's ID). */
+/** Result of planning a full renumber: the new ID per schedule edge, and every other
+ *  edge whose old stored ID must be cleared. */
 export interface CableRenumberPlan {
   /** edgeId -> new cable ID (every edge that carries a logical cable's ID). */
   assign: Map<string, string>;
-  /** Stubbed target-leg edge ids to strip `cableId` from. */
+  /** Edge ids to strip `cableId` from: stub target legs (the source leg owns a stub's ID)
+   *  and connections outside the schedule, such as direct-attach ones. */
   clear: string[];
   /** old ID -> new ID, one entry per logical cable, in numbering order. */
   changes: { from: string; to: string }[];
@@ -437,11 +416,10 @@ export function planCableRenumber(
     for (const id of g.edgeIds) assign.set(id, to);
     changes.push({ from: g.id, to });
   }
-  // Stub target legs (tag -> device) mirror their partner's ID; drop any stale copy.
-  const stubIds = new Set(nodes.filter((n) => n.type === "stub-label").map((n) => n.id));
-  const clear = edges
-    .filter((e) => e.data?.linkedConnectionId && stubIds.has(e.source) && !assign.has(e.id) && e.data?.cableId)
-    .map((e) => e.id);
+  // An ID left on a connection that wasn't renumbered could now belong to another cable:
+  // a direct-attach connection keeps its old one out of sight, and would show it again as
+  // a duplicate once direct attach is turned off. Without one it gets the next free number.
+  const clear = edges.filter((e) => e.data?.cableId && !assign.has(e.id)).map((e) => e.id);
   return { assign, clear, changes };
 }
 
@@ -528,7 +506,7 @@ export function getCableScheduleTableData(
     sorted = [...tableRows].sort((a, b) => {
       const va = a[sortBy as keyof typeof a] ?? "";
       const vb = b[sortBy as keyof typeof b] ?? "";
-      return va.localeCompare(vb) * dir;
+      return compareScheduleText(va, vb) * dir;
     });
   }
 

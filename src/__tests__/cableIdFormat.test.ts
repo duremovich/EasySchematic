@@ -3,9 +3,12 @@
  * prefix for AUTO-GENERATED cable IDs. Stored IDs are never rewritten.
  */
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
-import { computeCableSchedule, normalizeCableIdPrefix, normalizeCableIdDigits } from "../cableSchedule";
+import { computeCableSchedule } from "../cableSchedule";
+import { normalizeCableIdPrefix, normalizeCableIdDigits } from "../cableIdFormat";
 import { makeDevice, makeEdge, makePort } from "../routingHarness/fixtures";
-import { planCableRenumber } from "../cableSchedule";
+import { getCableScheduleTableData, planCableRenumber } from "../cableSchedule";
+import { sortPatchPanelScheduleRows, type PatchPanelScheduleRow } from "../patchPanelSchedule";
+import { createDefaultCableScheduleLayout } from "../reportLayout";
 import type { SchematicNode, ConnectionEdge, SignalType } from "../types";
 
 class MemStorage {
@@ -209,8 +212,79 @@ describe("Renumber all cable IDs", () => {
     expect(useSchematicStore.getState().edges.find((e) => e.id === "e0")?.data?.cableId).toBe("C03");
   });
 
+  it("leaves no duplicate behind on a direct-attach connection", () => {
+    const st = () => useSchematicStore.getState();
+    st().patchEdgeData("e4", { directAttach: true }); // C01, hidden but still stored
+    st().renumberAllCableIds();
+    useSchematicStore.setState({ cableIdPrefixes: { hdmi: "C", "analog-audio": "A" } });
+    st().renumberAllCableIds(); // e0 is now C001
+    st().patchEdgeData("e4", { directAttach: undefined });
+    st().recomputeCableIds();
+    expect(st().edges.find((e) => e.id === "e0")?.data?.cableId).toBe("C001");
+    expect(st().edges.find((e) => e.id === "e4")?.data?.cableId).toBe("C002");
+  });
+
+  it("clears the old ID of a direct-attach connection", () => {
+    const st = () => useSchematicStore.getState();
+    st().patchEdgeData("e4", { directAttach: true });
+    st().renumberAllCableIds();
+    expect(st().edges.find((e) => e.id === "e4")?.data?.cableId).toBeUndefined();
+    st().undo();
+    expect(st().edges.find((e) => e.id === "e4")?.data?.cableId).toBe("C01");
+  });
+
+  it("the MCP command is refused while a connection has an end in a locked room", () => {
+    const st = () => useSchematicStore.getState();
+    const room = { id: "r1", type: "room", position: { x: 0, y: 0 }, data: { label: "R", locked: true } } as SchematicNode;
+    useSchematicStore.setState({ nodes: [room, ...st().nodes.map((n) => (n.id === "t0" ? { ...n, parentId: "r1" } : n))] });
+    expect(() => handlers.renumber_cable_ids({})).toThrow(/"r1" is locked/);
+    expect(st().edges.find((e) => e.id === "e0")?.data?.cableId).toBe("C03");
+  });
+
   it("the MCP command returns the changes", () => {
     const r = handlers.renumber_cable_ids({}) as { renumbered: number };
     expect(r.renumbered).toBe(4);
+  });
+});
+
+describe("set_cable_id_format validation", () => {
+  const format = () => cableNamingOptions(useSchematicStore.getState());
+  beforeEach(() => useSchematicStore.setState({
+    cableNamingScheme: "type-prefix", cableIdDigits: 3, cableIdPrefixes: { "gone-type": "Q" }, cableIdSequentialPrefix: "C",
+  }));
+
+  it.each([
+    ["digits", { digits: 99 }, /digits/],
+    ["sequentialPrefix", { sequentialPrefix: "C1" }, /sequentialPrefix/],
+    ["a bad prefix", { prefixes: { hdmi: "V", ethernet: "TOOLONG" } }, /ethernet/],
+    ["an unknown signal type", { prefixes: { hdmi: "V", Ethernet: "N" } }, /Unknown signal type "Ethernet"/],
+    ["an array", { prefixes: ["ZZ"] }, /keyed by signal type/],
+  ])("refuses %s and changes nothing", (_, bad, message) => {
+    const before = format();
+    expect(() => handlers.set_cable_id_format({ scheme: "sequential", digits: 2, ...bad })).toThrow(message);
+    expect(format()).toEqual(before);
+  });
+
+  it("can still clear an override for a type that no longer exists", () => {
+    handlers.set_cable_id_format({ prefixes: { "gone-type": "", hdmi: "V" } });
+    expect(format().prefixes).toEqual({ hdmi: "V" });
+  });
+});
+
+describe("schedule order", () => {
+  const stored = ["C10", "C2", "C1", "C100"];
+
+  it("sorts cable IDs by number in the cable schedule PDF", () => {
+    const { nodes, edges } = scene(stored.map(() => "hdmi" as SignalType), stored);
+    const layout = createDefaultCableScheduleLayout();
+    layout.tables[0].sortBy = "cableId";
+    const data = getCableScheduleTableData(computeCableSchedule(nodes, edges), layout);
+    expect(data[0].rows.map((r) => r.cableId)).toEqual(["C1", "C2", "C10", "C100"]);
+  });
+
+  it("sorts cable IDs by number in the patch panel schedule", () => {
+    const rows = stored.map((cableId) => ({ cableId })) as unknown as PatchPanelScheduleRow[];
+    expect(sortPatchPanelScheduleRows(rows, "cableId", true).map((r) => r.cableId)).toEqual(["C1", "C2", "C10", "C100"]);
+    expect(sortPatchPanelScheduleRows(rows, "cableId", false).map((r) => r.cableId)).toEqual(["C100", "C10", "C2", "C1"]);
   });
 });

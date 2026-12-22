@@ -228,6 +228,12 @@ node dist/index.js`}</code>
           but not cleared.
         </li>
         <li>
+          <strong>Set the cable ID format, or renumber every cable</strong> — the same as{" "}
+          <strong>Preferences → Cable IDs</strong>. A new format only applies to new
+          connections. Renumbering changes every cable ID, so printed labels stop matching;
+          the assistant is told to check with you first, and one undo reverses it.
+        </li>
+        <li>
           <strong>Stub connections</strong> — replace long runs with a stub tag at each
           end, the same as <strong>Stub Connection</strong> in the editor.
         </li>
@@ -279,7 +285,8 @@ node dist/index.js`}</code>
       <p>
         A <strong>locked room</strong> tells the assistant to leave it alone: it can rename
         the room, but not move, resize or delete it, or set details on or stub a connection
-        with an end in it.
+        with an end in it. It can't renumber all cables while any connection has an end in a
+        locked room; you can still do that yourself in Preferences.
       </p>
 
       <div

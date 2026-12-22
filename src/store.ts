@@ -90,15 +90,14 @@ import { DEFAULT_BRIDGE_PORT } from "./mcp/protocol";
 import { syncDeviceWithTemplate, type SyncResult } from "./templateSync";
 import { chooseNewHandleSuffix, type SwapPlan, type NewPortRef } from "./deviceSwap";
 import { getSignalColorOverrides, applySignalColors, loadSignalColors, saveSignalColors } from "./signalColors";
+import { computeCableSchedule, planCableRenumber } from "./cableSchedule";
 import {
-  computeCableSchedule,
-  planCableRenumber,
   normalizeCableIdDigits,
   normalizeCableIdPrefix,
   CABLE_ID_DIGITS_DEFAULT,
   CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
   type CableNamingOptions,
-} from "./cableSchedule";
+} from "./cableIdFormat";
 
 /** The schematic's cable-ID format as computeCableSchedule options. */
 export function cableNamingOptions(s: {
