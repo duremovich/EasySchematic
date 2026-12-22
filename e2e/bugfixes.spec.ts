@@ -418,6 +418,9 @@ test("dark mode: tab toolbars, zoom control and page-tab chips render dark", asy
   });
   await page.goto("/");
   await expect(page.locator(".react-flow")).toBeVisible({ timeout: 30_000 });
+  // The canvas mounts before the starting schematic loads, and loading replaces the page
+  // list: a print sheet added in between would vanish.
+  await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 30_000 });
 
   // Perceptual lightness of an element's computed background: oklch() reports
   // its first channel directly; rgb() falls back to relative luminance.
