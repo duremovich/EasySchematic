@@ -9,9 +9,11 @@
   What it does, in order:
     1. Checks Node.js 20+ and npm (and Git for -Source Git); gives the winget command if missing.
     2. Gets the MCP server source:
-         -Source Zip (default): downloads the branch as a zip from GitHub (no Git needed) and
-           keeps only mcp-server/ and src/mcp/.
-         -Source Git: a sparse clone of -Branch (mcp-server/ and src/mcp/ only).
+         The latest release by default, which is the version easyschematic.live runs; -Branch
+         installs a branch instead (master for beta.easyschematic.live).
+         -Source Zip (default): downloads it as a zip from GitHub (no Git needed) and keeps
+           only mcp-server/ and src/mcp/.
+         -Source Git: a sparse clone (mcp-server/ and src/mcp/ only).
     3. Builds it (npm ci + npm run build); -Test also runs its unit tests. The previous build is
        kept until the new one is in place.
     4. Creates a pairing token once (token.txt, readable by this Windows user only) and reuses it
@@ -37,9 +39,10 @@ param(
   # Where the server source, build and token live (per Windows user).
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'EasySchematic\Mcp'),
   [ValidateSet('Zip', 'Git')][string]$Source = 'Zip',
-  # Repository and branch to install from (a fork works too).
+  # Repository to install from (a fork works too), and optionally a branch. Without -Branch
+  # the latest release is installed: a newer server refuses to pair with an older editor.
   [string]$RepoUrl = 'https://github.com/duremovich/EasySchematic.git',
-  [string]$Branch = 'master',
+  [string]$Branch = '',
   # Browser origin(s) allowed to connect, comma separated. localhost / 127.0.0.1 are always
   # allowed; add your own domain for a self-hosted editor.
   [string]$Origins = 'https://easyschematic.live',
@@ -211,6 +214,34 @@ function Test-McpServer {
   }
 }
 
+# True when the folder holds a copy of the EasySchematic MCP server, going by its package name.
+function Test-OurServerDir([string]$Path) {
+  $pkg = Join-Path $Path 'package.json'
+  if (-not (Test-Path -LiteralPath $pkg -PathType Leaf)) { return $false }
+  try { $json = [System.IO.File]::ReadAllText($pkg) | ConvertFrom-Json } catch { return $false }
+  return (Test-Prop $json 'name') -and ($json.name -eq 'easyschematic-mcp-server')
+}
+
+# True when a command line runs <EasySchematic mcp-server>\dist\index.js. Any other program
+# started from an index.js doesn't count, so -StopOld never touches it.
+function Test-OurServerCommand([string]$CommandLine) {
+  if (-not $CommandLine) { return $false }
+  foreach ($m in [regex]::Matches($CommandLine, '"([^"]*index\.js)"|(\S*index\.js)(?=\s|$)')) {
+    $js = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+    if (-not [System.IO.Path]::IsPathRooted($js)) { continue }
+    $dist = Split-Path -Parent $js
+    if ((Split-Path -Leaf $dist) -eq 'dist' -and (Test-OurServerDir (Split-Path -Parent $dist))) { return $true }
+  }
+  return $false
+}
+
+# Tag of the repository's latest release.
+function Get-LatestReleaseTag([string]$RepoPath) {
+  $api = "https://api.github.com/repos$RepoPath/releases/latest"
+  try { return (Invoke-RestMethod -Uri $api -UseBasicParsing -Headers @{ 'User-Agent' = 'EasySchematic-MCP-installer' }).tag_name }
+  catch { Fail "Could not look up the latest release of $RepoUrl ($($_.Exception.Message)). Try again later, or name a branch, e.g. -Branch master." }
+}
+
 # Processes listening on the bridge port, with their command lines.
 function Get-PortHolders([int]$P) {
   $conns = @(Get-NetTCPConnection -LocalPort $P -State Listen -ErrorAction SilentlyContinue)
@@ -238,10 +269,15 @@ if ($Uninstall) {
     Invoke-Quietly { & $claudeCli mcp remove $ServerName --scope user }
     Write-Ok "Removed '$ServerName' from Claude Code (user scope)."
   }
-  if (Test-Path $InstallDir) {
-    Remove-Item -Recurse -Force $InstallDir
-    Write-Ok "Deleted $InstallDir"
+  # Delete only what this script put there: -InstallDir could be a folder with other things in it.
+  $removed = $false
+  foreach ($dir in @($repoDir, "$repoDir.old")) {
+    if (Test-OurServerDir (Join-Path $dir 'mcp-server')) { Remove-Item -Recurse -Force -LiteralPath $dir; $removed = $true }
   }
+  if ($removed -and (Test-Path -LiteralPath $tokenFile)) { Remove-Item -Force -LiteralPath $tokenFile }
+  if (-not $removed) { Write-Note "No EasySchematic MCP server found in $InstallDir; no files were deleted." }
+  elseif (@(Get-ChildItem -Force -LiteralPath $InstallDir).Count -eq 0) { Remove-Item -Force -LiteralPath $InstallDir; Write-Ok "Deleted $InstallDir" }
+  else { Write-Ok "Deleted the server from $InstallDir (other files there were left alone)." }
   Write-Host "`nDone. Turn off 'Let Claude read & edit this schematic' in EasySchematic > Preferences > AI (Beta)."
   exit 0
 }
@@ -271,14 +307,24 @@ if ($Client -eq 'Auto') {
 }
 Write-Ok "Register with: $Client"
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+foreach ($dir in @($repoDir, "$repoDir.old")) {
+  if ((Test-Path -LiteralPath $dir) -and -not (Test-OurServerDir (Join-Path $dir 'mcp-server'))) {
+    Fail "$dir already exists and isn't an EasySchematic MCP server. Move it away, or pick another -InstallDir."
+  }
+}
 
 # ---------------------------------------------------------------- 2. get the source
+# Windows PowerShell 5.1 may default to TLS 1.0, which GitHub refuses.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+$u = [Uri]($RepoUrl -replace '\.git$', '')
+$isRelease = -not $Branch
+if ($isRelease) {
+  if ($u.Host -ne 'github.com') { Fail "Can't look up releases of $RepoUrl; name a branch with -Branch." }
+  $Branch = Get-LatestReleaseTag $u.AbsolutePath
+}
 if ($Source -eq 'Zip') {
-  # Windows PowerShell 5.1 may default to TLS 1.0, which GitHub refuses.
-  try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
-  $u = [Uri]($RepoUrl -replace '\.git$', '')
   if ($u.Host -ne 'github.com') { Fail "-Source Zip only knows GitHub archive URLs; use -Source Git for $RepoUrl." }
-  $zipUrl = 'https://codeload.github.com{0}/zip/refs/heads/{1}' -f $u.AbsolutePath, $Branch
+  $zipUrl = 'https://codeload.github.com{0}/zip/refs/{1}/{2}' -f $u.AbsolutePath, $(if ($isRelease) { 'tags' } else { 'heads' }), $Branch
   Write-Step "Downloading $Branch from $RepoUrl"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ('es-mcp-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -290,7 +336,7 @@ if ($Source -eq 'Zip') {
     finally { $ProgressPreference = $prevProgress }
     Expand-Archive -Path $zipPath -DestinationPath (Join-Path $tmp 'x') -Force
     $root = @(Get-ChildItem (Join-Path $tmp 'x') -Directory)[0].FullName
-    if (-not (Test-Path (Join-Path $root 'mcp-server\package.json'))) { Fail "The download has no mcp-server/ folder; is $Branch the right branch?" }
+    if (-not (Test-Path (Join-Path $root 'mcp-server\package.json'))) { Fail "The download has no mcp-server/ folder; is $Branch the right version?" }
     # Keep only what the MCP server build needs: mcp-server/ and the shared protocol in src/mcp/.
     $new = Join-Path $tmp 'source'
     New-Item -ItemType Directory -Path (Join-Path $new 'src') -Force | Out-Null
@@ -320,8 +366,13 @@ if ($Source -eq 'Zip') {
   } else {
     $dirty = Invoke-Native $git.Source @('status', '--porcelain', '--untracked-files=no') -WorkDir $repoDir -Quiet
     if ($dirty) { Fail "Local changes in $repoDir would be overwritten:`n$dirty`nMove them away or delete the folder, then re-run." }
-    Invoke-Native $git.Source @('fetch', '--prune', 'origin', $Branch) -WorkDir $repoDir | Out-Null
-    Invoke-Native $git.Source @('checkout', '-B', $Branch, "origin/$Branch") -WorkDir $repoDir -Quiet | Out-Null
+    if ($isRelease) {
+      Invoke-Native $git.Source @('fetch', '--force', 'origin', "refs/tags/${Branch}:refs/tags/$Branch") -WorkDir $repoDir | Out-Null
+      Invoke-Native $git.Source @('checkout', '--detach', "refs/tags/$Branch") -WorkDir $repoDir -Quiet | Out-Null
+    } else {
+      Invoke-Native $git.Source @('fetch', '--prune', 'origin', $Branch) -WorkDir $repoDir | Out-Null
+      Invoke-Native $git.Source @('checkout', '-B', $Branch, "origin/$Branch") -WorkDir $repoDir -Quiet | Out-Null
+    }
   }
   $commit = ((Invoke-Native $git.Source @('log', '-1', '--format=%h %s') -WorkDir $repoDir -Quiet) -join '').Trim()
   Write-Ok "At $commit"
@@ -414,8 +465,8 @@ try {
 
 # An older server still holding the port refuses to hand over ("from a different version").
 $holders = @(Get-PortHolders $Port)
-$stale = @($holders | Where-Object { $_.CommandLine -and $_.CommandLine -match 'index\.js' -and $_.CommandLine -notlike "*$entry*" })
-$others = @($holders | Where-Object { -not ($_.CommandLine -and $_.CommandLine -match 'index\.js') })
+$stale = @($holders | Where-Object { (Test-OurServerCommand $_.CommandLine) -and $_.CommandLine -notlike "*$entry*" })
+$others = @($holders | Where-Object { -not (Test-OurServerCommand $_.CommandLine) })
 if ($stale.Count -gt 0) {
   if ($StopOld) {
     $stale | ForEach-Object { Stop-Process -Id $_.Id -Force; Write-Ok "Stopped old MCP server (PID $($_.Id))" }

@@ -140,7 +140,7 @@ laptop's HDMI output to it.”*
 
 `install/windows/Install-EasySchematicMcp.ps1` sets the server up on a Windows PC and
 registers it with Claude Desktop and/or Claude Code. It needs only **Node.js 20+** (`winget install --id OpenJS.NodeJS.LTS -e`): no
-Git, GitHub account or token. It downloads this repo's `master` as a zip from GitHub,
+Git, GitHub account or token. It downloads the latest release (the version easyschematic.live runs) as a zip from GitHub,
 keeps only `mcp-server/` and `src/mcp/`, builds it under
 `%LOCALAPPDATA%\EasySchematic\Mcp`, creates a pairing token once (reused on every
 update, so the browser stays paired), checks the built server answers, and leaves the
@@ -158,14 +158,15 @@ as in *Connect the editor*. Run the same command again to update.
 | Option | What it does |
 |---|---|
 | `-Origins 'https://schematics.example.com'` | Allow a self-hosted editor (default: `https://easyschematic.live`; localhost is always allowed) |
-| `-RepoUrl` / `-Branch` | Install from a fork or another branch |
+| `-Branch master` | Install a branch instead of the latest release. Use `master` with beta.easyschematic.live |
+| `-RepoUrl` | Install from a fork |
 | `-Source Git` | Sparse-clone with Git instead of downloading a zip |
 | `-Client ClaudeDesktop` / `ClaudeCode` / `Both` / `None` | Which Claude to register with (default: whichever is installed) |
 | `-Port 8766` | Another local port (set the same port in the editor) |
 | `-Test` | Also run the server's unit tests |
 | `-NewToken` | Make a new pairing token |
-| `-StopOld` | Stop an older server instance still holding the port |
-| `-Uninstall` | Remove the registrations and the install folder |
+| `-StopOld` | Stop an older EasySchematic MCP server still holding the port (never another program) |
+| `-Uninstall` | Remove the registrations and the installed files |
 
 If the build fails during an update, the previous install is put back.
 
