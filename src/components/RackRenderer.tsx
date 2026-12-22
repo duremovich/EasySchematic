@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type WheelEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent, type MouseEvent } from "react";
 import { useSchematicStore } from "../store";
 import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
 import type { RackData, RackDevicePlacement, RackAccessory, RackDepthConflict, DeviceData, RackElevationPage } from "../types";
@@ -26,6 +26,8 @@ import { computeRackStats, formatStatsLine } from "../rackStats";
 import { ConnectorIcon, getConnectorSpec } from "./connectorIcons";
 import { draggedDeviceHeightU, draggedDeviceNodeId } from "./RackSidebar";
 import FacePlateEditor from "./FacePlateEditor";
+import { RackMiniMap, RackZoomControls, type MiniMapItem } from "./RackViewControls";
+import { clampZoom, fitViewport, unionRects, type Viewport } from "../rackViewport";
 import type { FacePlateLayout } from "../types";
 import { getDevicesInRoom, proposeRackPlacements } from "../rackLink";
 import { signalCssColor } from "../typeRegistry";
@@ -1360,6 +1362,10 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [viewOffset, setViewOffset] = useState({ x: 40, y: 40 });
   const [zoom, setZoom] = useState(1);
+  const [locked, setLocked] = useState(false);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const showMinimap = useSchematicStore((s) => s.showMinimap);
+  const setShowMinimap = useSchematicStore((s) => s.setShowMinimap);
   const [isPanning, setIsPanning] = useState(false);
   const panStart = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
   const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null);
@@ -1424,6 +1430,10 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
     setRackContextMenu({ screenX: e.clientX, screenY: e.clientY, placement, deviceData: dd });
   }, [deviceDataMap]);
 
+  const selectPlacement = useCallback((id: string | null) => {
+    if (!locked) setSelectedPlacementId(id);
+  }, [locked]);
+
   const activeFace: ViewFace = viewMode === "rear" ? "rear" : "front";
 
   /** True when the current view doesn't allow placement (side view, or 2-post rear) */
@@ -1447,6 +1457,59 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
 
   // ── Pan/zoom ─────────────────────────────────────────────────────
 
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const view = { x: viewOffset.x, y: viewOffset.y, zoom };
+  const setView = (next: Viewport) => {
+    setViewOffset({ x: next.x, y: next.y });
+    setZoom(next.zoom);
+  };
+
+  // Canvas-space footprint of each rack and what's mounted in it, for Fit View and the minimap.
+  const rackRects = page.racks.map((rack) => ({
+    id: rack.id,
+    x: rack.position.x + RACK_PAD_X + RULER_WIDTH,
+    y: rack.position.y + RACK_PAD_Y + LABEL_HEIGHT + (maxRackHeightU - rack.heightU) * PX_PER_U,
+    width: viewMode === "side" ? sideViewWidthPx(rack) : RACK_WIDTH,
+    height: rack.heightU * PX_PER_U,
+  }));
+
+  const fitAll = () => {
+    // Grow each rack to take in its ruler, header badges and stats lines.
+    const bounds = unionRects(rackRects.map((r) => ({
+      x: r.x - RULER_WIDTH, y: r.y - 52, width: r.width + RULER_WIDTH, height: r.height + 96,
+    })));
+    if (bounds) setView(fitViewport(bounds, size));
+  };
+
+  const miniMapItems: MiniMapItem[] = rackRects.flatMap((rect) => {
+    const rack = page.racks.find((r) => r.id === rect.id)!;
+    const block = (id: string, uPosition: number, heightU: number, fill: string) => ({
+      id, fill,
+      x: rect.x + DEVICE_INSET,
+      y: rect.y + (rack.heightU - uPosition - heightU + 1) * PX_PER_U,
+      width: rect.width - 2 * DEVICE_INSET,
+      height: heightU * PX_PER_U - 1,
+    });
+    const onFace = (face: ViewFace) => viewMode === "side" || face === activeFace;
+    return [
+      ...page.accessories
+        .filter((a) => a.rackId === rack.id && onFace(a.face))
+        .map((a) => block(a.id, a.uPosition, a.heightU, "#737373")),
+      ...page.placements.flatMap((p) => {
+        const dd = deviceDataMap.get(p.deviceNodeId);
+        if (p.rackId !== rack.id || p.mountedOnShelfId || !onFace(p.face) || !dd) return [];
+        return [block(p.id, p.uPosition, inferRackHeightU(dd), dd.headerColor ?? dd.color ?? "#4a90d9")];
+      }),
+    ];
+  });
+
   const scrollConfig = useSchematicStore((s) => s.scrollConfig);
 
   const onWheel = useCallback((e: WheelEvent) => {
@@ -1459,7 +1522,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
     if (action === "zoom") {
       const speed = scrollConfig.zoomSpeed;
       const delta = e.deltaY > 0 ? 1 - 0.1 * speed : 1 + 0.1 * speed;
-      setZoom((z) => Math.min(4, Math.max(0.25, z * delta)));
+      setZoom((z) => clampZoom(z * delta));
     } else if (action === "pan-y") {
       const speed = scrollConfig.panSpeed;
       setViewOffset((o) => ({ x: o.x, y: o.y - e.deltaY * speed }));
@@ -1726,19 +1789,19 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
   const onPlacementDragStart = useCallback((placementId: string, e: React.MouseEvent) => {
     // Side view allows drag (uPosition only, face preserved). Front/rear views still
     // honor the placement-blocked guard (e.g. 2-post rear).
-    if (viewMode !== "side" && isPlacementBlocked) return;
+    if (locked || (viewMode !== "side" && isPlacementBlocked)) return;
     // Don't start drag immediately — wait for mouse movement past threshold
     pendingDragRef.current = { kind: "device", id: placementId, startX: e.clientX, startY: e.clientY };
     setSelectedPlacementId(placementId);
-  }, [viewMode, isPlacementBlocked]);
+  }, [viewMode, isPlacementBlocked, locked]);
 
   const onAccessoryDragStart = useCallback((accessoryId: string, e: React.MouseEvent) => {
-    if (viewMode !== "side" && isPlacementBlocked) return;
+    if (locked || (viewMode !== "side" && isPlacementBlocked)) return;
     pendingDragRef.current = { kind: "accessory", id: accessoryId, startX: e.clientX, startY: e.clientY };
-  }, [viewMode, isPlacementBlocked]);
+  }, [viewMode, isPlacementBlocked, locked]);
 
   const onShelfOccupantDragStart = useCallback((placementId: string, shelfId: string, e: React.MouseEvent) => {
-    if (viewMode !== "front" && viewMode !== "rear") return;
+    if (locked || (viewMode !== "front" && viewMode !== "rear")) return;
     const pl = page.placements.find((p) => p.id === placementId);
     const shelf = page.accessories.find((a) => a.id === shelfId);
     const rack = page.racks.find((r) => r.id === shelf?.rackId);
@@ -1767,7 +1830,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
       initialOffsetMm: offset,
     };
     setSelectedPlacementId(placementId);
-  }, [viewMode, page, deviceDataMap, clientToCanvas, maxRackHeightU]);
+  }, [viewMode, page, deviceDataMap, clientToCanvas, maxRackHeightU, locked]);
 
   // ── Sidebar drag-and-drop (new placements) ───────────────────────
 
@@ -1985,7 +2048,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
                     selectedPlacementId={selectedPlacementId}
                     draggingPlacementId={inRackDrag && inRackDrag.kind === "device" ? inRackDrag.id : null}
                     dropTarget={dropTarget && dropTarget.rackId === rack.id ? dropTarget : null}
-                    onSelect={setSelectedPlacementId}
+                    onSelect={selectPlacement}
                     onDragStart={onPlacementDragStart}
                     onContextMenu={handleDeviceContextMenu}
                     schematicDefaults={schematicDefaults}
@@ -2124,7 +2187,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
                       isSelected={selectedPlacementId === pl.id}
                       isDragging={inRackDrag?.kind === "device" && inRackDrag.id === pl.id}
                       zoom={zoom}
-                      onSelect={setSelectedPlacementId}
+                      onSelect={selectPlacement}
                       onDragStart={onPlacementDragStart}
                       onContextMenu={handleDeviceContextMenu}
                       showFacePlateDetail={showFacePlateDetail}
@@ -2166,6 +2229,25 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
           )}
         </g>
       </svg>
+
+      <RackZoomControls
+        view={view}
+        size={size}
+        onViewChange={setView}
+        onFit={fitAll}
+        locked={locked}
+        onToggleLock={() => { setLocked(!locked); setSelectedPlacementId(null); }}
+      />
+      {showMinimap && page.racks.length > 0 && (
+        <RackMiniMap
+          racks={rackRects}
+          items={miniMapItems}
+          view={view}
+          size={size}
+          onViewChange={setView}
+          onClose={() => setShowMinimap(false)}
+        />
+      )}
 
       {/* Status indicator while dragging */}
       {inRackDrag && !dropTarget && (
