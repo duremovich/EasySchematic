@@ -41,9 +41,9 @@ export function parseJsonImport(raw: string): ParseResult {
 // Optional port fields carried beyond id/label/signalType/direction, grouped by how they are
 // coerced. `templatePortId` and `activeConfig` are deliberately absent: they are instance-side
 // state (template-sync link, live operating config), not something a template author sets.
-const PORT_STRING_FIELDS = ["section", "notes", "linkSpeed", "exclusiveGroup"] as const;
+const PORT_STRING_FIELDS = ["section", "notes", "linkSpeed", "exclusiveGroup", "normalledTo"] as const;
 // Kept as written when they are strings, so the validator can report an unknown value.
-const PORT_ENUM_FIELDS = ["connectorType", "gender", "rearConnectorType", "frontConnectorType", "rearGender", "frontGender"] as const;
+const PORT_ENUM_FIELDS = ["connectorType", "gender", "rearConnectorType", "frontConnectorType", "rearGender", "frontGender", "normalling"] as const;
 const PORT_NUMBER_FIELDS = ["channelCount", "poeDrawW", "usbcPowerSourceW", "usbcPowerDrawW"] as const;
 const PORT_BOOLEAN_FIELDS = ["inheritsSignal", "addressable", "isMulticable", "multiConnect", "directAttach", "flipped"] as const;
 

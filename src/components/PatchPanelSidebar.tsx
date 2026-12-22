@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ConnectionEdge, DeviceData, DeviceTemplate } from "../types";
 import { useSchematicStore } from "../store";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
-import { getPanelOccupancy, patchPanelPickerTemplates, segmentsForEdge } from "../patchCircuits";
+import { getPanelOccupancy, isPatchPoint, patchPanelPickerTemplates, segmentsForEdge } from "../patchCircuits";
 import { scoreTemplate } from "../templateSearch";
 import { signalCssColor } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
@@ -47,7 +47,7 @@ export default function PatchPanelSidebar() {
   const panels = useMemo(
     () =>
       nodes
-        .filter((n) => n.type === "device" && (n.data as DeviceData).deviceType === "patch-panel")
+        .filter((n) => n.type === "device" && isPatchPoint(n.data as DeviceData))
         .sort((a, b) => ((a.data as DeviceData).label || "").localeCompare((b.data as DeviceData).label || "")),
     [nodes],
   );
@@ -117,7 +117,7 @@ export default function PatchPanelSidebar() {
           <input
             autoFocus
             className="w-full border border-neutral-300 rounded px-2 py-1 mb-1 outline-none focus:border-blue-400"
-            placeholder="Search patch panels…"
+            placeholder="Search panels and wall plates…"
             value={pickerQuery}
             onChange={(e) => setPickerQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setPickerOpen(false); }}
@@ -125,7 +125,7 @@ export default function PatchPanelSidebar() {
           <div className="max-h-48 overflow-y-auto">
             {apiTemplates === null && <div className="text-neutral-400 px-1 py-2">Loading library…</div>}
             {apiTemplates !== null && pickerResults.length === 0 && (
-              <div className="text-neutral-400 px-1 py-2">No patch panel templates match.</div>
+              <div className="text-neutral-400 px-1 py-2">No panel or wall plate templates match.</div>
             )}
             {pickerResults.map((t) => (
               <button
@@ -153,7 +153,7 @@ export default function PatchPanelSidebar() {
       )}
 
       {panels.length === 0 && !pickerOpen && (
-        <div className="px-3 py-2 text-neutral-400">No patch panels yet.</div>
+        <div className="px-3 py-2 text-neutral-400">No panels or wall plates yet.</div>
       )}
       {panels.map((p) => {
         const data = p.data as DeviceData;

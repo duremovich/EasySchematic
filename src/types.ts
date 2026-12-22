@@ -183,7 +183,8 @@ export interface Port {
   frontConnectorType?: ConnectorType;
   /** For passthrough ports: front-face gender override. */
   frontGender?: Gender;
-  /** ID of another passthrough port in the same device that this port is normalled to. */
+  /** ID of another passthrough port in the same device that this port is normalled to.
+   *  Set on the source (top) circuit only — see src/normalling.ts. */
   normalledTo?: string;
   /** Normalling type. Only meaningful when normalledTo is set. */
   normalling?: "full" | "half" | "none";
@@ -582,6 +583,8 @@ export interface ConnectionData {
   gaugeAwg?: string;
   /** Alternate / contractor name for this cable, shown alongside the internal cable ID (#P2-023) */
   cableAlias?: string;
+  /** Free-text note about this cable, edited and reported in the Cable Schedule. */
+  notes?: string;
   /** Marks the cable as tested / certified (#P2-031) */
   tested?: boolean;
   /** ISO date (YYYY-MM-DD) the cable was tested / certified (#P2-031) */

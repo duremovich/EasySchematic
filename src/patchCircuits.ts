@@ -75,14 +75,19 @@ export function devicePoint(
  * stubbed, that end is a stub tag, so read across to the device the connection really
  * runs to — the one a full connection would name (#451). No adapter is hopped: with the
  * connection drawn in full these surfaces name an adapter too.
+ *
+ * `jackHandle` says which jack is asking: a patch cable between two jacks of one panel has
+ * the panel at both ends, so the node id alone can't pick the far one (#458).
  */
 export function panelRemoteEnd(
   edge: ConnectionEdge,
   panelNodeId: string,
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
+  jackHandle: string,
 ): RunEnd {
-  const isSource = edge.source === panelNodeId;
+  const isSource = edge.source === panelNodeId &&
+    (edge.target !== panelNodeId || edge.sourceHandle === jackHandle);
   const direct: RunEnd = {
     nodeId: isSource ? edge.target : edge.source,
     handleId: (isSource ? edge.targetHandle : edge.sourceHandle) ?? null,
@@ -90,6 +95,13 @@ export function panelRemoteEnd(
   const link = edge.data?.linkedConnectionId;
   if (!link || nodes.find((n) => n.id === direct.nodeId)?.type !== "stub-label") return direct;
   return resolveStubLegFarEnd(edge, link, isSource ? "source" : "target", nodes, edges)?.far ?? direct;
+}
+
+/** What the Patch Bay lists and patches through: every patch panel, and a wall plate that
+ *  has passthrough jacks (one drawn with plain inputs / outputs has nothing to patch). */
+export function isPatchPoint(device: { deviceType?: string; ports?: Port[] } | undefined): boolean {
+  if (device?.deviceType === "patch-panel") return true;
+  return device?.deviceType === "wall-plate" && !!device.ports?.some((p) => p.direction === "passthrough");
 }
 
 /** Panel-side point. `face` picks the connector reported for cable typing:
@@ -247,7 +259,7 @@ export function getPanelOccupancy(
   const occ = new Map<string, Map<string, PortOccupant>>();
   const panelIds = new Set(
     nodes
-      .filter((n) => n.type === "device" && (n.data as DeviceData).deviceType === "patch-panel")
+      .filter((n) => n.type === "device" && isPatchPoint(n.data as DeviceData))
       .map((n) => n.id),
   );
   const put = (panelId: string, portId: string, o: PortOccupant) => {
@@ -292,7 +304,7 @@ export function patchPanelPickerTemplates(
 ): DeviceTemplate[] {
   const seen = new Set<string>();
   return [...customTemplates, ...libraryTemplates].filter((t) => {
-    if (t.deviceType !== "patch-panel") return false;
+    if (!isPatchPoint(t)) return false;
     const key = t.id ?? t.label;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -386,16 +398,16 @@ export function resolvePortDisplay(
     };
   }
 
-  const wiredFace = (edgeId: string | undefined): PortFaceDisplay | undefined => {
+  const wiredFace = (edgeId: string | undefined, face: "rear" | "front"): PortFaceDisplay | undefined => {
     if (!edgeId) return undefined;
     const edge = edges.find((e) => e.id === edgeId);
     if (!edge) return undefined;
-    const remote = panelRemoteEnd(edge, panelNodeId, nodes, edges);
+    const remote = panelRemoteEnd(edge, panelNodeId, nodes, edges, `${portId}-${face}`);
     const p = devicePoint(nodes, remote.nodeId, remote.handleId);
     return { cableLabel: cableIdFor(edge), farLabel: p.label, farPortLabel: p.portLabel };
   };
-  const rear = wiredFace(occupant.rearEdgeId);
-  const front = wiredFace(occupant.frontEdgeId);
+  const rear = wiredFace(occupant.rearEdgeId, "rear");
+  const front = wiredFace(occupant.frontEdgeId, "front");
   const firstEdgeId = occupant.rearEdgeId ?? occupant.frontEdgeId ?? "";
   const firstEdge = edges.find((e) => e.id === firstEdgeId);
   return {

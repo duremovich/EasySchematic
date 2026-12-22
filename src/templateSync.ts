@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { getTemplateById } from "./templateApi";
 import { findPortByHandle } from "./portHandles";
+import { remapNormals } from "./normalling";
 
 export interface TemplateDrift {
   template: DeviceTemplate;
@@ -136,6 +137,11 @@ function mergePort(templatePort: Port, devicePort: Port): Port {
   if (devicePort.usbcPowerDrawW != null) merged.usbcPowerDrawW = devicePort.usbcPowerDrawW;
   if (devicePort.linkSpeed) merged.linkSpeed = devicePort.linkSpeed;
   if (devicePort.gender) merged.gender = devicePort.gender;
+  // A programmable bay's normals are set per device; keep them over the template's.
+  if (devicePort.normalledTo) {
+    merged.normalledTo = devicePort.normalledTo;
+    merged.normalling = devicePort.normalling;
+  }
   return merged;
 }
 
@@ -213,7 +219,11 @@ export function syncDeviceWithTemplate(
     }
   }
 
-  const updatedPorts = [...newBasePorts, ...slotPorts];
+  // Normals taken from the template name its ports; point them at the device's.
+  const deviceIdFor = new Map<string, string>();
+  for (const p of newBasePorts) if (p.templatePortId) deviceIdFor.set(p.templatePortId, p.id);
+  for (const p of newBasePorts) deviceIdFor.set(p.id, p.id);
+  const updatedPorts = [...remapNormals(newBasePorts, deviceIdFor), ...slotPorts];
 
   // Build factual-change preview before mutating the device.
   const factualChanges: FactualChange[] = [];

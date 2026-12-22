@@ -10,6 +10,7 @@
 
 import type { AuxRow, DeviceData, DeviceTemplate, Port, TemplatePreset } from "./types";
 import { trimTrailingEmpty } from "./auxiliaryData";
+import { remapNormals } from "./normalling";
 import { carriesPowerCapacity } from "./deviceTypeCategories";
 import { capturedHeaderColorField, type HeaderColorCapture } from "./deviceHeaderColor";
 import { installedSlotsToDefinitions, slotOwnedPortIds } from "./slotDefinitions";
@@ -31,20 +32,22 @@ export function portToDraft(p: Port): PortDraft {
 
 /**
  * A port as a template (or a submission to the library) may hold it. The fields dropped here
- * describe one placed device, not the hardware: its link back to the template it came from,
- * its live operating config, and normalling, which names this device's own port ids (placing
- * a copy re-ids ports without following it). Same rule as the template importer (parseJson).
+ * describe one placed device, not the hardware: its link back to the template it came from
+ * and its live operating config. Same rule as the template importer (parseJson). Normalling
+ * stays — it is how the bay is wired — but names port ids, so re-id it with `remapNormals`.
  */
 export function toTemplatePort(p: Port): Port {
-  const { templatePortId: _t, activeConfig: _a, normalledTo: _n, normalling: _m, ...rest } = p;
+  const { templatePortId: _t, activeConfig: _a, ...rest } = p;
   return rest;
 }
 
 /** Drop unlabeled rows and renumber the rest onto stable ids. */
 function finalizePorts(ports: PortDraft[], idPrefix: string): Port[] {
-  return ports
-    .filter((p) => p.label.trim())
-    .map((p, i) => ({ ...toTemplatePort(p), id: `${idPrefix}-${i}`, label: p.label.trim() }));
+  const rows = ports.filter((p) => p.label.trim());
+  return remapNormals(
+    rows.map((p, i) => ({ ...toTemplatePort(p), id: `${idPrefix}-${i}`, label: p.label.trim() })),
+    new Map(rows.map((p, i) => [p.id, `${idPrefix}-${i}`])),
+  );
 }
 
 /**
@@ -179,7 +182,10 @@ export function buildDeviceTemplate(
   const existing = form.existing;
   const rows = templateSourcePorts(form.ports, existing).filter((p) => p.label.trim());
   const ids = templatePortIds(rows, form.sourcePorts, form.existing?.ports);
-  const finalPorts = rows.map((p, i) => ({ ...toTemplatePort(p), id: ids[i], label: p.label.trim() }));
+  const finalPorts = remapNormals(
+    rows.map((p, i) => ({ ...toTemplatePort(p), id: ids[i], label: p.label.trim() })),
+    new Map(rows.map((p, i) => [p.id, ids[i]])),
+  );
   const trimmedAux = trimTrailingEmpty(form.auxiliaryData);
   const slots = installedSlotsToDefinitions(existing?.slots, { includeNested: true });
   const searchTerms = parseSearchTerms(form.searchTermsRaw);
