@@ -24,7 +24,7 @@ export const CABLE_ID_DIGITS_MIN = 1;
 export const CABLE_ID_DIGITS_MAX = 6;
 export const CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT = "C";
 
-/** Prefixes must stay parseable by the max+1 numbering (/^[A-Z]+\d+$/): 1–4 letters, upper-case. */
+/** User-set prefixes are letters only, so where the number starts is never in doubt: 1–4, upper-case. */
 export function normalizeCableIdPrefix(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const p = v.trim().toUpperCase();

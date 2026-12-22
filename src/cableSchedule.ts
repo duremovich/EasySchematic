@@ -209,19 +209,29 @@ export function computeCableSchedule(
   // Generated numbers must therefore never collide with a stored ID, and must not
   // recycle a deleted cable's number into a gap: each prefix continues from the highest
   // number in use (max+1), whether that number came from generation or a user edit.
-  const usedNumbers = new Map<string, number>();
-  const noteUsed = (prefix: string, n: number) => {
-    if (n > (usedNumbers.get(prefix) ?? 0)) usedNumbers.set(prefix, n);
+  //
+  // The number is whatever follows the prefix being numbered, not the ID's trailing digits:
+  // the power-phase prefixes PL1, PL2 and PL3 end in a digit themselves (#487).
+  const usedIds = new Set(connections.flatMap((c) => c.storedCableId || []));
+  const highest = new Map<string, number>();
+  const highestStored = (prefix: string): number => {
+    let max = 0;
+    for (const id of usedIds) {
+      const number = id.startsWith(prefix) ? id.slice(prefix.length) : "";
+      // Past 15 digits adding 1 stops changing the number, and nextId would never finish.
+      if (/^\d{1,15}$/.test(number)) max = Math.max(max, Number(number));
+    }
+    return max;
   };
-  for (const c of connections) {
-    const m = c.storedCableId?.match(/^([A-Z]+)(\d+)$/);
-    if (m) noteUsed(m[1], Number(m[2]));
-  }
   const fmt = resolveNaming(naming);
   const nextId = (prefix: string): string => {
-    const n = (usedNumbers.get(prefix) ?? 0) + 1;
-    noteUsed(prefix, n);
-    return `${prefix}${String(n).padStart(fmt.digits, "0")}`;
+    let n = highest.get(prefix) ?? highestStored(prefix);
+    let id: string;
+    // "PL" and "PL1" can spell the same ID (PL1002), so skip any that is taken.
+    do id = `${prefix}${String(++n).padStart(fmt.digits, "0")}`; while (usedIds.has(id));
+    highest.set(prefix, n);
+    usedIds.add(id);
+    return id;
   };
 
   let rows: CableScheduleRow[];
