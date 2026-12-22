@@ -9,7 +9,8 @@ const toBlob = vi.fn();
 vi.mock("html-to-image", () => ({ toBlob: (...a: unknown[]) => toBlob(...a), toSvg: vi.fn() }));
 vi.mock("../freezeSvgColors", () => ({ freezeSvgColors: () => restored }));
 vi.mock("../exportCapturePrep", () => ({ scrubXmlIllegalDom: () => restored, describeExportError: String }));
-vi.mock("../store", () => ({ useSchematicStore: {} }));
+const addToast = vi.fn();
+vi.mock("../store", () => ({ useSchematicStore: { getState: () => ({ addToast }) } }));
 
 const restored = vi.fn();
 const attributes = new Set<string>();
@@ -18,7 +19,9 @@ class Style { getPropertyValue = nativeGet; }
 const noFrames = () => 1;
 const cancelFrame = () => {};
 
-const { captureFlowRegion } = await import("../exportUtils");
+const { captureFlowRegion: captureNow, exportImage } = await import("../exportUtils");
+const { runExclusiveCapture, EXPORT_STALL_SECONDS } = await import("../captureGuards");
+const captureFlowRegion = (...args: Parameters<typeof captureNow>) => runExclusiveCapture(() => captureNow(...args));
 const bounds = { x: 0, y: 0, width: 100, height: 100 };
 const opts = { pixelRatio: 1, format: "png" as const, backgroundColor: "#fff" };
 const waitsForFrame = () =>
@@ -110,5 +113,30 @@ describe("captureFlowRegion", () => {
       await vi.advanceTimersByTimeAsync(0);
     }
     expect((await shot).blob).toBe("blob");
+  });
+
+  it("a stuck export gives up, says so, and lets the next capture run", async () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 16));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    addToast.mockClear();
+    toBlob.mockImplementationOnce(() => new Promise(() => {}));
+    const rf = { getNodes: () => [{}], getNodesBounds: () => bounds } as unknown as Parameters<typeof exportImage>[0];
+    const stuck = exportImage(rf);
+    const next = captureFlowRegion(bounds, opts);
+
+    // Time in a background tab doesn't count.
+    const doc = document as unknown as { visibilityState: string };
+    doc.visibilityState = "hidden";
+    await vi.advanceTimersByTimeAsync(EXPORT_STALL_SECONDS * 5000);
+    doc.visibilityState = "visible";
+    await vi.advanceTimersByTimeAsync((EXPORT_STALL_SECONDS - 5) * 1000);
+    expect(addToast).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await stuck;
+    expect(addToast).toHaveBeenCalledWith(expect.stringContaining("PNG export failed"), "error");
+    expect((await next).blob).toBe("blob");
+    expect(attributes.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

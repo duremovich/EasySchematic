@@ -3,6 +3,7 @@ import { jsPDF } from "jspdf";
 import { toBlob } from "html-to-image";
 import { freezeSvgColors } from "./freezeSvgColors";
 import { capExportPixelRatio } from "./exportUtils";
+import { abortable, runExclusiveCapture, stallSignal } from "./captureGuards";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import {
   type PaperSize,
@@ -725,162 +726,168 @@ export async function exportPdf(
     return;
   }
 
-  // Save current state
-  const savedViewport = rfInstance.getViewport();
-  const container = document.querySelector(".react-flow") as HTMLElement;
-  const savedWidth = container.style.width;
-  const savedHeight = container.style.height;
+  // Everything from here moves or restyles the canvas.
+  await runExclusiveCapture(async () => {
+    // Save current state
+    const savedViewport = rfInstance.getViewport();
+    const container = document.querySelector(".react-flow") as HTMLElement;
+    const savedWidth = container.style.width;
+    const savedHeight = container.style.height;
 
-  // Save selection state
-  const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
-  const edges = rfInstance.getEdges();
-  const selectedEdgeIds = edges.filter((e) => e.selected).map((e) => e.id);
+    // Save selection state. Read afresh: the schematic may have changed while this waited.
+    const nodes = rfInstance.getNodes();
+    const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
+    const edges = rfInstance.getEdges();
+    const selectedEdgeIds = edges.filter((e) => e.selected).map((e) => e.id);
 
-  // Deselect all
-  rfInstance.setNodes(nodes.map((n) => ({ ...n, selected: false })));
-  rfInstance.setEdges(edges.map((e) => ({ ...e, selected: false })));
+    // Deselect all
+    rfInstance.setNodes(nodes.map((n) => ({ ...n, selected: false })));
+    rfInstance.setEdges(edges.map((e) => ({ ...e, selected: false })));
 
-  // Add capturing attribute to hide overlays
-  document.documentElement.setAttribute("data-export-capturing", "");
+    // Add capturing attribute to hide overlays
+    document.documentElement.setAttribute("data-export-capturing", "");
 
-  // Content area dimensions in real pixels for capture
-  // Use full page height (minus margins only) so nodes near the title block boundary
-  // don't get clipped — the title block is drawn as vector graphics on top afterward
-  const contentWPx = (pageWIn - 2 * PAGE_MARGIN_IN) * DPI;
-  const contentHPx = (pageHIn - 2 * PAGE_MARGIN_IN) * DPI;
+    // Content area dimensions in real pixels for capture
+    // Use full page height (minus margins only) so nodes near the title block boundary
+    // don't get clipped — the title block is drawn as vector graphics on top afterward
+    const contentWPx = (pageWIn - 2 * PAGE_MARGIN_IN) * DPI;
+    const contentHPx = (pageHIn - 2 * PAGE_MARGIN_IN) * DPI;
 
-  // Derive a filename from the title block
-  const fileName = (titleBlock.drawingTitle || titleBlock.showName || "Schematic").replace(/[^a-zA-Z0-9-_ ]/g, "") || "Schematic";
+    // Derive a filename from the title block
+    const fileName = (titleBlock.drawingTitle || titleBlock.showName || "Schematic").replace(/[^a-zA-Z0-9-_ ]/g, "") || "Schematic";
 
-  try {
-    for (let i = 0; i < pages.length; i++) {
-      const page = pages[i];
-      updateProgress(`Capturing page ${i + 1} of ${pages.length}...`);
+    try {
+      for (let i = 0; i < pages.length; i++) {
+        const page = pages[i];
+        updateProgress(`Capturing page ${i + 1} of ${pages.length}...`);
 
-      if (i > 0) {
-        doc.addPage([pageWIn, pageHIn], orientation === "landscape" ? "landscape" : "portrait");
-      }
+        if (i > 0) {
+          doc.addPage([pageWIn, pageHIn], orientation === "landscape" ? "landscape" : "portrait");
+        }
 
-      // Resize container to match content capture area
-      container.style.width = `${contentWPx}px`;
-      container.style.height = `${contentHPx}px`;
+        // Resize container to match content capture area
+        container.style.width = `${contentWPx}px`;
+        container.style.height = `${contentHPx}px`;
 
-      // Set viewport to show this page's content area
-      rfInstance.setViewport(
-        {
-          x: -page.contentX * scale,
-          y: -page.contentY * scale,
-          zoom: scale,
-        },
-        { duration: 0 },
-      );
-
-      // Wait for edges to route and render to settle
-      await waitForRender(200);
-
-      // Capture the viewport element
-      const viewportEl = document.querySelector(".react-flow__viewport") as HTMLElement;
-      if (!viewportEl) continue;
-
-      // Firefox returns `undefined` from getPropertyValue() for unrecognized CSS
-      // properties, but html-to-image calls .trim() on the result without a null
-      // check. Patch it to return '' instead while html-to-image runs.
-      const origGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
-      CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
-        return origGetPropertyValue.call(this, prop) ?? '';
-      };
-      const pixelRatio = capExportPixelRatio(TARGET_PIXEL_RATIO, contentWPx, contentHPx, PDF_PAGE_RASTER_BUDGET);
-      // Freeze var(--color-…) strokes to concrete colors so Chromium's
-      // html-to-image clone keeps the connection lines (#173).
-      const restoreColors = freezeSvgColors(viewportEl);
-      const restoreText = scrubXmlIllegalDom(viewportEl);
-      // Capture to a Blob, not a base64 data URL — the URL held each page's raster
-      // twice over as a giant string on top of jsPDF's own copy (#383).
-      let pageBlob: Blob | null;
-      try {
-        pageBlob = await toBlob(viewportEl, {
-          backgroundColor: "#ffffff",
-          width: contentWPx,
-          height: contentHPx,
-          pixelRatio,
-          fontEmbedCSS: getInterFontEmbedCSS(),
-          style: {
-            width: `${contentWPx}px`,
-            height: `${contentHPx}px`,
-            transform: `translate(${-page.contentX * scale}px, ${-page.contentY * scale}px) scale(${scale})`,
+        // Set viewport to show this page's content area
+        rfInstance.setViewport(
+          {
+            x: -page.contentX * scale,
+            y: -page.contentY * scale,
+            zoom: scale,
           },
-        });
-      } finally {
-        restoreText();
-        restoreColors();
-        CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
-      }
-      // canvas.toBlob resolves null when the browser can't encode the raster.
-      // The page was already added to the doc, so continuing here would ship a
-      // silently blank sheet in the middle of a client deliverable — abort loudly.
-      if (!pageBlob) {
-        throw new Error(`Couldn't render page ${i + 1} of ${pages.length} — the sheet is too large for this browser.`);
-      }
-      const pagePng = new Uint8Array(await pageBlob.arrayBuffer());
+          { duration: 0 },
+        );
 
-      // Add image to PDF page (full height minus margins — title block drawn on top)
-      const imgWidthIn = pageWIn - 2 * PAGE_MARGIN_IN;
-      const imgHeightIn = pageHIn - 2 * PAGE_MARGIN_IN;
-      doc.addImage(pagePng, "PNG", PAGE_MARGIN_IN, PAGE_MARGIN_IN, imgWidthIn, imgHeightIn, undefined, "FAST");
+        // Wait for edges to route and render to settle
+        await waitForRender(200);
 
-      // Draw content border and title block with vector graphics
-      drawContentBorder(doc, pageWIn, pageHIn);
-      await drawTitleBlock(doc, pageWIn, pageHIn, titleBlock, layout, i + 1, pages.length);
+        // Capture the viewport element
+        const viewportEl = document.querySelector(".react-flow__viewport") as HTMLElement;
+        if (!viewportEl) continue;
 
-      // Draw crossing labels
-      const storeState = useSchematicStore.getState();
-      const pdfLabels = computePdfCrossingLabels(
-        page, pages, storeState.routedEdges, storeState.edges, storeState.nodes, scale,
-      );
-      drawCrossingLabels(
-        doc,
-        pdfLabels,
-        titleBlockBandInches(pageWIn, pageHIn, layout.widthIn, layout.heightIn),
-        pageWIn,
-        pageHIn,
-      );
+        // Firefox returns `undefined` from getPropertyValue() for unrecognized CSS
+        // properties, but html-to-image calls .trim() on the result without a null
+        // check. Patch it to return '' instead while html-to-image runs.
+        const origGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
+        CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
+          return origGetPropertyValue.call(this, prop) ?? '';
+        };
+        const pixelRatio = capExportPixelRatio(TARGET_PIXEL_RATIO, contentWPx, contentHPx, PDF_PAGE_RASTER_BUDGET);
+        // Freeze var(--color-…) strokes to concrete colors so Chromium's
+        // html-to-image clone keeps the connection lines (#173).
+        const restoreColors = freezeSvgColors(viewportEl);
+        const restoreText = scrubXmlIllegalDom(viewportEl);
+        // Capture to a Blob, not a base64 data URL — the URL held each page's raster
+        // twice over as a giant string on top of jsPDF's own copy (#383).
+        let pageBlob: Blob | null;
+        const stall = stallSignal();
+        try {
+          pageBlob = await abortable(toBlob(viewportEl, {
+            backgroundColor: "#ffffff",
+            width: contentWPx,
+            height: contentHPx,
+            pixelRatio,
+            fontEmbedCSS: getInterFontEmbedCSS(),
+            style: {
+              width: `${contentWPx}px`,
+              height: `${contentHPx}px`,
+              transform: `translate(${-page.contentX * scale}px, ${-page.contentY * scale}px) scale(${scale})`,
+            },
+          }), stall.signal);
+        } finally {
+          stall.done();
+          restoreText();
+          restoreColors();
+          CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
+        }
+        // canvas.toBlob resolves null when the browser can't encode the raster.
+        // The page was already added to the doc, so continuing here would ship a
+        // silently blank sheet in the middle of a client deliverable — abort loudly.
+        if (!pageBlob) {
+          throw new Error(`Couldn't render page ${i + 1} of ${pages.length} — the sheet is too large for this browser.`);
+        }
+        const pagePng = new Uint8Array(await pageBlob.arrayBuffer());
 
-      // Draw color key / signal legend
-      if (storeState.colorKeyEnabled) {
-        const ckPage = storeState.colorKeyPage;
-        const showOnThis = ckPage === "all" || (ckPage === "first" && i === 0) || (ckPage === "last" && i === pages.length - 1);
-        if (showOnThis) {
-          const ckEntries = collectColorKeyEntries(storeState.edges, storeState.signalColors, storeState.signalLineStyles, storeState.colorKeyOverrides);
-          drawColorKey(doc, pageWIn, pageHIn, ckEntries, storeState.colorKeyCorner, storeState.colorKeyColumns);
+        // Add image to PDF page (full height minus margins — title block drawn on top)
+        const imgWidthIn = pageWIn - 2 * PAGE_MARGIN_IN;
+        const imgHeightIn = pageHIn - 2 * PAGE_MARGIN_IN;
+        doc.addImage(pagePng, "PNG", PAGE_MARGIN_IN, PAGE_MARGIN_IN, imgWidthIn, imgHeightIn, undefined, "FAST");
+
+        // Draw content border and title block with vector graphics
+        drawContentBorder(doc, pageWIn, pageHIn);
+        await drawTitleBlock(doc, pageWIn, pageHIn, titleBlock, layout, i + 1, pages.length);
+
+        // Draw crossing labels
+        const storeState = useSchematicStore.getState();
+        const pdfLabels = computePdfCrossingLabels(
+          page, pages, storeState.routedEdges, storeState.edges, storeState.nodes, scale,
+        );
+        drawCrossingLabels(
+          doc,
+          pdfLabels,
+          titleBlockBandInches(pageWIn, pageHIn, layout.widthIn, layout.heightIn),
+          pageWIn,
+          pageHIn,
+        );
+
+        // Draw color key / signal legend
+        if (storeState.colorKeyEnabled) {
+          const ckPage = storeState.colorKeyPage;
+          const showOnThis = ckPage === "all" || (ckPage === "first" && i === 0) || (ckPage === "last" && i === pages.length - 1);
+          if (showOnThis) {
+            const ckEntries = collectColorKeyEntries(storeState.edges, storeState.signalColors, storeState.signalLineStyles, storeState.colorKeyOverrides);
+            drawColorKey(doc, pageWIn, pageHIn, ckEntries, storeState.colorKeyCorner, storeState.colorKeyColumns);
+          }
         }
       }
+
+      // Save the PDF
+      updateProgress("Saving PDF...");
+      doc.save(`${fileName}.pdf`);
+    } catch (err) {
+      // Callers fire-and-forget exportPdf, so an unsurfaced throw is an invisible
+      // failure — no download and no explanation.
+      console.error("PDF export failed:", err);
+      useSchematicStore
+        .getState()
+        .addToast(`PDF export failed — ${describeExportError(err)}`, "error");
+    } finally {
+      // Restore everything
+      document.documentElement.removeAttribute("data-export-capturing");
+      container.style.width = savedWidth;
+      container.style.height = savedHeight;
+      rfInstance.setViewport(savedViewport, { duration: 0 });
+
+      // Restore selection
+      rfInstance.setNodes((nds) =>
+        nds.map((n) => ({ ...n, selected: selectedNodeIds.includes(n.id) })),
+      );
+      rfInstance.setEdges((eds) =>
+        eds.map((e) => ({ ...e, selected: selectedEdgeIds.includes(e.id) })),
+      );
+
+      removeLoadingOverlay();
     }
-
-    // Save the PDF
-    updateProgress("Saving PDF...");
-    doc.save(`${fileName}.pdf`);
-  } catch (err) {
-    // Callers fire-and-forget exportPdf, so an unsurfaced throw is an invisible
-    // failure — no download and no explanation.
-    console.error("PDF export failed:", err);
-    useSchematicStore
-      .getState()
-      .addToast(`PDF export failed — ${describeExportError(err)}`, "error");
-  } finally {
-    // Restore everything
-    document.documentElement.removeAttribute("data-export-capturing");
-    container.style.width = savedWidth;
-    container.style.height = savedHeight;
-    rfInstance.setViewport(savedViewport, { duration: 0 });
-
-    // Restore selection
-    rfInstance.setNodes((nds) =>
-      nds.map((n) => ({ ...n, selected: selectedNodeIds.includes(n.id) })),
-    );
-    rfInstance.setEdges((eds) =>
-      eds.map((e) => ({ ...e, selected: selectedEdgeIds.includes(e.id) })),
-    );
-
-    removeLoadingOverlay();
-  }
+  });
 }

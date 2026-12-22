@@ -1,6 +1,6 @@
 /**
- * Guards that keep a canvas capture from hanging while the tab is in the background
- * (the MCP bridge's capture_screenshot runs while the user is looking at Claude).
+ * Guards for canvas captures (image and PDF export, and the MCP bridge's
+ * capture_screenshot): one at a time, and none can hang for good.
  */
 
 /** How long a visible tab gets to deliver an animation frame before the fallback runs. */
@@ -66,4 +66,36 @@ export function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise
     else signal.addEventListener("abort", onAbort, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
+}
+
+/** A capture restyles the whole document, moves the canvas and patches a prototype while it
+ *  runs, so exports and MCP screenshots take turns. */
+let captureQueue: Promise<unknown> = Promise.resolve();
+
+/** Run `job` once every earlier capture has finished. A job that never settles would block
+ *  all later ones, so it must bound its waits (see stallSignal). Don't nest calls. */
+export function runExclusiveCapture<T>(job: () => Promise<T>): Promise<T> {
+  const run = captureQueue.then(job);
+  captureQueue = run.catch(() => undefined);
+  return run;
+}
+
+/** How long an export may sit with the page idle before it counts as stuck. */
+export const EXPORT_STALL_SECONDS = 180;
+
+/**
+ * A signal that aborts when an export is stuck: html-to-image never settles if the browser
+ * can't decode its picture. Only seconds in which the tab is visible and responding count,
+ * so a huge schematic that keeps the page busy, or a tab left in the background (which draws
+ * no frames), isn't cut short. Call `done` when the work ends.
+ */
+export function stallSignal(): { signal: AbortSignal; done: () => void } {
+  const abort = new AbortController();
+  let seconds = 0;
+  const timer = setInterval(() => {
+    if (document.visibilityState === "hidden" || ++seconds < EXPORT_STALL_SECONDS) return;
+    clearInterval(timer);
+    abort.abort(new Error("the browser stopped responding to the export. The schematic may be too large to render."));
+  }, 1000);
+  return { signal: abort.signal, done: () => clearInterval(timer) };
 }

@@ -3,7 +3,7 @@ import { toBlob, toSvg } from "html-to-image";
 import { freezeSvgColors } from "./freezeSvgColors";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import { useSchematicStore } from "./store";
-import { abortable, installFrameFallback } from "./captureGuards";
+import { abortable, installFrameFallback, runExclusiveCapture, stallSignal } from "./captureGuards";
 
 export const EXPORT_PADDING = 40;
 
@@ -77,26 +77,11 @@ export interface FlowCaptureResult {
   pixelRatio: number;
 }
 
-/** A capture restyles the whole document and patches a prototype while it runs, so an
- *  export started during an MCP screenshot (or the reverse) waits its turn. */
-let captureQueue: Promise<unknown> = Promise.resolve();
-
 /** Render the schematic canvas cropped to `bounds` (flow coordinates, padded by
  *  EXPORT_PADDING) into an image blob. Shared by File → Export and the MCP
- *  capture_screenshot tool. Throws if the canvas isn't mounted or the capture fails. */
-export function captureFlowRegion(
-  bounds: FlowRect,
-  options: FlowCaptureOptions,
-): Promise<FlowCaptureResult> {
-  const run = captureQueue.then(() => {
-    options.signal?.throwIfAborted();
-    return captureNow(bounds, options);
-  });
-  captureQueue = run.catch(() => undefined);
-  return run;
-}
-
-async function captureNow(
+ *  capture_screenshot tool; call it inside runExclusiveCapture. Throws if the canvas isn't
+ *  mounted or the capture fails. */
+export async function captureFlowRegion(
   bounds: FlowRect,
   options: FlowCaptureOptions,
 ): Promise<FlowCaptureResult> {
@@ -194,7 +179,14 @@ export async function exportImage(
   // ~2MB — both bite on exactly the large schematics of #383.
   let blob: Blob | null;
   try {
-    ({ blob } = await captureFlowRegion(bounds, { pixelRatio, format, backgroundColor }));
+    ({ blob } = await runExclusiveCapture(async () => {
+      const stall = stallSignal();
+      try {
+        return await captureFlowRegion(bounds, { pixelRatio, format, backgroundColor, signal: stall.signal });
+      } finally {
+        stall.done();
+      }
+    }));
   } catch (err) {
     // Callers fire-and-forget exportImage: without this, a failed capture is
     // an unhandled rejection with no feedback at all.

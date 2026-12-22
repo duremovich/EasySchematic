@@ -16,7 +16,7 @@
 import { useEffect } from "react";
 import { useReactFlow, type Connection, type ReactFlowInstance } from "@xyflow/react";
 import { captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
-import { abortable } from "./captureGuards";
+import { abortable, runExclusiveCapture } from "./captureGuards";
 import { connectionPatchTargets, sourceLegByLink } from "./connectionMenu";
 import { useSchematicStore } from "./store";
 import { CABLE_ID_DIGITS_MAX, CABLE_ID_DIGITS_MIN, normalizeCableIdPrefix } from "./cableIdFormat";
@@ -661,7 +661,9 @@ async function captureScreenshot(params: CaptureScreenshotParams, signal: AbortS
   const rf = flowInstance;
   if (!rf) throw new CommandError("The schematic canvas isn't ready yet — try again in a moment.");
 
-  return withSchematicPage(rf, signal, async () => {
+  // The whole job waits its turn, not just the capture: a PDF export moves and resizes the
+  // canvas this measures.
+  const job = () => withSchematicPage(rf, signal, async (): Promise<CaptureScreenshotResult> => {
     let region: FlowRect;
     let nodeCount: number;
     if (scope === "view") {
@@ -721,6 +723,10 @@ async function captureScreenshot(params: CaptureScreenshotParams, signal: AbortS
         : {}),
     };
   });
+  return abortable(runExclusiveCapture(async () => {
+    signal.throwIfAborted();
+    return job();
+  }), signal);
 }
 
 // ---------------------------------------------------------------------------
