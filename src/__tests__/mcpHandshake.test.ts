@@ -350,6 +350,19 @@ describe("BridgeController staying connected", () => {
     expect(status().status).toBe("connecting");
   });
 
+  it("the old socket closing after a reclaim doesn't start a second connection", async () => {
+    const { win } = stubPage();
+    const { ws, hello } = startTab();
+    await ws.receive(challengeFor(hello));
+    await ws.receive({ type: "hello_ack", ok: true });
+    await ws.receive({ type: "superseded" });
+    win.dispatchEvent(new Event("focus")); // reclaimed before the close event arrives
+    expect(FakeWS.instances).toHaveLength(2);
+    ws.onclose?.();
+    expect(reconnectPending()).toBe(false);
+    expect(status().status).toBe("connecting");
+  });
+
   it("becoming visible skips a pending backoff; a hidden tab or a live connection is left alone", async () => {
     const { doc } = stubPage();
     const { ws } = startTab();

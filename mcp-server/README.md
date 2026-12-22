@@ -88,9 +88,8 @@ earlier versions in either direction:
 
 - **Server older than the editor:** the editor shows *"Your EasySchematic MCP
   server is older than this editor"*. Pull the latest EasySchematic, run
-  `npm run build` here, and restart your AI assistant. Then reload the editor tab
-  (or turn *"Let Claude read & edit this schematic"* off and on again): after a
-  version refusal the editor stops trying and won't reconnect by itself.
+  `npm run build` here, and restart your AI assistant. The editor tries again every
+  30 seconds, or as soon as you click back into its window.
 - **Server newer than the editor:** the editor shows *"Your EasySchematic MCP
   server is newer than this editor. Reload EasySchematic…"*. Reload the tab. If that doesn't help, the site
   hasn't been updated yet: use an MCP server from the same release as the site.
@@ -110,7 +109,7 @@ put it behind https (see the self-hosting docs).
 4. Turn on **“Let Claude read & edit this schematic.”** The status should read *Connected*.
 
 Only one tab is bound at a time — the most recent tab you enable claims the
-connection; an earlier tab shows *Not connected*.
+connection; an earlier tab says another tab took it. Click in that window to take it back.
 
 ## Register with Claude Code
 

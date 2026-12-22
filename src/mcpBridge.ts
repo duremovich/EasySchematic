@@ -1369,10 +1369,11 @@ export class BridgeController {
 
     ws.onclose = () => {
       clearTimeout(timer);
-      if (this.ws === ws) {
-        this.ws = null;
-        this.connected = false;
-      }
+      // A replaced socket closing late (another tab took over, then this window took the
+      // connection back) must not schedule a reconnect over the new one.
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.connected = false;
       if (this.enabled && !this.halted) {
         setStatus("connecting", "Reconnecting…");
         this.scheduleReconnect();
