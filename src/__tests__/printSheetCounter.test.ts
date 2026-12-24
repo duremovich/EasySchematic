@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { SchematicFile } from "../types";
 
+// Loading the whole store takes about 2 s on an idle machine, so the default
+// 5 s limit fails when the machine is busy.
+vi.setConfig({ testTimeout: 30_000 });
+
 // The store reads `localStorage` at module-creation time and the vitest env is
 // `node`, so we stub an in-memory localStorage BEFORE the dynamic import, and
 // reset modules each test so the module-level ID counters start fresh (#3 review).
