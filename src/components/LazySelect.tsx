@@ -4,10 +4,10 @@ import { flushSync } from "react-dom";
 /**
  * A `<select>` that holds only its current option until the pointer or keyboard reaches it.
  *
- * The device editor shows a signal and a connector picker on every port, each listing 70–100
- * choices. Built up front that was some 30,000 `<option>` elements on a 160-port device, and
- * most of the time it took to open the editor. The full list is built on hover, press or
- * focus — flushed before the browser opens the dropdown.
+ * The device editor shows a signal picker on every port, each listing 70 or more choices.
+ * Built up front, those and the connector lists were some 30,000 `<option>` elements on a
+ * 160-port device, and most of the time it took to open the editor. The full list is built
+ * on hover, press or focus — flushed before the browser opens the dropdown.
  *
  * A select is as wide as its widest option, so give it a width that doesn't depend on them.
  */

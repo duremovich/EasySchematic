@@ -8,8 +8,9 @@ import {
   type DeviceTemplate,
 } from "../types";
 import { duplicatePortLabel } from "../portNaming";
-import { connectorLabel, connectorsByLabel, defaultConnector, signalLabel, signalsByLabel } from "../typeRegistry";
+import { defaultConnector, signalLabel, signalsByLabel } from "../typeRegistry";
 import { NEW_TYPE_OPTION_LABEL, NEW_TYPE_VALUE, requestNewType } from "../newTypeRequest";
+import ConnectorPicker from "./ConnectorPicker";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
 
 
@@ -156,21 +157,15 @@ export default function CardCreatorDialog({
         ))}
         <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.signal}</option>
       </select>
-      <select
-        value={p.connectorType ?? ""}
-        onChange={(e) => {
-          if (e.target.value === NEW_TYPE_VALUE) requestNewType("connector", (id) => updatePort(p.id, { connectorType: id }));
-          else updatePort(p.id, { connectorType: (e.target.value || undefined) as ConnectorType | undefined });
-        }}
-        className="px-1 py-0.5 text-[10px] rounded border outline-none focus:border-blue-500"
-        style={{ backgroundColor: "var(--color-bg)", borderColor: "var(--color-border)" }}
-      >
-        <option value="">—</option>
-        {connectorsByLabel().map((c) => (
-          <option key={c} value={c}>{connectorLabel(c)}</option>
-        ))}
-        <option value={NEW_TYPE_VALUE}>{NEW_TYPE_OPTION_LABEL.connector}</option>
-      </select>
+      <ConnectorPicker
+        value={p.connectorType}
+        signal={p.signalType}
+        onChange={(id) => updatePort(p.id, { connectorType: id })}
+        onClear={() => updatePort(p.id, { connectorType: undefined })}
+        emptyLabel="—"
+        title="Connector type"
+        className="w-[110px] shrink-0 bg-[var(--color-bg)] border border-[var(--color-border)] px-1 py-0.5 text-[10px] rounded outline-none focus:border-blue-500 cursor-pointer"
+      />
       <button
         type="button"
         onClick={() => duplicatePort(p.id)}
