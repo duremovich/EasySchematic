@@ -4,7 +4,9 @@ import type { WaypointNode as WaypointNodeType } from "../types";
 import { useSchematicStore } from "../store";
 
 function WaypointNodeComponent({ data, selected }: NodeProps<WaypointNodeType>) {
+  // A handle on a bundle's trunk shows with any of the bundle's connections (#399).
   const edgeSelected = useSchematicStore((s) => {
+    if (data.bundleId) return s.edges.some((e) => e.data?.bundleId === data.bundleId && e.selected);
     const edge = s.edges.find((e) => e.id === data.edgeId);
     return edge?.selected === true;
   });
@@ -24,6 +26,7 @@ function WaypointNodeComponent({ data, selected }: NodeProps<WaypointNodeType>) 
   return (
     <div
       data-print-hide
+      title={data.bundleId ? "Bundle handle" : undefined}
       style={{
         width: size,
         height: size,
@@ -31,7 +34,7 @@ function WaypointNodeComponent({ data, selected }: NodeProps<WaypointNodeType>) 
         marginTop: -half,
         borderRadius: "50%",
         background: visible ? "white" : "transparent",
-        border: visible ? `2px solid ${selected ? "#0b57d0" : "#1a73e8"}` : "none",
+        border: visible ? `2px solid ${selected ? "#0b57d0" : data.bundleId ? "#475569" : "#1a73e8"}` : "none",
         boxShadow: selected ? "0 0 0 2px rgba(26,115,232,0.25)" : "none",
         cursor: "grab",
         pointerEvents: visible ? "all" : "none",

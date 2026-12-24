@@ -486,10 +486,14 @@ export type TextStubNode = Node<TextStubData, "text-stub">;
 
 export interface WaypointData {
   [key: string]: unknown;
-  /** The connection edge this waypoint belongs to. */
+  /** The connection edge this waypoint belongs to, or `bundle:<id>` for a trunk handle. */
   edgeId: string;
-  /** Position within the edge's manualWaypoints array. */
+  /** Position within the edge's manualWaypoints array (among the trunk's handles for a
+   *  trunk handle, not counting the break-in). */
   index: number;
+  /** Set on a handle on a bundle's shared trunk (#399): it mirrors one inner point of that
+   *  bundle's trunkWaypoints and no connection's manualWaypoints. */
+  bundleId?: string;
 }
 
 export type WaypointNode = Node<WaypointData, "waypoint">;
@@ -870,8 +874,13 @@ export type SchematicPage = RackElevationPage | PrintSheetPage | PatchPanelViewP
 export interface BundleMeta {
   id: string;
   label?: string;
-  /** Optional trunk override polyline (absolute points); absent → trunk is auto-computed. */
+  /** Optional trunk override (absolute points): break-in, the user's trunk handles in order,
+   *  break-out. Absent → trunk is auto-computed between the break-in and break-out anchors. */
   trunkWaypoints?: { x: number; y: number }[];
+  /** Set while auto-route is off and `trunkWaypoints` carries handles added only to freeze the
+   *  drawn shape: the user's own version, put back when auto-route comes on again. The trunk's
+   *  counterpart of a connection's `autoRouteWaypoints`, and dropped by any edit just the same. */
+  unfrozenTrunkWaypoints?: { x: number; y: number }[];
   collapsed?: boolean;
 }
 

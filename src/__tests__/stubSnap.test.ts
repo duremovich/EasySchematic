@@ -8,7 +8,7 @@
  * port — the device end of its leg — may snap now.
  */
 import { describe, it, expect } from "vitest";
-import { computeSnap, getPortAbsolutePositions } from "../snapUtils";
+import { computeSnap, enforceMinSpacing, getPortAbsolutePositions } from "../snapUtils";
 import { STUB_GAP, STUB_H_EST } from "../stubPlacement";
 import type { ConnectionEdge, Port, SchematicNode } from "../types";
 
@@ -182,5 +182,102 @@ describe("tag-to-tag alignment reach is axis-asymmetric (#342)", () => {
     } as SchematicNode;
     const snap = computeSnap(dragged, [own, dragged, unmeasured], undefined, [ownLeg]);
     expect(snap.x).toBe(left);
+  });
+});
+
+/**
+ * #475 — a text stub took the device path through computeSnap (box edges, no port), so a
+ * drag left it a few px off its port row and its leader line reached the port with a jog.
+ */
+describe("text stubs snap to the port they are anchored to (#475)", () => {
+  const own = device("dev-switcher", "SWITCHER", 900, 96, [
+    port("p1", "SDI IN 1", "input"),
+    port("p2", "SDI IN 2", "input"),
+    port("p3", "REF", "bidirectional"),
+  ]);
+  const textStub = (x: number, y: number, over: Record<string, unknown> = {}, id = "text-stub-1"): SchematicNode =>
+    ({
+      id, type: "text-stub", position: { x, y },
+      data: { text: "Broadcast", anchorNodeId: "dev-switcher", anchorPortId: "p1", side: "r", placed: true, ...over },
+      measured: { width: 60, height: STUB_H_EST },
+    } as unknown as SchematicNode);
+  const rowOf = (portId: string, side: "left" | "right") =>
+    getPortAbsolutePositions(own, new Map([[own.id, own]])).find((p) => p.portId === portId && p.side === side)!;
+
+  it.each([-14, -9, -7, 0, 7, 9, 14])("dropped %i px off the row, it lands on it", (off) => {
+    const p = rowOf("p1", "left");
+    const dragged = textStub(p.absX - 200, p.absY - STUB_H_EST / 2 + off);
+    const snap = computeSnap(dragged, [own, dragged]);
+    expect(snap.y + STUB_H_EST / 2).toBe(p.absY);
+  });
+
+  it("snaps to its own port, not to the device's box or a neighbouring row", () => {
+    const p2 = rowOf("p2", "left");
+    const dragged = textStub(p2.absX - 200, p2.absY - STUB_H_EST / 2 + 5, { anchorPortId: "p2" });
+    expect(computeSnap(dragged, [own, dragged]).y + STUB_H_EST / 2).toBe(p2.absY);
+  });
+
+  it("parks at the standard gap on the side it faces, for a port drawn on both sides", () => {
+    const p = rowOf("p3", "right");
+    const dragged = textStub(p.absX + STUB_GAP + 9, p.absY - STUB_H_EST / 2, { anchorPortId: "p3", side: "l" });
+    expect(computeSnap(dragged, [own, dragged]).x).toBe(p.absX + STUB_GAP);
+  });
+
+  it("converts back to room coordinates inside a room that sits off the grid", () => {
+    const room = { id: "room", type: "room", position: { x: 5, y: 3 }, data: { label: "R" }, measured: { width: 2000, height: 900 } } as unknown as SchematicNode;
+    const dev = { ...own, parentId: "room" } as SchematicNode;
+    const nodes = [room, dev];
+    const p = getPortAbsolutePositions(dev, new Map(nodes.map((n) => [n.id, n]))).find((q) => q.portId === "p1")!;
+    const dragged = { ...textStub(p.absX - 5 - 200, p.absY - 3 - STUB_H_EST / 2 + 6), parentId: "room" } as SchematicNode;
+    expect(computeSnap(dragged, [...nodes, dragged]).y + 3 + STUB_H_EST / 2).toBe(p.absY);
+  });
+
+  it("can still be pulled off its row on purpose", () => {
+    const p = rowOf("p1", "left");
+    const dragged = textStub(p.absX - 200, p.absY - STUB_H_EST / 2 + 48);
+    expect(computeSnap(dragged, [own, dragged]).y + STUB_H_EST / 2).toBeGreaterThan(p.absY + 30);
+  });
+
+  it("is not pushed off its row, or away from its device, by the device-spacing pass", () => {
+    const p = rowOf("p1", "left");
+    const dragged = textStub(p.absX - 20 - 60, p.absY - STUB_H_EST / 2);
+    expect(enforceMinSpacing(dragged, [own, dragged])).toBeNull();
+  });
+
+  it.each([-70, -40, 0, 30, 100])("dropped on its device (%i px in), it rests beside its port", (dx) => {
+    const p = rowOf("p1", "left");
+    const dragged = textStub(900 + dx, p.absY - STUB_H_EST / 2);
+    const rest = enforceMinSpacing(dragged, [own, dragged])!;
+    expect(rest).toEqual({ x: 900 - 16 - 60, y: dragged.position.y });
+    // Settled: dropping it there again changes nothing.
+    const settled = { ...dragged, position: rest } as SchematicNode;
+    expect(enforceMinSpacing(settled, [own, settled])).toBeNull();
+  });
+
+  it("goes right for a right-side port, and above or below when dropped across an edge", () => {
+    const right = textStub(950, 150, { side: "l", anchorPortId: "p3" });
+    expect(enforceMinSpacing(right, [own, right])).toEqual({ x: 900 + 144 + 16, y: 150 });
+    // Mostly past the far edge: it stays on the side it was dropped on.
+    const past = textStub(900 + 140, 150);
+    expect(enforceMinSpacing(past, [own, past])).toEqual({ x: 900 + 144 + 16, y: 150 });
+    const above = textStub(950, 96 - 10);
+    expect(enforceMinSpacing(above, [own, above])).toEqual({ x: 950, y: 96 - 16 - 7 });
+    const below = textStub(950, 96 + 108 - 5);
+    expect(enforceMinSpacing(below, [own, below])).toEqual({ x: 950, y: 96 + 108 + 16 - 7 });
+  });
+
+  it("is kept off its device from inside the device's room too", () => {
+    const room = { id: "room", type: "room", position: { x: 5, y: 3 }, data: { label: "R" }, measured: { width: 2000, height: 900 } } as unknown as SchematicNode;
+    const dev = { ...own, parentId: "room" } as SchematicNode;
+    const inRoom = { ...textStub(930, 150), parentId: "room" } as SchematicNode;
+    expect(enforceMinSpacing(inRoom, [room, dev, inRoom])).toEqual({ x: 900 - 16 - 60, y: 150 });
+  });
+
+  it("leaves a connection's tag indifferent to text stubs nearby", () => {
+    const ownPort = rowOf("p1", "left");
+    const dragged = tag("stub-e1-tgt", ownPort.absX - 600, ownPort.absY + 200);
+    const near = textStub(ownPort.absX - 591, ownPort.absY + 260);
+    const l = [leg(dragged.id, "dev-switcher", "p1")];
+    expect(computeSnap(dragged, [own, dragged, near], undefined, l)).toEqual(computeSnap(dragged, [own, dragged], undefined, l));
   });
 });

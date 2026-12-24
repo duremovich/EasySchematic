@@ -6,6 +6,7 @@ import { toggleAdapterVisibility as nextAdapterVisibility } from "../adapterVisi
 import { selectedConnectionEdges } from "../stubSelection";
 import { DEFAULT_LINE_WIDTH, LINE_WIDTHS, lineWidthPatchValue } from "../lineWidth";
 import { connectionMenuModel, connectionPatchTargets, HANDLE_PICK_RADIUS, type ConnectionTextField } from "../connectionMenu";
+import { addTrunkHandle, trunkRouteId, withoutTrunkHandles } from "../bundles";
 import type { ConnectionData } from "../types";
 import MenuSubmenu from "./MenuSubmenu";
 import { useSubmenuHold } from "../submenuLevel";
@@ -85,6 +86,17 @@ export default function ConnectionMenuItems({ edgeId, at, close, onEditText }: P
     const s = useSchematicStore.getState();
     const current = s.edges.find((e) => e.id === edgeId);
     if (!current) return;
+
+    const bundleId = current.data?.bundleId;
+    if (model.onTrunk && bundleId) {
+      const trunk = addTrunkHandle(
+        s.routedEdges[trunkRouteId(bundleId)].waypoints, s.bundles[bundleId]?.trunkWaypoints, at,
+      );
+      if (trunk) s.setBundleTrunkWaypoints(bundleId, trunk);
+      close();
+      selectOnly();
+      return;
+    }
 
     s.pushSnapshot();
     const GRID = GRID_SIZE;
@@ -166,6 +178,14 @@ export default function ConnectionMenuItems({ edgeId, at, close, onEditText }: P
     const current = s.edges.find((e) => e.id === edgeId);
     if (!current) return;
 
+    const bundleId = current.data?.bundleId;
+    const trunk = bundleId ? s.bundles[bundleId]?.trunkWaypoints : undefined;
+    if (model.trunkHandleIndex !== null && bundleId && trunk) {
+      s.setBundleTrunkWaypoints(bundleId, withoutTrunkHandles(trunk, new Set([model.trunkHandleIndex])));
+      close();
+      return;
+    }
+
     // For stubbed edges, find closest waypoint across both stubs
     if (current.data?.stubbed) {
       const srcWps = current.data.stubSourceWaypoints ?? [];
@@ -223,6 +243,12 @@ export default function ConnectionMenuItems({ edgeId, at, close, onEditText }: P
 
   const resetRoute = () => {
     useSchematicStore.getState().clearManualWaypoints(edgeId);
+    close();
+  };
+
+  const resetBundleRoute = () => {
+    const bid = edge.data?.bundleId;
+    if (bid) useSchematicStore.getState().setBundleTrunkWaypoints(bid, undefined);
     close();
   };
 
@@ -314,15 +340,16 @@ export default function ConnectionMenuItems({ edgeId, at, close, onEditText }: P
 
   return (
     <>
-      {model.offerAddHandle && <MenuItem label="Add Handle" onClick={addHandle} />}
+      {model.offerAddHandle && <MenuItem label={model.onTrunk ? "Add Handle to Bundle" : "Add Handle"} onClick={addHandle} />}
       {model.offerRemoveHandle && <MenuItem label="Remove Handle" onClick={removeHandle} />}
-      {model.hasManual && (
+      {(model.hasManual || model.hasTrunkRoute) && (
         <>
           {model.offerAddHandle && <Separator />}
-          <MenuItem label="Reset Route" onClick={resetRoute} />
+          {model.hasManual && <MenuItem label="Reset Route" onClick={resetRoute} />}
+          {model.hasTrunkRoute && <MenuItem label="Reset Bundle Route" onClick={resetBundleRoute} />}
         </>
       )}
-      {(model.offerAddHandle || model.hasManual) && <Separator />}
+      {(model.offerAddHandle || model.hasManual || model.hasTrunkRoute) && <Separator />}
       <MenuItem label="Set Source-end Label..." onClick={() => onEditText("source")} />
       <MenuItem label="Set Midpoint Label..." onClick={() => onEditText("label")} />
       <MenuItem label="Set Target-end Label..." onClick={() => onEditText("target")} />

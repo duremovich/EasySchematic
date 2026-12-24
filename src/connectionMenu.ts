@@ -8,6 +8,7 @@ import { canHideAdapter, connectionAdapterId, isAdapterNodeHidden } from "./adap
 import { resolveStubLegFarEnd } from "./stubFarEnd";
 import { selectedConnectionEdges, stubbedLinkIdsOf } from "./stubSelection";
 import { effectiveLineWidth } from "./lineWidth";
+import { isOnTrunk, trunkRouteId } from "./bundles";
 import type {
   BundleMeta,
   ConnectionData,
@@ -146,6 +147,8 @@ export interface ConnectionMenuState {
   cableIdLabelMode: "endpoint" | "midpoint";
   /** The canvas's hidden inline adapters; Go to Source/Destination read past them. */
   hiddenAdapterNodeIds?: ReadonlySet<string>;
+  /** Drawn routes; Add Handle reads them to tell a bundle's trunk from a cable's own end. */
+  routedEdges?: Readonly<Record<string, { waypoints: { x: number; y: number }[] }>>;
 }
 
 /** Right-clicks within this (flow units, Manhattan) of a manual handle offer to remove it. */
@@ -158,6 +161,13 @@ export interface ConnectionMenuModel {
   offerAddHandle: boolean;
   offerRemoveHandle: boolean;
   hasManual: boolean;
+  /** The picked point is on its bundle's shared trunk, so Add Handle acts on the bundle. */
+  onTrunk: boolean;
+  /** The trunk handle Remove Handle would take (index among the trunk's handles), or null
+   *  when it would take one of this connection's own. */
+  trunkHandleIndex: number | null;
+  /** The bundle's trunk has been routed by hand. */
+  hasTrunkRoute: boolean;
   isStubbed: boolean;
   isCableIdHidden: boolean;
   cableIdMode: "endpoint" | "midpoint";
@@ -203,6 +213,20 @@ export function connectionMenuModel(
   const hasManual = manual.length > 0;
   const nearWaypoint = !!at && manual.some(
     (wp) => Math.abs(wp.x - at.x) + Math.abs(wp.y - at.y) < HANDLE_PICK_RADIUS,
+  );
+
+  // On a bundled connection the shared trunk has its own handles, which act on the whole
+  // bundle (#399); a pick on or near one of those goes to whichever handle is closer.
+  const trunkMeta = data?.bundleId ? state.bundles[data.bundleId] : undefined;
+  const trunkHandles = trunkMeta?.trunkWaypoints?.slice(1, -1) ?? [];
+  const pickDist = (wp: { x: number; y: number }) => (at ? Math.abs(wp.x - at.x) + Math.abs(wp.y - at.y) : Infinity);
+  const nearestTrunk = Math.min(...trunkHandles.map(pickDist));
+  const trunkHandleIndex =
+    nearestTrunk < HANDLE_PICK_RADIUS && nearestTrunk <= Math.min(...manual.map(pickDist))
+      ? trunkHandles.findIndex((wp) => pickDist(wp) === nearestTrunk)
+      : null;
+  const onTrunk = !!at && !!trunkMeta && isOnTrunk(
+    at, state.routedEdges?.[edgeId]?.waypoints, state.routedEdges?.[trunkRouteId(trunkMeta.id)]?.waypoints,
   );
 
   const isStubbed = !!data?.linkedConnectionId;
@@ -271,8 +295,11 @@ export function connectionMenuModel(
   return {
     edge,
     offerAddHandle: !!at,
-    offerRemoveHandle: nearWaypoint,
+    offerRemoveHandle: nearWaypoint || trunkHandleIndex !== null,
     hasManual,
+    onTrunk,
+    trunkHandleIndex,
+    hasTrunkRoute: !!trunkMeta?.trunkWaypoints,
     isStubbed,
     isCableIdHidden: data?.hideCableId === true,
     cableIdMode: (data?.cableIdLabelMode as "endpoint" | "midpoint" | undefined) ?? state.cableIdLabelMode,

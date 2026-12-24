@@ -1215,13 +1215,19 @@ export function routeAllEdges(
   // spine columns NOW so the allocator routes ordinary forward edges AROUND the bundle — it's a
   // user-declared shared trunk and gets corridor priority. The comb itself is routed in Phase 0.5,
   // through the columns reserved here, so the bundle's verticals never share a corridor with other
-  // connections. (User-overridden trunk polylines are used as-is and skip reservation.)
+  // connections. (A trunk the user has routed keeps its own break-in/out columns; they are reserved unshifted.)
   for (const [bid, members] of bundleGroups) {
     if (members.length < 2) continue;
     const meta = bundles[bid];
     if (meta?.trunkWaypoints && meta.trunkWaypoints.length >= 2) {
       const wp = meta.trunkWaypoints.map((p) => ({ x: p.x, y: p.y }));
-      bundleSpines.set(bid, { entry: wp[0], exit: wp[wp.length - 1], overrideTrunk: wp });
+      const entry = wp[0], exit = wp[wp.length - 1];
+      bundleSpines.set(bid, { entry, exit, overrideTrunk: wp });
+      // The spines stay where the user has them, but other connections still keep clear.
+      const gYs = members.flatMap((ep) => [ep.sourceY, entry.y]).map(px2g);
+      claimColumn(px2g(entry.x), Math.min(...gYs), Math.max(...gYs));
+      const fYs = members.flatMap((ep) => [ep.targetY, exit.y]).map(px2g);
+      claimColumn(px2g(exit.x), Math.min(...fYs), Math.max(...fYs));
       continue;
     }
     // Authoritative entry/exit = the bundle's break-in / break-out junction nodes (Phase 3).
@@ -1891,21 +1897,9 @@ export function routeAllEdges(
     // bundles), but a snapshot means none of this bundle's own legs penalize each other.
     const bundlePenalties = runningPenalties.length > 0 ? [...runningPenalties] : undefined;
 
-    // Trunk: user override polyline, or A*-route break-in→break-out dodging devices + routes.
-    let trunkPath: Point[];
-    if (spine.overrideTrunk) {
-      trunkPath = spine.overrideTrunk;
-    } else {
-      const routedTrunk = checkBudget() ? null : routeLeg(
-        entry.x, entry.y, exit.x, exit.y, obs.rects, 0, bundlePenalties,
-        undefined, true, true, undefined, undefined, undefined, undefined, undefined, undefined,
-      );
-      trunkPath = routedTrunk ? routedTrunk.waypoints : [entry, exit];
-    }
-
     // Route a polyline of via-points as chained A* legs (port stubs only at the true
     // endpoint). Used for a member's gather/fan leg when the user has placed waypoints on
-    // it. Returns null when any leg fails or the budget is spent — caller falls back to a
+    // it, and for a trunk with handles. Returns null when any leg fails or the budget is spent — caller falls back to a
     // straight orthogonalized chain so the waypoints still take effect.
     const routeChain = (
       pts: Point[],
@@ -1913,6 +1907,10 @@ export function routeAllEdges(
       opts: {
         srcStub?: { nodeId: string; exitsRight: boolean };
         tgtStub?: { nodeId: string; entersLeft: boolean };
+        /** Join two points in line with each other by a straight run when nothing is in the
+         *  way. An A* leg always arrives sideways, which puts a jog before a point above or
+         *  below the last one. */
+        straightWhenAligned?: boolean;
       },
     ): Point[] | null => {
       const out: Point[] = [];
@@ -1920,6 +1918,15 @@ export function routeAllEdges(
       for (let i = 0; i < pts.length - 1; i++) {
         const first = i === 0;
         const last = i === pts.length - 2;
+        const a = pts[i], b = pts[i + 1];
+        const straightClear = !!opts.straightWhenAligned && (
+          a.y === b.y ? isHSegmentClear(px2g(a.y), Math.min(px2g(a.x), px2g(b.x)), Math.max(px2g(a.x), px2g(b.x)), new Set())
+            : a.x === b.x && isColumnClear(px2g(a.x), Math.min(px2g(a.y), px2g(b.y)), Math.max(px2g(a.y), px2g(b.y))));
+        if (straightClear) {
+          prevArrival = a.y === b.y ? (b.x >= a.x ? 0 : 2) : (b.y >= a.y ? 1 : 3);
+          out.push(...(out.length ? [b] : [a, b]));
+          continue;
+        }
         if (checkBudget()) return null;
         const leg = routeLeg(
           pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y,
@@ -1937,6 +1944,20 @@ export function routeAllEdges(
       }
       return out;
     };
+
+    // Trunk: A*-route break-in→break-out dodging devices + routes, through the user's trunk
+    // handles (#399) when there are any.
+    let trunkPath: Point[];
+    if (spine.overrideTrunk) {
+      trunkPath = (spine.overrideTrunk.length > 2 ? routeChain(spine.overrideTrunk, undefined, { straightWhenAligned: true }) : null)
+        ?? spine.overrideTrunk;
+    } else {
+      const routedTrunk = checkBudget() ? null : routeLeg(
+        entry.x, entry.y, exit.x, exit.y, obs.rects, 0, bundlePenalties,
+        undefined, true, true, undefined, undefined, undefined, undefined, undefined, undefined,
+      );
+      trunkPath = routedTrunk ? routedTrunk.waypoints : [entry, exit];
+    }
 
     const memberStates: RouteState[] = [];
     for (const ep of members) {

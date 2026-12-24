@@ -1639,6 +1639,14 @@ function SchematicCanvas() {
         const moves = snapGroupRestPositions(
           state.nodes, draggedIds, { dx, dy }, draggedNode.id, state.edges, state.hiddenAdapterNodeIds,
         );
+        // A text stub dragged without its device still mustn't rest on it (#475).
+        for (const n of state.nodes) {
+          if (n.type !== "text-stub" || !draggedIds.has(n.id) || draggedIds.has(n.data.anchorNodeId)) continue;
+          if (n.parentId && draggedIds.has(n.parentId)) continue;
+          const at = { ...n, position: moves.get(n.id) ?? n.position };
+          const rest = enforceMinSpacing(at, state.nodes, state.hiddenAdapterNodeIds);
+          if (rest) moves.set(n.id, rest);
+        }
         let updatedNodes: SchematicNode[] = state.nodes;
         if (moves.size > 0) {
           updatedNodes = state.nodes.map((n) => {

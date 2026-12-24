@@ -496,7 +496,7 @@ export function computeSnap(
   const nodeMap = new Map<string, SchematicNode>();
   for (const n of allNodes) nodeMap.set(n.id, n);
 
-  if (draggedNode.type === "stub-label") {
+  if (draggedNode.type === "stub-label" || draggedNode.type === "text-stub") {
     return computeStubSnap(draggedNode, allNodes, nodeMap, displayDefaults, allEdges);
   }
 
@@ -570,7 +570,8 @@ function pushBoxCandidates(
 }
 
 /**
- * Find the device port a stub tag belongs to: the far end of the tag's own leg (#323).
+ * Find the device port a stub tag belongs to: the far end of the tag's own leg (#323), or
+ * the port a text stub is anchored to (#475).
  * Returns null for a tag with no leg, or one whose handle no longer resolves to a port.
  */
 function ownPortOfStub(
@@ -579,6 +580,16 @@ function ownPortOfStub(
   allEdges: ConnectionEdge[],
   displayDefaults: DisplayDefaults,
 ): { port: PortPosition; deviceRect: Rect } | null {
+  if (stubNode.type === "text-stub") {
+    const { anchorNodeId, anchorPortId, side } = stubNode.data as TextStubData;
+    const anchor = nodeMap.get(anchorNodeId);
+    if (!anchor || anchor.type !== "device") return null;
+    // Same pick as the leader line (TextStubNode): a port drawn on both sides of the
+    // device is anchored on the side the text stub faces.
+    const rows = getPortAbsolutePositions(anchor, nodeMap, displayDefaults).filter((p) => p.portId === anchorPortId);
+    const port = rows.find((p) => (p.side === "right" ? "l" : "r") === side) ?? rows[0];
+    return port ? { port, deviceRect: absRect(anchor, nodeMap) } : null;
+  }
   let deviceId: string | undefined;
   let handleId: string | null | undefined;
   for (const e of allEdges) {
@@ -686,7 +697,9 @@ function computeStubSnap(
   const stubTopRects: Rect[] = [];
   const stubTopDistsSq: number[] = [];
   for (const n of allNodes) {
-    if (n.type !== "stub-label" || n.id === stubNode.id) continue;
+    if (n.id === stubNode.id) continue;
+    // Text stubs also line up with each other; a connection's tag keeps to its own kind.
+    if (n.type !== "stub-label" && !(n.type === "text-stub" && stubNode.type === "text-stub")) continue;
     const r = absRect(n, nodeMap);
     const dSq = bboxDistSq(stubAbs, r);
     if (dSq > MAX_SNAP_DISTANCE_SQ) continue;
@@ -1011,9 +1024,10 @@ export function enforceMinSpacing(
   snapResult?: SnapResult,
 ): { x: number; y: number } | null {
   if (draggedNode.type === "room") return null;
-  // Stub labels are visual annotations, not routing obstacles. They also center-snap
+  // Stub labels and text stubs are visual annotations, not routing obstacles. They also center-snap
   // to the grid — the final round-to-grid below would clobber that offset.
   if (draggedNode.type === "stub-label") return null;
+  if (draggedNode.type === "text-stub") return keepOffOwnDevice(draggedNode, allNodes);
 
   const dragged = nodeRect(draggedNode);
   const dw = dragged.right - dragged.left;
@@ -1171,6 +1185,39 @@ export function enforceMinSpacing(
   newY = Math.round((newY + offY) / GRID_SIZE) * GRID_SIZE - offY;
 
   return { x: newX, y: newY };
+}
+
+/**
+ * Where a text stub dropped on the device it annotates should rest instead: beside the
+ * device, one grid cell clear so the port dot stays free, and still level with its row
+ * (#475). Null when it already is clear. Dropped across the top or bottom edge, it goes
+ * just above or below.
+ */
+function keepOffOwnDevice(stub: SchematicNode, allNodes: SchematicNode[]): { x: number; y: number } | null {
+  const { anchorNodeId, side } = stub.data as TextStubData;
+  const nodeMap = new Map<string, SchematicNode>();
+  for (const n of allNodes) nodeMap.set(n.id, n);
+  const device = nodeMap.get(anchorNodeId);
+  if (!device || device.type !== "device") return null;
+  const d = absRect(device, nodeMap);
+  const off = parentOffsetFromMap(stub, nodeMap);
+  const w = (stub.measured?.width as number | undefined) ?? STUB_W_EST;
+  const h = (stub.measured?.height as number | undefined) ?? STUB_H_EST;
+  let x = stub.position.x + off.dx;
+  let y = stub.position.y + off.dy;
+  if (x >= d.right + GRID_SIZE || x + w <= d.left - GRID_SIZE || y >= d.bottom || y + h <= d.top) return null;
+
+  const centerX = x + w / 2;
+  const centerY = y + h / 2;
+  if (centerY < d.top) {
+    y = d.top - GRID_SIZE - h / 2;
+  } else if (centerY > d.bottom) {
+    y = d.bottom + GRID_SIZE - h / 2;
+  } else {
+    const toRight = centerX > d.right || (centerX >= d.left && side === "l");
+    x = toRight ? d.right + GRID_SIZE : d.left - GRID_SIZE - w;
+  }
+  return { x: Math.round(x) - off.dx, y: Math.round(y) - off.dy };
 }
 
 /**

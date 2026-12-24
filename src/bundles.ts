@@ -1,5 +1,6 @@
-import type { ConnectionEdge, BundleMeta, SchematicNode, BundleJunctionNode } from "./types";
+import type { ConnectionEdge, BundleMeta, SchematicNode, BundleJunctionNode, WaypointNode } from "./types";
 import { GRID_SIZE } from "./gridConstants";
+import { parentOffsetFromMap } from "./snapUtils";
 
 /** React Flow node type for a bundle's break-in / break-out anchor. */
 export const BUNDLE_JUNCTION_TYPE = "bundle-junction" as const;
@@ -199,6 +200,230 @@ export function reconcileBundleJunctions(
 
   if (spawned.length === 0) return kept;
   return [...kept, ...spawned];
+}
+
+interface Pt { x: number; y: number }
+
+/** Id of a bundle's synthetic trunk route in `routedEdges`. */
+export const trunkRouteId = (bundleId: string) => `bundle:${bundleId}`;
+
+/** reconcileBundleJunctions, plus the nodes for each trunk the user has routed (#399): one
+ *  handle per inner point of `trunkWaypoints`, and the break-in / break-out anchors moved
+ *  onto its ends so every handle sits on the drawn trunk. Bundles without `trunkWaypoints`
+ *  are left exactly as reconcileBundleJunctions leaves them. */
+export function reconcileBundleNodes(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  bundles: Record<string, BundleMeta>,
+  endpointY?: MemberEndpointY,
+): SchematicNode[] {
+  const base = reconcileBundleJunctions(nodes, edges, endpointY);
+  const ends = new Map<string, Pt>();
+  const handles = new Map<string, WaypointNode>();
+  for (const [bundleId, meta] of Object.entries(bundles)) {
+    const pts = meta.trunkWaypoints;
+    if (!pts || pts.length < 2 || bundleMembers(edges, bundleId).length < 2) continue;
+    ends.set(junctionNodeId(bundleId, "in"), pts[0]);
+    ends.set(junctionNodeId(bundleId, "out"), pts[pts.length - 1]);
+    pts.slice(1, -1).forEach((p, index) => {
+      const edgeId = trunkRouteId(bundleId);
+      const id = `wp-${edgeId}-${index}`;
+      handles.set(id, {
+        id, type: "waypoint", position: { x: p.x, y: p.y },
+        data: { edgeId, index, bundleId }, zIndex: JUNCTION_Z_INDEX,
+      });
+    });
+  }
+  const isTrunkHandle = (n: SchematicNode) => n.type === "waypoint" && !!n.data.bundleId;
+  if (ends.size === 0 && !base.some(isTrunkHandle)) return base;
+
+  const nodeMap = new Map(base.map((n) => [n.id, n] as const));
+  let changed = false;
+  const out: SchematicNode[] = [];
+  for (const n of base) {
+    if (isTrunkHandle(n)) {
+      const want = handles.get(n.id);
+      handles.delete(n.id);
+      if (want && want.position.x === n.position.x && want.position.y === n.position.y && !n.parentId) {
+        out.push(n);
+      } else {
+        changed = true;
+        if (want) out.push(n.selected ? { ...want, selected: true } : want);
+      }
+      continue;
+    }
+    const end = n.type === BUNDLE_JUNCTION_TYPE ? ends.get(n.id) : undefined;
+    if (end) {
+      const { dx, dy } = parentOffsetFromMap(n, nodeMap);
+      if (n.position.x + dx !== end.x || n.position.y + dy !== end.y) {
+        changed = true;
+        out.push({ ...n, position: { x: end.x - dx, y: end.y - dy } });
+        continue;
+      }
+    }
+    out.push(n);
+  }
+  if (!changed && handles.size === 0) return base;
+  return [...out, ...handles.values()];
+}
+
+/** Read moved trunk handles and break-in / break-out anchors back into each routed trunk
+ *  (the bundle counterpart of syncEdgesFromWaypointNodes). A bundle without
+ *  `trunkWaypoints` keeps routing from its anchors alone. Same reference when unchanged. */
+export function syncBundlesFromNodes(
+  bundles: Record<string, BundleMeta>,
+  nodes: SchematicNode[],
+): Record<string, BundleMeta> {
+  let next = bundles;
+  let nodeMap: Map<string, SchematicNode> | undefined;
+  for (const [bundleId, meta] of Object.entries(bundles)) {
+    const pts = meta.trunkWaypoints;
+    if (!pts || pts.length < 2) continue;
+    nodeMap ??= new Map(nodes.map((n) => [n.id, n] as const));
+    let moved = false;
+    const synced = pts.map((p, i) => {
+      const n = nodeMap!.get(
+        i === 0 ? junctionNodeId(bundleId, "in")
+          : i === pts.length - 1 ? junctionNodeId(bundleId, "out")
+          : `wp-${trunkRouteId(bundleId)}-${i - 1}`,
+      );
+      if (!n) return p;
+      const { dx, dy } = parentOffsetFromMap(n, nodeMap!);
+      const at = { x: n.position.x + dx, y: n.position.y + dy };
+      if (at.x === p.x && at.y === p.y) return p;
+      moved = true;
+      return at;
+    });
+    if (!moved) continue;
+    const { unfrozenTrunkWaypoints: own, ...rest } = meta;
+    // Moving only the break-in / break-out leaves the frozen handles as they were, so the
+    // trunk still unfreezes, between its new ends. Moving a handle makes them all the user's.
+    const endsOnly = own && synced.every((p, i) => i === 0 || i === pts.length - 1 || p === pts[i]);
+    next = {
+      ...next,
+      [bundleId]: {
+        ...rest,
+        trunkWaypoints: synced,
+        ...(endsOnly ? { unfrozenTrunkWaypoints: [synced[0], ...own.slice(1, -1), synced[synced.length - 1]] } : {}),
+      },
+    };
+  }
+  return next;
+}
+
+/** `trunkWaypoints` with the given handles (indexes among the inner points) removed.
+ *  Undefined once none are left: the trunk auto-routes between its anchors again. */
+export function withoutTrunkHandles(pts: Pt[], removed: ReadonlySet<number>): Pt[] | undefined {
+  const next = pts.filter((_, i) => i === 0 || i === pts.length - 1 || !removed.has(i - 1));
+  return next.length > 2 ? next : undefined;
+}
+
+/** Drop the trunk handles whose nodes are being deleted. */
+export function spliceTrunkHandles(
+  bundles: Record<string, BundleMeta>,
+  removedNodes: WaypointNode[],
+): Record<string, BundleMeta> {
+  const removed = new Map<string, Set<number>>();
+  for (const { data } of removedNodes) {
+    if (!data.bundleId) continue;
+    removed.set(data.bundleId, (removed.get(data.bundleId) ?? new Set()).add(data.index));
+  }
+  let next = bundles;
+  for (const [id, indexes] of removed) {
+    const meta = bundles[id];
+    if (!meta?.trunkWaypoints) continue;
+    const { trunkWaypoints, unfrozenTrunkWaypoints: _own, ...rest } = meta;
+    const kept = withoutTrunkHandles(trunkWaypoints, indexes);
+    next = { ...next, [id]: kept ? { ...rest, trunkWaypoints: kept } : rest };
+  }
+  return next;
+}
+
+/** Nearest point on a polyline: how far off it is, how far along, and on which segment. */
+function nearestOnPath(path: Pt[], at: Pt): { x: number; y: number; dist: number; along: number; seg: number } {
+  let best = { x: at.x, y: at.y, dist: Infinity, along: 0, seg: 0 };
+  let travelled = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i + 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len === 0) continue;
+    const t = Math.max(0, Math.min(1, ((at.x - a.x) * (b.x - a.x) + (at.y - a.y) * (b.y - a.y)) / (len * len)));
+    const x = a.x + t * (b.x - a.x), y = a.y + t * (b.y - a.y);
+    const dist = Math.hypot(at.x - x, at.y - y);
+    if (dist < best.dist) best = { x, y, dist, along: travelled + t * len, seg: i };
+    travelled += len;
+  }
+  return best;
+}
+
+/** Whether a point picked on a member connection is on the section it shares with the rest
+ *  of its bundle, rather than on its own split-out end. */
+export function isOnTrunk(at: Pt, memberRoute: Pt[] | undefined, trunkRoute: Pt[] | undefined): boolean {
+  if (!memberRoute || !trunkRoute || trunkRoute.length < 2) return false;
+  return nearestOnPath(trunkRoute, at).dist <= nearestOnPath(memberRoute, at).dist + 0.5;
+}
+
+/** The route's points that are not on the trunk (see frozenHandles in store.ts). */
+export function withoutTrunkPoints(points: Pt[], trunkRoute: Pt[]): Pt[] {
+  return points.filter((p) => nearestOnPath(trunkRoute, p).dist >= 0.5);
+}
+
+/** A bundle with its trunk replaced by the user: undefined goes back to auto-routing. */
+export function withTrunk(meta: BundleMeta, trunkWaypoints: Pt[] | undefined): BundleMeta {
+  const { trunkWaypoints: _old, unfrozenTrunkWaypoints: _own, ...rest } = meta;
+  return trunkWaypoints ? { ...rest, trunkWaypoints } : rest;
+}
+
+/** A bundle with every stored trunk point moved, for copy and paste. */
+export function mapTrunk(meta: BundleMeta, move: (p: Pt) => Pt): BundleMeta {
+  return {
+    ...meta,
+    ...(meta.trunkWaypoints ? { trunkWaypoints: meta.trunkWaypoints.map(move) } : {}),
+    ...(meta.unfrozenTrunkWaypoints ? { unfrozenTrunkWaypoints: meta.unfrozenTrunkWaypoints.map(move) } : {}),
+  };
+}
+
+/** Auto-route going off: hold a hand-routed trunk to its drawn route. */
+export function freezeBundle(meta: BundleMeta, trunkRoute: Pt[] | undefined): BundleMeta {
+  const own = meta.trunkWaypoints;
+  if (!own || own.length < 3 || !trunkRoute || trunkRoute.length < 2) return meta;
+  const frozen = freezeTrunk(own, trunkRoute);
+  return frozen.length === own.length ? meta : { ...meta, trunkWaypoints: frozen, unfrozenTrunkWaypoints: own };
+}
+
+/** Auto-route coming on: back to the user's own trunk handles. */
+export function unfreezeBundle(meta: BundleMeta): BundleMeta {
+  return meta.unfrozenTrunkWaypoints ? withTrunk(meta, meta.unfrozenTrunkWaypoints) : meta;
+}
+
+/** `trunkWaypoints` with a handle on every bend of the drawn trunk as well as the user's own,
+ *  so the trunk keeps its drawn shape once auto-routing stops choosing the bends. */
+export function freezeTrunk(current: Pt[], trunkRoute: Pt[]): Pt[] {
+  const own = current.slice(1, -1).map((p) => ({ p, hit: nearestOnPath(trunkRoute, p) }));
+  if (own.some(({ hit }) => hit.dist >= 0.5)) return current; // not the route these handles drew
+  const bends = trunkRoute.slice(1, -1)
+    .filter((b) => !own.some(({ p }) => p.x === b.x && p.y === b.y))
+    .map((p) => ({ p, hit: nearestOnPath(trunkRoute, p) }));
+  const inner = [...own, ...bends].sort((a, b) => a.hit.along - b.hit.along);
+  return [current[0], ...inner.map(({ p }) => ({ x: p.x, y: p.y })), current[current.length - 1]];
+}
+
+/** `trunkWaypoints` with a handle added where the user picked the drawn trunk. The ends are
+ *  taken from the drawn trunk, so adding a handle does not move it. Null when the spot is
+ *  already taken by another handle or by the break-in / break-out. */
+export function addTrunkHandle(trunkRoute: Pt[], current: Pt[] | undefined, at: Pt): Pt[] | null {
+  const hit = nearestOnPath(trunkRoute, at);
+  const a = trunkRoute[hit.seg], b = trunkRoute[hit.seg + 1];
+  const point = {
+    x: Math.abs(a.x - b.x) < 1 ? a.x : snapGrid(hit.x),
+    y: Math.abs(a.y - b.y) < 1 ? a.y : snapGrid(hit.y),
+  };
+  const handles = (current ?? []).slice(1, -1);
+  const first = trunkRoute[0], last = trunkRoute[trunkRoute.length - 1];
+  if ([first, ...handles, last].some((p) => p.x === point.x && p.y === point.y)) return null;
+  const at0 = handles.findIndex((h) => nearestOnPath(trunkRoute, h).along > hit.along);
+  handles.splice(at0 === -1 ? handles.length : at0, 0, point);
+  return [first, ...handles, last].map((p) => ({ x: p.x, y: p.y }));
 }
 
 /** Split a bundled member's manual waypoints into the run that shapes its GATHER leg

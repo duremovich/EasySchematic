@@ -40,7 +40,7 @@ export function reconcileWaypointNodes(
   const existingWaypoints = new Map<string, WaypointNode>();
   let waypointCount = 0;
   for (const n of nodes) {
-    if (n.type !== "waypoint") continue;
+    if (n.type !== "waypoint" || n.data.bundleId) continue; // trunk handles: bundles.ts
     waypointCount++;
     existingWaypoints.set(n.id, n as WaypointNode);
   }
@@ -63,7 +63,7 @@ export function reconcileWaypointNodes(
     if (allMatch) return nodes;
   }
 
-  const nonWaypoints = nodes.filter((n) => n.type !== "waypoint");
+  const nonWaypoints = nodes.filter((n) => n.type !== "waypoint" || n.data.bundleId);
   const newWaypointNodes: WaypointNode[] = expected.map((exp) => {
     const existing = existingWaypoints.get(exp.id);
     const node: WaypointNode = {
