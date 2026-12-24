@@ -19,6 +19,7 @@ import { isBuiltinSignal, isKnownSignal, signalCssColor } from "../typeRegistry"
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
 import { DEFAULT_LINE_WIDTH, effectiveLineWidth } from "../lineWidth";
 import { enterStubLink, leaveStubLink, useStubHover } from "../stubHover";
+import SignalFlowOverlay from "./SignalFlowOverlay";
 
 let labelLayer: { flow: HTMLElement; el: Element } | null = null;
 
@@ -844,6 +845,7 @@ function OffsetEdgeComponent({
             : interactionWidth
         }
       />
+      <SignalFlowOverlay id={id} path={edgePath} color={style?.stroke} />
       {edgeLabelsPortal}
       {debugLabel}
     </>

@@ -27,6 +27,7 @@ import ShowInfoPanel from "./ShowInfoPanel";
 import CsvImportWizard from "./CsvImportWizard";
 import SignalColorPanel from "./SignalColorPanel";
 import { useTheme } from "../hooks/useTheme";
+import { toggleSignalFlow, useSignalFlowView } from "../signalFlowView";
 
 // ─── Menu data types ─────────────────────────────────────────────
 
@@ -658,6 +659,13 @@ export default function MenuBar() {
         label: "Auto-Route Edges",
         checked: useSchematicStore.getState().autoRoute,
         onClick: () => useSchematicStore.getState().toggleAutoRoute(),
+      },
+      {
+        type: "item",
+        label: "Show Signal Flow",
+        title: "Animate each connection in the direction of its signal",
+        checked: useSignalFlowView.getState().on,
+        onClick: toggleSignalFlow,
       },
       { type: "separator" },
       {
