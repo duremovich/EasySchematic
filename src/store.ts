@@ -42,7 +42,7 @@ import type { ReactFlowInstance } from "@xyflow/react";
 import type { SignalType, ConnectorType, ScrollConfig, LineStyle, LabelCaseMode, DistanceSettings, PanMode, StubLabelPageMode, DefaultConnectionType, ProjectStatus } from "./types";
 import { defaultStubPlacement, healStubPortAlignment, nearestStubHandleSide, reconcileStubPairs, stubTagEndOf, STUB_H_EST, STUB_W_EST } from "./stubPlacement";
 import { placeClearOfContent } from "./importPlacement";
-import { isRackRunFree } from "./rackLink";
+import { isRackRunFree, rackHeightClashes } from "./rackLink";
 import { estimateDeviceHeight, getPortAbsolutePositions, parentOffsetFromMap, settleTagsAfterMove, tagHostId } from "./snapUtils";
 import { stampNewDevice } from "./deviceWidth";
 import { reanchorWidthChanges } from "./deviceWidthRefit";
@@ -539,14 +539,15 @@ interface SchematicState {
     previousTemplate?: DeviceTemplate,
   ) => { updated: number; kept: KeptPorts[] };
   /** The device editor's Update User Template / Update as Custom on the schematic: `updateDevice`
-   *  for the edited device, then `propagateTemplateToInstances` for the others — as one undo step. */
+   *  for the edited device, then `propagateTemplateToInstances` for the others — as one undo step. `rackClashes`
+   *  names the racked devices, the edited one included, that no longer fit where they are. */
   updateDeviceAndInstances: (
     nodeId: string,
     data: DeviceData,
     sourceTemplateId: string,
     newTemplate: DeviceTemplate,
     previousTemplate?: DeviceTemplate,
-  ) => { updated: number; kept: KeptPorts[] };
+  ) => { updated: number; kept: KeptPorts[]; rackClashes: string[] };
   /** Replace a device in place with a different template, remapping connections per the plan. */
   swapDevice: (nodeId: string, plan: SwapPlan) => void;
   /** UI state: when set, the Swap Device dialog is open targeting this node. */
@@ -4347,7 +4348,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       if (!targetIds.has(n.id) || n.type !== "device") return n;
       const dn = n as DeviceNode;
       oldPortsByNodeId.set(n.id, dn.data.ports);
-      const { updatedData, preview } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges, previousTemplate);
+      const { updatedData, preview } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges, previousTemplate, true);
       const patchedLabels = preview.portsOrphanedWithPatches.map((p) => p.label);
       if (preview.portsOrphanedWithEdges.length + patchedLabels.length > 0) {
         kept.push({
@@ -4396,11 +4397,16 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   updateDeviceAndInstances: (nodeId, data, sourceTemplateId, newTemplate, previousTemplate) => {
     let result: { updated: number; kept: KeptPorts[] } = { updated: 0, kept: [] };
+    const before = get().nodes;
     runAsSingleUndoStep([nodeId], (id) => {
       get().updateDevice(id, data);
       result = get().propagateTemplateToInstances(sourceTemplateId, newTemplate, id, previousTemplate);
     });
-    return result;
+    const deviceIn = (nodes: SchematicNode[]) => {
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      return (id: string) => byId.get(id)?.data as DeviceData | undefined;
+    };
+    return { ...result, rackClashes: rackHeightClashes(get().pages, deviceIn(before), deviceIn(get().nodes)) };
   },
 
   swapDevice: (nodeId, plan) => {

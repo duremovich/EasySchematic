@@ -22,6 +22,7 @@ import { CONNECTORS_WITH_GENDER_VARIATION, NETWORK_SIGNAL_TYPES, VIDEO_SIGNAL_TY
 import { rackUnitLabel } from "../rackUtils";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates, checkSession, createDraft, createHandoff } from "../templateApi";
 import { getTemplateDrift, keptPortsMessage } from "../templateSync";
+import { rackClashMessage } from "../rackLink";
 import { templateIdentityPatch } from "../inventoryKey";
 import LoginDialog from "./LoginDialog";
 import CardCreatorDialog from "./CardCreatorDialog";
@@ -533,12 +534,14 @@ export default function DeviceEditor() {
       if (!data) return;
       // `prev` is the template before this edit: copies whose port links an older Apply
       // stripped are matched through it, so a renamed port keeps its cable (#463).
-      const { updated, kept } = updateDeviceAndInstances(editingNodeId, data, templateId, template, prev);
+      const { updated, kept, rackClashes } = updateDeviceAndInstances(editingNodeId, data, templateId, template, prev);
       setCreatingNodeId(null);
       if (renamed) addToast(`Renamed the template to "${template.label}"`, "success");
       if (updated > 0) addToast(`Updated ${updated} other instance${updated === 1 ? "" : "s"} on this schematic`, "success");
       const keptMessage = keptPortsMessage(kept);
       if (keptMessage) addToast(keptMessage, "info", 8000);
+      const clashMessage = rackClashMessage(rackClashes);
+      if (clashMessage) addToast(clashMessage, "info", 12000);
       close();
     };
 
@@ -575,11 +578,13 @@ export default function DeviceEditor() {
       const data = buildDeviceData({ templateId: newId, templateVersion: 1 }, portRowsLinkedToNewTemplate(template));
       if (!data) return;
       // The library template the copies were placed from is the "before" here (#463).
-      const { updated, kept } = updateDeviceAndInstances(editingNodeId, data, builtInId, template, getTemplateById(builtInId, customTemplates));
+      const { updated, kept, rackClashes } = updateDeviceAndInstances(editingNodeId, data, builtInId, template, getTemplateById(builtInId, customTemplates));
       setCreatingNodeId(null);
       addToast(`Created "${forkLabel}"${updated > 0 ? ` and updated ${updated} other instance${updated === 1 ? "" : "s"}` : ""}`, "success");
       const keptMessage = keptPortsMessage(kept);
       if (keptMessage) addToast(keptMessage, "info", 8000);
+      const clashMessage = rackClashMessage(rackClashes);
+      if (clashMessage) addToast(clashMessage, "info", 12000);
       close();
     };
 

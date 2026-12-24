@@ -64,7 +64,8 @@ export interface SyncPreview {
   portsOrphanedWithPatches: Port[];
   /** Circuits whose normal the sync sets, changes or removes, one readable line each. */
   normallingChanges: string[];
-  /** Specs set on this device that the template doesn't state; the sync leaves them alone. */
+  /** Specs set on this device that the sync leaves alone: ones the template doesn't state, and,
+   *  with a previous template or an unseen update, ones that differ from it. */
   specsKept: { field: string; value: unknown }[];
   /** Ports that keep a name on this device other than the template's. */
   portNamesKept: { name: string; templateName: string }[];
@@ -410,8 +411,11 @@ function portHasEdge(portId: string, device: DeviceData, deviceNodeId: string, e
  * `previousTemplate` is the template as it was before this update, when the caller knows
  * it (the device editor's Update User Template / Update as Custom). It lets ports whose
  * links an older Apply stripped be matched by id, so a rename doesn't lose them, carries port
- * renames to ports this copy never renamed, and — for a device on that very version — lets
- * normals the user set be told from inherited ones.
+ * renames to ports this copy never renamed, lets specs changed on this copy stay, and — for a
+ * device on that very version — lets normals the user set be told from inherited ones.
+ *
+ * `unseen`: nobody is shown the preview before the update is applied. Without a previous
+ * template, specs that differ from the template then stay; otherwise they are listed as changes.
  */
 export function syncDeviceWithTemplate(
   device: DeviceData,
@@ -419,6 +423,7 @@ export function syncDeviceWithTemplate(
   deviceNodeId: string,
   edges: ConnectionEdge[],
   previousTemplate?: DeviceTemplate,
+  unseen = false,
 ): SyncResult {
   // Partition device ports into base (template-owned) and slot-owned.
   const slotPortIds = new Set<string>();
@@ -484,8 +489,9 @@ export function syncDeviceWithTemplate(
 
   // The previous template tells inherited normals from the user's only if the device is on
   // that version: an older copy may simply never have received what it is missing.
+  const onPrevious = previousTemplate !== undefined && (previousTemplate.version || 0) === (device.templateVersion || 0);
   let previousPairs: NormalPair[] | undefined;
-  if (previousTemplate && (previousTemplate.version || 0) === (device.templateVersion || 0)) {
+  if (onPrevious) {
     const used = new Set<string>();
     const previousIdFor = new Map<string, string>();
     for (const tp of previousTemplate.ports) {
@@ -511,9 +517,11 @@ export function syncDeviceWithTemplate(
   });
   const chassisPairs = pairs.filter((p) => !slotPortIds.has(p.from) || !slotPortIds.has(p.to));
 
-  // Factual overwrites, and the preview of what they change. A spec the template doesn't state
-  // says nothing about the device, so a value set there (a height from the rack, a cost) stays
-  // — unless this very update cleared it and the device still has the value it inherited.
+  // Factual overwrites, and the preview of what they change. Specs follow the rule port names do
+  // (#473): the template's value replaces the device's only where the device still has the
+  // previous template's, so one set on this copy (a height from the rack, a cost) stays. A blank
+  // is always filled in: many placed devices never received the value, and nothing tells that
+  // apart from one the user cleared.
   const factualChanges: FactualChange[] = [];
   const specsKept: SyncPreview["specsKept"] = [];
   const updatedData: DeviceData = { ...device, ports: updatedPorts };
@@ -521,7 +529,10 @@ export function syncDeviceWithTemplate(
     const before = (device as Record<string, unknown>)[field];
     const value = (template as unknown as Record<string, unknown>)[field];
     const inherited = (previousTemplate as unknown as Record<string, unknown> | undefined)?.[field];
-    if (isBlank(value) && !isBlank(before) && before !== inherited) {
+    const own = previousTemplate
+      ? !sameValue(before, inherited) && !isBlank(before)
+      : !isBlank(before) && (isBlank(value) || unseen);
+    if (own && !sameValue(before, value)) {
       specsKept.push({ field, value: before });
       continue;
     }

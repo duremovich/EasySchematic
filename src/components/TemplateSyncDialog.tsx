@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import type { DeviceData, DeviceTemplate, ConnectionEdge } from "../types";
 import { syncDeviceWithTemplate } from "../templateSync";
 import { isPatchPoint } from "../patchCircuits";
+import { rackHeightClashes } from "../rackLink";
+import { useSchematicStore } from "../store";
 
 const FIELD_LABELS: Record<string, string> = {
   manufacturer: "Manufacturer",
@@ -42,10 +44,17 @@ export default function TemplateSyncDialog({
   onConfirm,
   onCancel,
 }: TemplateSyncDialogProps) {
-  const { preview } = useMemo(
+  const { preview, updatedData } = useMemo(
     () => syncDeviceWithTemplate(device, template, deviceId, edges),
     [device, template, deviceId, edges],
   );
+
+  const pages = useSchematicStore((s) => s.pages);
+  const nodes = useSchematicStore((s) => s.nodes);
+  const rackClashes = useMemo(() => {
+    const dataOf = (id: string) => nodes.find((n) => n.id === id)?.data as DeviceData | undefined;
+    return rackHeightClashes(pages, dataOf, (id) => (id === deviceId ? updatedData : dataOf(id)));
+  }, [pages, nodes, deviceId, updatedData]);
 
   const hasPortChanges =
     preview.portsAdded.length > 0 ||
@@ -100,6 +109,17 @@ export default function TemplateSyncDialog({
                     </span>
                   </li>
                 ))}
+              </ul>
+            </section>
+          )}
+
+          {rackClashes.length > 0 && (
+            <section>
+              <h3 className="text-[11px] uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
+                Rack
+              </h3>
+              <ul className="text-xs flex flex-col gap-0.5">
+                {rackClashes.map((c) => <li key={c} className="text-amber-700">⚠ {c}. Nothing will be moved.</li>)}
               </ul>
             </section>
           )}

@@ -1,4 +1,4 @@
-import type { RackAccessory, RackData, RackDevicePlacement, RackElevationPage, SchematicNode, DeviceData } from "./types";
+import type { RackAccessory, RackData, RackDevicePlacement, RackElevationPage, SchematicNode, SchematicPage, DeviceData } from "./types";
 import { hasRackHeight, inferRackForm, inferRackHeightU, MM_PER_U, shelfFootprintMm } from "./rackUtils";
 
 export function getDevicesInRoom(roomId: string, nodes: SchematicNode[]): SchematicNode[] {
@@ -42,6 +42,36 @@ export function isRackRunFree(
     if (a.uPosition <= newTop && uPosition <= a.uPosition + a.heightU - 1) return false;
   }
   return true;
+}
+
+/**
+ * Racked devices that grew into U they can't have, one readable line each: another device or
+ * accessory is there, or the rack ends. Nothing is moved; a template update can raise a height
+ * without anybody looking at the rack, so this is what tells the user.
+ */
+export function rackHeightClashes(pages: SchematicPage[], before: DeviceLookup, after: DeviceLookup): string[] {
+  const rackPages = pages.filter((p): p is RackElevationPage => p.type === "rack-elevation");
+  return rackPages.flatMap((page) => page.placements.flatMap((pl) => {
+    const was = before(pl.deviceNodeId), now = after(pl.deviceNodeId);
+    const rack = page.racks.find((r) => r.id === pl.rackId);
+    if (pl.mountedOnShelfId || !was || !now || !rack) return [];
+    const heightU = inferRackHeightU(now);
+    const where = `${rack.label}${rackPages.length > 1 ? ` (${page.label})` : ""}`;
+    for (let u = pl.uPosition + inferRackHeightU(was); u < pl.uPosition + heightU; u++) {
+      if (u > rack.heightU) return [`${now.label} at ${heightU}U goes past the top of ${where}`];
+      if (!isRackRunFree(page, rack, after, { uPosition: u, heightU: 1, face: pl.face, halfRackSide: pl.halfRackSide }, { placementId: pl.id })) {
+        return [`${now.label} at ${heightU}U needs U${u} in ${where}, which is taken`];
+      }
+    }
+    return [];
+  }));
+}
+
+/** One line for the clashes a template update left behind; null if none. */
+export function rackClashMessage(clashes: string[]): string | null {
+  if (clashes.length === 0) return null;
+  const more = clashes.length > 3 ? `; and ${clashes.length - 3} more` : "";
+  return `The new height doesn't fit in the rack, and nothing was moved: ${clashes.slice(0, 3).join("; ")}${more}`;
 }
 
 export interface RackSlot {
