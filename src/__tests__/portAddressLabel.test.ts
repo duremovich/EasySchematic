@@ -90,7 +90,8 @@ describe("planPortAddresses", () => {
   interface Dev { id: string; x: number; y?: number; dir: 1 | -1; ips: string[] }
 
   /** Devices with one port per address, facing `dir`, on 16px rows; cables join same rows. */
-  function scene(devs: Dev[], cables: [string, string][], labels: Partial<CableLabels> = {}, tags: Record<string, { x: number; y: number; width: number }> = {}) {
+  function scene(devs: Dev[], cables: [string, string][], labels: Partial<CableLabels> = {}, tags: Record<string, { x: number; y: number; width: number }> = {},
+    routes: Record<string, [number, number][]> = {}, bundleId?: string) {
     const geo: Record<string, NodeGeometry> = {};
     const nodes: SchematicNode[] = [];
     for (const d of devs) {
@@ -122,14 +123,15 @@ describe("planPortAddresses", () => {
       const to = at(b) ?? { x: tag.x > from.x ? tag.x : tag.x + tag.width, y: tag.y + 7 };
       const mid = (from.x + to.x) / 2;
       const id = `${a}>${b}`;
-      edges.push({ id, source, sourceHandle, target, targetHandle, data: { signalType: "ethernet" } } as ConnectionEdge);
-      routedEdges[id] = { waypoints: from.y === to.y ? [from, to] : [from, { x: mid, y: from.y }, { x: mid, y: to.y }, to] };
+      edges.push({ id, source, sourceHandle, target, targetHandle, data: { signalType: "ethernet", ...(bundleId ? { bundleId } : {}) } } as ConnectionEdge);
+      const route = routes[id]?.map(([x, y]) => ({ x, y }));
+      routedEdges[id] = { waypoints: route ? [from, ...route, to] : from.y === to.y ? [from, to] : [from, { x: mid, y: from.y }, { x: mid, y: to.y }, to] };
     }
     const all = { ...NONE, ...labels };
     const plan = planPortAddresses({
       nodes, edges, routedEdges, hiddenAdapterIds: new Set(), geometry: (id) => geo[id], cableLabels: () => all,
     });
-    return { ...plan, text: (ref: string) => plan.addresses.find((a) => `${a.nodeId}/${a.handleId}` === ref)?.text ?? null };
+    return { ...plan, routedEdges, text: (ref: string) => plan.addresses.find((a) => `${a.nodeId}/${a.handleId}` === ref)?.text ?? null };
   }
 
   const chip = (text: string) => estimateTextWidthPx(text, 9, "bold") + 8;
@@ -244,6 +246,48 @@ describe("planPortAddresses", () => {
     expect(idSource!.x).toBeGreaterThan(addressSpan(s.addresses[0])[1]);
     expect(source!.x).toBeGreaterThan(idSource!.x + chip("E001"));
     expect(idTarget).toMatchObject({ dir: -1, y: 48 });
+  });
+
+  describe("keeps every label on its own cable when the cable turns off early", () => {
+    const FAR = 700;
+    const srcY = [48, 64, 80];
+    const tgtY = [48, 148, 248];
+    // All three leave their ports, turn at 32px and run along y = `trunk`, through `via`.
+    const shape = (trunk: number, via: [number, number][]) => Object.fromEntries(srcY.map((y, i) => [`a/p${i}>b${i}/p0`, [
+      [W + 32, y], [W + 32, trunk], ...via, [FAR - 32, via.length ? via[via.length - 1][1] : trunk], [FAR - 32, tgtY[i]],
+    ] as [number, number][]]));
+    const separate = Object.fromEntries(srcY.map((y, i) => [`a/p${i}>b${i}/p0`,
+      [[W + 80 - i * 16, y], [W + 80 - i * 16, 300 + i * 16], [FAR - 80 + i * 16, 300 + i * 16], [FAR - 80 + i * 16, tgtY[i]]] as [number, number][]]));
+    const cases: [string, Record<string, [number, number][]>, string?][] = [
+      ["plain", separate],
+      ["bundled, trunk above the ports", shape(16, []), "b"],
+      ["bundled, trunk below the ports", shape(140, []), "b"],
+      ["bundled, trunk shaped by hand", shape(200, [[400, 200], [400, 120]]), "b"],
+    ];
+    for (const [name, routes, bundleId] of cases) it.each([
+      ["an ID per end", { midpoint: false }], ["an ID per end and custom labels", { midpoint: false, source: "SRC", target: "FOH" }],
+      ["one ID, moved onto the address", { midpoint: true, midOffset: -1000 }],
+    ])(`${name}: %s`, (_, labels) => {
+      const s = scene(
+        [{ id: "a", x: 0, dir: 1, ips: ["192.168.200.201", "192.168.200.202", "DHCP"] },
+          ...tgtY.map((y, i): Dev => ({ id: `b${i}`, x: FAR, y: y - 48, dir: -1, ips: ["10.0.0.2"] }))],
+        srcY.map((__, i) => [`a/p${i}`, `b${i}/p0`]), { cableId: "E001", ...labels }, {}, routes, bundleId);
+      const boxes = s.addresses.map((a) => [...addressSpan(a), a.y - 5, a.y + 5]);
+      for (const [id, spots] of Object.entries(s.cables)) {
+        const line = s.routedEdges[id].waypoints;
+        for (const [key, spot] of Object.entries(spots)) {
+          const [x1, x2] = span(spot.x, spot.dir, chip(key === "source" ? "SRC" : key === "target" ? "FOH" : "E001"));
+          const x = (x1 + x2) / 2;
+          expect(line.some((p, i) => i > 0
+            && x >= Math.min(p.x, line[i - 1].x) - 0.1 && x <= Math.max(p.x, line[i - 1].x) + 0.1
+            && spot.y >= Math.min(p.y, line[i - 1].y) - 0.1 && spot.y <= Math.max(p.y, line[i - 1].y) + 0.1), `${id} ${key}`).toBe(true);
+          boxes.push([x1, x2, spot.y - 7.75, spot.y + 7.75]);
+        }
+      }
+      expect(boxes.length).toBeGreaterThanOrEqual(9); // six addresses, and a label or more per cable
+      boxes.forEach((p, i) => boxes.slice(i + 1).forEach((q) =>
+        expect(p[0] < q[1] && p[1] > q[0] && p[2] < q[3] && p[3] > q[2], `${p} over ${q}`).toBe(false)));
+    });
   });
 
   it("widens export bounds only for the nodes being exported", () => {

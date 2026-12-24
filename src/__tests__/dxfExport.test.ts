@@ -2014,10 +2014,10 @@ describe("buildDxf — port addresses (#494)", () => {
     expect(on.E001).toHaveLength(1);
   });
 
-  it("keeps the end label clear of the address on a cable that turns straight down", () => {
+  it("puts the cable ID and end label on the line of a cable that turns straight down", () => {
     const down = { ...straightRoute(148, 48, 596), waypoints: [{ x: 148, y: 48 }, { x: 148, y: 200 }, { x: 596, y: 200 }, { x: 596, y: 48 }] };
     const on = labels(true, 456, down);
-    expect(on.E001[0]).toBeGreaterThan(on["10.0.0.1"][0] + 20);
-    expect(on.SRC[0]).toBeGreaterThan(on.E001[0] + 25);
+    expect(on.E001[0]).toBeCloseTo(148, 1);
+    expect(on.SRC[0]).toBeCloseTo(148, 1);
   });
 });

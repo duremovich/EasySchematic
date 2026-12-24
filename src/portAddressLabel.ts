@@ -23,6 +23,10 @@ export const PORT_ADDRESS_PAD_X = 1;
 export const PORT_ADDRESS_FONT_PX = 8;
 const MIN_FONT_PX = 6;
 const DOT_OFFSET = 4;
+/** Height of a cable ID / custom label chip. */
+const CHIP_HEIGHT = 15.5;
+/** How far along its cable a label looks for a spot touching no other cable. */
+const NEARBY = 200;
 /** Room for the text between the port and a stub tag at its normal distance. */
 const MAX_TEXT_WIDTH = STUB_GAP - DOT_OFFSET - PORT_ADDRESS_START - 2 * PORT_ADDRESS_PAD_X - 1;
 
@@ -191,6 +195,7 @@ const chipWidth = (text: string) =>
 interface PortRef { nodeId: string; id: string; x: number; y: number; dir: 1 | -1; address: string; cables: Cable[] }
 interface Cable {
   id: string;
+  bundleId?: string;
   labels: CableLabels;
   source?: PortRef;
   target?: PortRef;
@@ -209,7 +214,7 @@ function pathLength(pts: Pt[]): number {
 }
 
 function pointAlong(pts: Pt[], dist: number): Pt {
-  let left = dist;
+  let left = Math.max(0, dist);
   for (let i = 1; i < pts.length; i++) {
     const seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     if (seg > 0 && left <= seg) {
@@ -245,6 +250,63 @@ function share(room: number, need: number, otherNeed: number): number {
 /** How far a port's address reaches; just the port dot when it prints none. */
 const reachOf = (a: FittedAddress | null) => a?.end ?? PORT_DOT;
 const fullReach = (p: PortRef) => (p.address ? reachOf(fitPortAddress(p.address)) : PORT_DOT);
+
+interface Rect { x1: number; y1: number; x2: number; y2: number }
+
+/** What a cable label must not cover, bucketed so that a lookup only sees what's near. */
+class Obstacles {
+  private readonly cells = new Map<number, { rect: Rect; owner: string }[]>();
+
+  /** Runs `visit` on each bucket the rectangle touches, until one returns true. */
+  private static some({ x1, y1, x2, y2 }: Rect, visit: (key: number) => boolean | void): boolean {
+    for (let cx = Math.floor(x1 / 64); cx <= Math.floor(x2 / 64); cx++) {
+      for (let cy = Math.floor(y1 / 64); cy <= Math.floor(y2 / 64); cy++) if (visit(cx * 1e6 + cy)) return true;
+    }
+    return false;
+  }
+
+  add(rect: Rect, owner: string) {
+    Obstacles.some(rect, (key) => {
+      const cell = this.cells.get(key);
+      // The cables of a bundle lie on top of each other: once is enough.
+      if (!cell) this.cells.set(key, [{ rect, owner }]);
+      else if (!cell.some((o) => o.owner === owner && o.rect.x1 === rect.x1 && o.rect.y1 === rect.y1
+        && o.rect.x2 === rect.x2 && o.rect.y2 === rect.y2)) cell.push({ rect, owner });
+    });
+  }
+
+  remove(rect: Rect, owner: string) {
+    Obstacles.some(rect, (key) => {
+      this.cells.set(key, (this.cells.get(key) ?? []).filter((o) => o.owner !== owner));
+    });
+  }
+
+  /** Whether anything but `owner`'s own is in the way. */
+  hit(r: Rect, owner: string): boolean {
+    return Obstacles.some(r, (key) => this.cells.get(key)?.some(({ rect, owner: o }) =>
+      rect.x1 < r.x2 && rect.x2 > r.x1 && rect.y1 < r.y2 && rect.y2 > r.y1 && o !== owner));
+  }
+}
+
+const chipRect = ({ x, y, dir }: LabelSpot, w: number): Rect => {
+  const x1 = dir > 0 ? x : dir < 0 ? x - w : x - w / 2;
+  return { x1, x2: x1 + w, y1: y - CHIP_HEIGHT / 2, y2: y + CHIP_HEIGHT / 2 };
+};
+
+/** Spots along a cable's line, in order, where a chip `w` wide sits squarely on one run of it. */
+function* spotsOnLine(pts: Pt[], w: number): Generator<{ at: number; spot: LabelSpot }> {
+  let travelled = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const half = (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? w : CHIP_HEIGHT) / 2;
+    for (let d = half; d <= len - half; d += 2) {
+      yield { at: travelled + d, spot: { x: a.x + ((b.x - a.x) * d) / len, y: a.y + ((b.y - a.y) * d) / len, dir: 0 } };
+    }
+    travelled += len;
+  }
+}
 
 /** Room for two facing ports' addresses. `gap` is the distance between the two.
  *  `shared` is set when one straight cable joins them and must drop to a single ID. */
@@ -328,7 +390,7 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
     const labels = input.cableLabels(edge);
     const rows = !labels.midpoint || tagId !== null;
     const cable: Cable = {
-      id: edge.id, labels, source, target, tagId, waypoints,
+      id: edge.id, bundleId: edge.data?.bundleId, labels, source, target, tagId, waypoints,
       straight: !!source && !!target && source.dir !== target.dir
         && (target.x - source.x) * source.dir > 0
         && waypoints.every((p) => Math.abs(p.y - waypoints[0].y) <= 0.5),
@@ -352,7 +414,7 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
       const p = c[end];
       if (!p?.address || Math.abs(mid.y - p.y) >= ROW_CLEARANCE) continue;
       const off = (mid.x - p.x) * p.dir;
-      if (off > 0 && off < fullReach(p) + chipWidth(c.labels.cableId) / 2) {
+      if (off >= 0 && off < fullReach(p) + chipWidth(c.labels.cableId) / 2) {
         c.idInRow[end] = true;
         break;
       }
@@ -427,6 +489,8 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
 
   // ── Where the cable labels go ──
   const spots: Record<string, CableLabelSpots> = {};
+  /** Labels whose cable turns off before reaching them in the port's row. */
+  const offLine: { cable: Cable; out: CableLabelSpots; key: keyof CableLabelSpots; text: string; pts: Pt[]; from: number }[] = [];
   for (const c of cables) {
     const gap = singles.get(c);
     const out: CableLabelSpots = {};
@@ -456,22 +520,32 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
         if (!row.reach) continue;
         let { x, y, dir } = port as { x: number; y: number; dir: 1 | -1 };
         const tag = c.tagId !== null ? boxById.get(c.tagId) : undefined;
+        const pts = end === "source" ? c.waypoints : [...c.waypoints].reverse();
+        /** How far the cable stays in the port's row. */
+        let run = Infinity;
         if (tag && address.end + row.reach + SLACK > pathLength(c.waypoints)) {
-          const pts = end === "source" ? c.waypoints : [...c.waypoints].reverse();
           const last = pts[pts.length - 1];
           dir = last.x >= pts[pts.length - 2].x ? 1 : -1;
           x = dir > 0 ? tag.x + tag.width : tag.x;
           y = last.y;
         } else {
           x += dir * address.end;
+          const turn = pts.findIndex((p, i) => i > 0 && (Math.abs(p.y - y) > 0.5 || (p.x - pts[i - 1].x) * dir < 0));
+          run = Math.abs((turn < 0 ? pts[pts.length - 1] : pts[turn - 1]).x - pts[0].x) - address.end;
         }
+        const place = (key: keyof CableLabelSpots, offset: number, text: string, from = 0) => {
+          out[key] = spot(offset);
+          if (offset + chipWidth(text) > run) offLine.push({ cable: c, out, key, text, pts, from });
+        };
         const spot = (offset: number): LabelSpot => ({ x: x + dir * offset, y, dir });
         if (row.hasId) {
-          if (tag || c.labels.midpoint) out.singleId = spot(row.id);
-          else out[end === "source" ? "idSource" : "idTarget"] = spot(row.id);
+          const middleOut = pathLength(pts) / 2 + (end === "source" ? 1 : -1) * c.labels.midOffset;
+          if (tag) place("singleId", row.id, c.labels.cableId);
+          else if (c.labels.midpoint) place("singleId", row.id, c.labels.cableId, middleOut);
+          else place(end === "source" ? "idSource" : "idTarget", row.id, c.labels.cableId);
         }
-        if (c.labels[end]) out[end] = spot(row.custom);
-        if (row.hasMiddle) out.middle = spot(row.middle);
+        if (c.labels[end]) place(end, row.custom, c.labels[end]);
+        if (row.hasMiddle) place("middle", row.middle, c.labels.middle);
       }
     }
     if (Object.keys(out).length) spots[c.id] = out;
@@ -480,6 +554,64 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
   const addresses: PlacedAddress[] = [];
   for (const [port, a] of printed) {
     if (a) addresses.push({ ...a, nodeId: port.nodeId, handleId: port.id, x: port.x, y: port.y, dir: port.dir });
+  }
+
+  // A label left standing off its cable moves along it, to the first clear spot past the turn.
+  if (offLine.length) {
+    const obstacles = new Obstacles();
+    const lines = new Obstacles();
+    for (const { x, y, width, height } of boxes) {
+      obstacles.add({ x1: x - 2 * PORT_DOT, y1: y, x2: x + width + 2 * PORT_DOT, y2: y + height }, "");
+    }
+    for (const { x, y, dir, end } of addresses) {
+      obstacles.add({ x1: Math.min(x, x + dir * end) - 2, y1: y - 5, x2: Math.max(x, x + dir * end) + 2, y2: y + 5 }, "");
+    }
+    // Cables in a bundle share its trunk, so they count as one line.
+    const lineOf = (c: Cable) => (c.bundleId ? `bundle ${c.bundleId}` : c.id);
+    const textOf = (c: Cable, key: keyof CableLabelSpots) =>
+      key === "source" || key === "target" || key === "middle" ? c.labels[key] : c.labels.cableId;
+    for (const c of cables) {
+      for (let i = 1; i < c.waypoints.length; i++) {
+        const [a, b] = [c.waypoints[i - 1], c.waypoints[i]];
+        lines.add({
+          x1: Math.min(a.x, b.x) - 1, y1: Math.min(a.y, b.y) - 1, x2: Math.max(a.x, b.x) + 1, y2: Math.max(a.y, b.y) + 1,
+        }, lineOf(c));
+      }
+      const placed = spots[c.id] ?? {};
+      for (const key of Object.keys(placed) as (keyof CableLabelSpots)[]) {
+        obstacles.add(chipRect(placed[key]!, chipWidth(textOf(c, key))), `${key} ${c.id}`);
+      }
+      // IDs at ends without an address stay by their port.
+      for (const end of ["source", "target"] as const) {
+        const port = c[end];
+        if (!port || printed.get(port) || placed.singleId || !c.idInRow[end] || !c.labels.cableId) continue;
+        obstacles.add(chipRect({ x: port.x + port.dir * c.labels.gap, y: port.y, dir: port.dir }, chipWidth(c.labels.cableId)), "");
+      }
+    }
+    for (const { cable, out, key, text, pts, from } of offLine) {
+      const w = chipWidth(text);
+      const owner = `${key} ${cable.id}`;
+      obstacles.remove(chipRect(out[key]!, w), owner);
+      const candidates = from > 0
+        ? [...spotsOnLine(pts, w)].sort((p, q) => Math.abs(p.at - from) - Math.abs(q.at - from))
+        : spotsOnLine(pts, w);
+      // Best is a spot nearby that touches no other cable; next, any that hides no text.
+      let found: LabelSpot | undefined;
+      for (const { at, spot } of candidates) {
+        const near = Math.abs(at - from) <= NEARBY;
+        if (found && !near) break;
+        const { x1, x2, y1, y2 } = chipRect(spot, w);
+        const rect = { x1: x1 - 2, x2: x2 + 2, y1, y2 };
+        if (obstacles.hit(rect, owner)) continue;
+        found ??= spot;
+        if (!near) break;
+        if (lines.hit(rect, lineOf(cable))) continue;
+        found = spot;
+        break;
+      }
+      if (found) out[key] = found;
+      obstacles.add(chipRect(out[key]!, w), owner);
+    }
   }
   return { addresses, cables: spots };
 }
