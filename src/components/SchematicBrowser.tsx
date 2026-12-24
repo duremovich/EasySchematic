@@ -9,6 +9,7 @@ import {
 } from "../templateApi";
 import { useSchematicStore } from "../store";
 import { listSchematics, loadSchematic } from "../cloudSync";
+import { prepareOpen } from "../documentSaves";
 import type { CachedSchematic } from "../cloudCache";
 import type { SchematicFile } from "../types";
 
@@ -33,6 +34,7 @@ export default function SchematicBrowser({ onClose }: { onClose: () => void }) {
   const [renameValue, setRenameValue] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const isOnline = useSchematicStore((s) => s.isOnline);
+  const [opening] = useState(prepareOpen);
 
   const load = async () => {
     try {
@@ -51,7 +53,8 @@ export default function SchematicBrowser({ onClose }: { onClose: () => void }) {
 
   const handleOpen = async (s: CachedSchematic) => {
     try {
-      const data = await loadSchematic(s.id);
+      const data = await opening.cloud(s.id, s.name, () => loadSchematic(s.id));
+      if (!data) return;
       useSchematicStore.getState().importFromJSON(data as SchematicFile);
       useSchematicStore.getState().setCloudSchematicId(s.id);
       useSchematicStore.getState().setCloudSavedAt(s.updated_at);

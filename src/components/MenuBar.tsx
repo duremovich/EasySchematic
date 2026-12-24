@@ -5,6 +5,7 @@ import { exportImage } from "../exportUtils";
 import { exportDxf } from "../dxfExport";
 import { exportPdf } from "../pdfExport";
 import { runPicker } from "../filePicker";
+import { prepareOpen, saveToCloud, saveToFile } from "../documentSaves";
 import { exportTemplatesToFile, readTemplateArchive } from "../templateExport";
 import { userTypeLibrary } from "../userTypes";
 import { isEmptyTypeDefs } from "../customTypes/model";
@@ -20,7 +21,7 @@ import AlignmentMenu from "./AlignmentMenu";
 import UserMenuButton from "./UserMenuButton";
 import SchematicBrowser from "./SchematicBrowser";
 import LoginDialog from "./LoginDialog";
-import { checkSession, saveSchematicToCloud, updateSchematicInCloud } from "../templateApi";
+import { checkSession } from "../templateApi";
 import ViewOptionsPanel from "./ViewOptionsPanel";
 import ShowInfoPanel from "./ShowInfoPanel";
 import CsvImportWizard from "./CsvImportWizard";
@@ -156,7 +157,9 @@ export default function MenuBar() {
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showSchematicBrowser, setShowSchematicBrowser] = useState(false);
   const [showCloudLogin, setShowCloudLogin] = useState(false);
-  const [cloudSaving, setCloudSaving] = useState(false);
+  // Which schematic (by loadSeq) a Save to Cloud is running for.
+  const [cloudSavingSeq, setCloudSavingSeq] = useState<number | null>(null);
+  const cloudSaving = useSchematicStore((s) => s.loadSeq === cloudSavingSeq);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   // Check login state on mount
@@ -220,15 +223,6 @@ export default function MenuBar() {
 
   // ─── File actions ──────────────────────────────────────
 
-  // Write schematic JSON to a FileSystemFileHandle (silent, no dialog)
-  const writeToFileHandle = useCallback(async (handle: FileSystemFileHandle) => {
-    const data = exportToJSON();
-    const json = JSON.stringify(data, null, 2);
-    const writable = await handle.createWritable();
-    await writable.write(json);
-    await writable.close();
-  }, [exportToJSON]);
-
   // Legacy download fallback (always triggers browser download)
   const downloadFile = useCallback(() => {
     const data = exportToJSON();
@@ -265,34 +259,14 @@ export default function MenuBar() {
 
     // Cloud-backed schematic: update cloud (local file handle still used if present)
     if (store.cloudSchematicId && store.isOnline) {
-      checkSession().then((session) => {
-        if (!session) return;
-        const data = store.exportToJSON();
-        updateSchematicInCloud(store.cloudSchematicId!, data)
-          .then((result) => {
-            store.setCloudSavedAt(result.updated_at);
-            // Work is durable in the cloud — safe to resume autosave if a failed
-            // hydrate had paused it (#240).
-            store.resumeAutosave();
-          })
-          .catch((e: unknown) => {
-            store.addToast(e instanceof Error ? e.message : "Cloud save failed", "error");
-          });
-      });
+      void saveToCloud();
     }
 
     // Has a local file handle: silently overwrite
     if (store.fileHandle) {
-      try {
-        await writeToFileHandle(store.fileHandle);
-        // Write confirmed — resume autosave if a failed hydrate paused it (#240).
-        store.resumeAutosave();
-        store.addToast("Saved", "success", 1500);
-        return;
-      } catch {
-        // Handle went stale (file moved/deleted) — fall through to picker
-        store.setFileHandle(null);
-      }
+      if (await saveToFile(store.fileHandle)) return;
+      // Handle went stale (file moved/deleted) — fall through to picker
+      store.setFileHandle(null);
     }
 
     // If cloud-backed but no local handle, cloud save is enough
@@ -304,20 +278,11 @@ export default function MenuBar() {
       if (!handle) return;
       // Switch the session to the chosen file (handle + name + tab title). (#174)
       store.adoptLocalFile(handle);
-      try {
-        await writeToFileHandle(handle);
-        // Write confirmed — resume autosave if a failed hydrate paused it (#240).
-        // Deliberately AFTER the await: adoptLocalFile above runs before the write
-        // settles, so arming there would clobber the recoverable copy on failure.
-        store.resumeAutosave();
-        store.addToast("Saved", "success", 1500);
-      } catch (e: unknown) {
-        store.addToast(e instanceof Error ? e.message : "Save failed", "error");
-      }
+      await saveToFile(handle);
     } else {
       downloadFile();
     }
-  }, [writeToFileHandle, downloadFile, pickFileHandle]);
+  }, [downloadFile, pickFileHandle]);
 
   // Save As: always show picker, optionally switch from cloud to local
   const handleSaveAs = useCallback(async () => {
@@ -329,23 +294,15 @@ export default function MenuBar() {
       // match it, and detach from cloud (user chose a local destination). This
       // makes subsequent Ctrl+S saves and the window title follow the new file. (#174)
       store.adoptLocalFile(handle);
-      try {
-        await writeToFileHandle(handle);
-        // Write confirmed — resume autosave if a failed hydrate paused it (#240).
-        // Deliberately AFTER the await: adoptLocalFile above runs before the write
-        // settles, so arming there would clobber the recoverable copy on failure.
-        store.resumeAutosave();
-        store.addToast("Saved", "success", 1500);
-      } catch (e: unknown) {
-        store.addToast(e instanceof Error ? e.message : "Save failed", "error");
-      }
+      await saveToFile(handle);
     } else {
       downloadFile();
     }
-  }, [pickFileHandle, writeToFileHandle, downloadFile]);
+  }, [pickFileHandle, downloadFile]);
 
   const handleOpen = useCallback(async () => {
     if ("showOpenFilePicker" in window) {
+      const opening = prepareOpen();
       const picked = await runPicker(() => window.showOpenFilePicker({
         types: [{ description: "EasySchematic files", accept: { "application/json": [".json"] } }],
         multiple: false,
@@ -358,7 +315,8 @@ export default function MenuBar() {
         return;
       }
       const [handle] = picked.value;
-      const file = await handle.getFile();
+      const file = await opening.file(handle);
+      if (!file) return;
       if (file.size > 10 * 1024 * 1024) {
         alert("File is too large (max 10 MB). Please use a smaller schematic file.");
         return;
@@ -470,29 +428,17 @@ export default function MenuBar() {
       return;
     }
 
-    const session = await checkSession();
-    if (!session) {
-      setShowCloudLogin(true);
-      return;
-    }
-    setCloudSaving(true);
+    // Tied to this schematic, so one opened meanwhile can still be saved.
+    const saving = store.loadSeq;
+    setCloudSavingSeq(saving);
     try {
-      const data = exportToJSON();
-      if (store.cloudSchematicId) {
-        const result = await updateSchematicInCloud(store.cloudSchematicId, data);
-        store.setCloudSavedAt(result.updated_at);
-      } else {
-        const result = await saveSchematicToCloud(data);
-        store.setCloudSchematicId(result.id);
-        store.setCloudSavedAt(result.updated_at);
-      }
-      setIsLoggedIn(true);
-    } catch (e) {
-      useSchematicStore.getState().addToast(e instanceof Error ? e.message : "Failed to save to cloud", "error");
+      const result = await saveToCloud();
+      if (result === "saved") setIsLoggedIn(true);
+      if (result === "signed-out") setShowCloudLogin(true);
     } finally {
-      setCloudSaving(false);
+      setCloudSavingSeq((seq) => (seq === saving ? null : seq));
     }
-  }, [exportToJSON]);
+  }, []);
 
   // Listen for keyboard shortcut events from App.tsx
   useEffect(() => {
