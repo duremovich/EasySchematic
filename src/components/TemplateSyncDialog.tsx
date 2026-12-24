@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { DeviceData, DeviceTemplate, ConnectionEdge } from "../types";
 import { syncDeviceWithTemplate } from "../templateSync";
+import { isPatchPoint } from "../patchCircuits";
 
 const FIELD_LABELS: Record<string, string> = {
   manufacturer: "Manufacturer",
@@ -50,7 +51,8 @@ export default function TemplateSyncDialog({
     preview.portsAdded.length > 0 ||
     preview.portsUpdated.length > 0 ||
     preview.portsRemovedSafe.length > 0 ||
-    preview.portsOrphanedWithEdges.length > 0;
+    preview.portsOrphanedWithEdges.length > 0 ||
+    preview.portsOrphanedWithPatches.length > 0;
   const hasNormalling = preview.normallingChanges.length > 0 || preview.normallingKept;
 
   return (
@@ -132,6 +134,12 @@ export default function TemplateSyncDialog({
                     <span className="text-[var(--color-text-muted)]">{preview.portsOrphanedWithEdges.map((p) => p.label).join(", ")}</span>
                   </li>
                 )}
+                {preview.portsOrphanedWithPatches.length > 0 && (
+                  <li className="text-amber-700">
+                    ⚠ {preview.portsOrphanedWithPatches.length} orphaned (patched on the Patch Bay — kept for manual cleanup):{" "}
+                    <span className="text-[var(--color-text-muted)]">{preview.portsOrphanedWithPatches.map((p) => p.label).join(", ")}</span>
+                  </li>
+                )}
               </ul>
             </section>
           )}
@@ -192,7 +200,7 @@ export default function TemplateSyncDialog({
               Preserved
             </h3>
             <p className="text-xs text-[var(--color-text-muted)]">
-              Custom label, color, hostname, port labels, DHCP config, installed cards, and existing connections are all kept.
+              Custom label, color, hostname, port labels, DHCP config, installed cards, {isPatchPoint(device) ? "existing connections, and patches" : "and existing connections"} are all kept.
             </p>
           </section>
         </div>

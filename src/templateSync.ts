@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { getTemplateById } from "./templateApi";
 import { findPortByHandle } from "./portHandles";
+import { countPatches } from "./patchCircuits";
 import { NORMALLING_LABELS, normalLinks, unlinked, type NormalLink, type Normalling } from "./normalling";
 
 export interface TemplateDrift {
@@ -59,6 +60,8 @@ export interface SyncPreview {
   portsUpdated: Port[];
   portsRemovedSafe: Port[];
   portsOrphanedWithEdges: Port[];
+  /** Kept like the above, but only patches made on the Patch Bay use them. */
+  portsOrphanedWithPatches: Port[];
   /** Circuits whose normal the sync sets, changes or removes, one readable line each. */
   normallingChanges: string[];
   /** Specs set on this device that the template doesn't state; the sync leaves them alone. */
@@ -78,22 +81,33 @@ export interface SyncResult {
 export function syncChangesDevice(preview: SyncPreview): boolean {
   return [
     preview.factualChanges, preview.portsAdded, preview.portsUpdated,
-    preview.portsRemovedSafe, preview.portsOrphanedWithEdges, preview.normallingChanges,
+    preview.portsRemovedSafe, preview.portsOrphanedWithEdges, preview.portsOrphanedWithPatches, preview.normallingChanges,
   ].some((changes) => changes.length > 0);
 }
 
-/** The ports one device kept, though its template doesn't have them, because they are cabled. */
+/** The ports one device kept, though its template doesn't have them, because they are cabled
+ *  or patched. */
 export interface KeptPorts {
   deviceLabel: string;
   portLabels: string[];
+  /** The ones only a patch uses. */
+  patchedLabels?: string[];
 }
 
-/** One line naming the ports an update kept because they are still connected; null if none. */
+/** One line naming the ports an update kept because they are still in use; null if none. */
 export function keptPortsMessage(kept: KeptPorts[]): string | null {
   if (kept.length === 0) return null;
-  const list = kept.slice(0, 3).map((k) => `${k.deviceLabel} (${k.portLabels.join(", ")})`).join(", ");
+  const ports = (k: KeptPorts) => [
+    ...(k.portLabels.length ? [k.portLabels.join(", ")] : []),
+    ...(k.patchedLabels?.length ? [`patched: ${k.patchedLabels.join(", ")}`] : []),
+  ].join("; ");
+  const list = kept.slice(0, 3).map((k) => `${k.deviceLabel} (${ports(k)})`).join(", ");
   const more = kept.length > 3 ? ` and ${kept.length - 3} more device${kept.length === 4 ? "" : "s"}` : "";
-  return `Kept ports that aren't in the template because they are still connected: ${list}${more}`;
+  const use = [
+    ...(kept.some((k) => k.portLabels.length) ? ["connected"] : []),
+    ...(kept.some((k) => k.patchedLabels?.length) ? ["patched"] : []),
+  ].join(" or ");
+  return `Kept ports that aren't in the template because they are still ${use}: ${list}${more}`;
 }
 
 /** Factual fields overwritten from template. Everything else on DeviceData is preserved,
@@ -454,11 +468,15 @@ export function syncDeviceWithTemplate(
 
   const portsRemovedSafe: Port[] = [];
   const portsOrphanedWithEdges: Port[] = [];
+  const portsOrphanedWithPatches: Port[] = [];
   for (const dp of basePorts) {
     if (usedDevicePortIds.has(dp.id)) continue;
     if (portHasEdge(dp.id, device, deviceNodeId, edges)) {
       portsOrphanedWithEdges.push(dp);
       newBasePorts.push(dp); // keep the orphan with its edges; user cleans up manually
+    } else if (countPatches(edges, deviceNodeId, new Set([dp.id])) > 0) {
+      portsOrphanedWithPatches.push(dp);
+      newBasePorts.push(dp); // likewise with its patches
     } else {
       portsRemovedSafe.push(dp);
     }
@@ -526,6 +544,7 @@ export function syncDeviceWithTemplate(
       portsUpdated,
       portsRemovedSafe,
       portsOrphanedWithEdges,
+      portsOrphanedWithPatches,
       specsKept,
       portNamesKept,
       normallingChanges: describeNormalChanges(device.ports, updatedPorts),

@@ -45,6 +45,7 @@ import {
   type PortDraft,
   type TemplateFormValues,
 } from "../deviceTemplateBuild";
+import { countPatches } from "../patchCircuits";
 import { NORMALLING_LABELS, normalLinks, normalTopToBottom, setNormal, type NormalLink, type Normalling } from "../normalling";
 import { buildEditorDeviceData, portsMatchPreset, portsMatchTemplate, revertToPreset, revertToTemplatePorts } from "../deviceEditorApply";
 import { carriesPowerCapacity } from "../deviceTypeCategories";
@@ -3579,6 +3580,11 @@ function SlotEditSection({
           if (e.target === nodeId && allPortIds.has((e.targetHandle ?? "").replace(/-(in|out|rear|front)$/, ""))) return true;
           return false;
         }).length;
+        const patchCount = countPatches(edges, nodeId, allPortIds);
+        const inUse = [
+          ...(connCount > 0 ? [`${connCount} connection(s)`] : []),
+          ...(patchCount > 0 ? [`${patchCount} patch(es)`] : []),
+        ].join(" and ");
 
         return (
           <div
@@ -3630,7 +3636,7 @@ function SlotEditSection({
                 <button
                   type="button"
                   onClick={() => {
-                    const warnConn = connCount > 0 ? `This slot has ${connCount} connection(s) that will be disconnected. ` : "";
+                    const warnConn = inUse ? `This slot has ${inUse} that will be disconnected. ` : "";
                     const warnCard = slot.cardTemplateId ? "The installed card and its ports will be removed. " : "";
                     if ((warnConn || warnCard) && !confirm(`${warnConn}${warnCard}Remove slot "${slot.label}"?`)) return;
                     onBeforeChange();
@@ -3648,8 +3654,8 @@ function SlotEditSection({
               onChange={(e) => {
                 const newCardId = e.target.value || null;
                 if (newCardId === slot.cardTemplateId) return;
-                if (connCount > 0) {
-                  if (!confirm(`Swapping this card will disconnect ${connCount} connection(s). Continue?`)) return;
+                if (inUse) {
+                  if (!confirm(`Swapping this card will disconnect ${inUse}. Continue?`)) return;
                 }
                 onBeforeChange();
                 swapCard(nodeId, slot.slotId, newCardId);

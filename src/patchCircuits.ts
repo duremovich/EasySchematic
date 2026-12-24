@@ -231,6 +231,12 @@ export function resolvableHops(edge: ConnectionEdge, nodes: SchematicNode[]): Pa
   return hops.filter((h) => panelPoint(nodes, h, "in") !== null);
 }
 
+/** How many patches run through any of these jacks of a panel. */
+export function countPatches(edges: ConnectionEdge[], panelNodeId: string, portIds: ReadonlySet<string>): number {
+  return edges.reduce((n, e) =>
+    n + (e.data?.patchHops ?? []).filter((h) => h.panelNodeId === panelNodeId && portIds.has(h.portId)).length, 0);
+}
+
 /**
  * Derive the physical segments of a connection.
  * `srcPoint`/`tgtPoint` are the OUTER endpoints, prebuilt by the caller — this keeps

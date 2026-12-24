@@ -523,7 +523,7 @@ interface SchematicState {
    * `newTemplate.id` (needed when forking a built-in device into a user template). Skips
    * `excludeNodeId` (the device being edited, which the editor saves itself). Runs as a
    * single undo step. Returns how many instances were updated (#127), and which of their
-   * ports were kept only because they are still cabled (#474).
+   * ports were kept only because they are still cabled or patched (#474).
    */
   propagateTemplateToInstances: (
     sourceTemplateId: string,
@@ -4264,8 +4264,13 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       const dn = n as DeviceNode;
       oldPortsByNodeId.set(n.id, dn.data.ports);
       const { updatedData, preview } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges, previousTemplate);
-      if (preview.portsOrphanedWithEdges.length > 0) {
-        kept.push({ deviceLabel: dn.data.label, portLabels: preview.portsOrphanedWithEdges.map((p) => p.label) });
+      const patchedLabels = preview.portsOrphanedWithPatches.map((p) => p.label);
+      if (preview.portsOrphanedWithEdges.length + patchedLabels.length > 0) {
+        kept.push({
+          deviceLabel: dn.data.label,
+          portLabels: preview.portsOrphanedWithEdges.map((p) => p.label),
+          ...(patchedLabels.length > 0 ? { patchedLabels } : {}),
+        });
       }
       return {
         ...dn,
