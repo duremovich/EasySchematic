@@ -1945,3 +1945,79 @@ describe("buildDxf — per-connection line width (#415)", () => {
     expect(lws).toContain("25");
   });
 });
+
+describe("buildDxf — port addresses (#494)", () => {
+  const devices = (gap: number) => [
+    {
+      id: "dev-a", type: "device", position: { x: 0, y: 0 }, measured: { width: 144, height: 80 },
+      data: { label: "A", ports: [{ id: "a-out", label: "LAN", direction: "output", signalType: "ethernet", networkConfig: { ip: "10.0.0.1" } }] },
+    },
+    {
+      id: "dev-b", type: "device", position: { x: 144 + gap, y: 0 }, measured: { width: 144, height: 80 },
+      data: { label: "B", ports: [{ id: "b-in", label: "LAN", direction: "input", signalType: "ethernet", networkConfig: { dhcp: true, ip: "10.0.0.2" } }] },
+    },
+  ] as unknown as SchematicNode[];
+  const edges = [
+    { id: "e", source: "dev-a", sourceHandle: "a-out", target: "dev-b", targetHandle: "b-in", data: { signalType: "ethernet", cableId: "E001", sourceLabel: "SRC" } },
+  ] as unknown as ConnectionEdge[];
+
+  afterEach(() => {
+    resetExportStore();
+    useSchematicStore.setState({ showPortAddresses: false });
+  });
+
+  /** Label text → canvas-px x positions, left to right. */
+  function labels(showPortAddresses: boolean, gap = 456, route = straightRoute(148, 48, 140 + gap)): Record<string, number[]> {
+    const nodes = devices(gap);
+    useSchematicStore.setState({
+      nodes, edges, routedEdges: { e: route }, showPortAddresses,
+      hiddenAdapterNodeIds: new Set(), cableIdLabelMode: "endpoint", cableIdGap: 4, colorKeyEnabled: false, printView: false,
+    });
+    const base = instanceFor(nodes);
+    const rf = {
+      getInternalNode: (id: string) => {
+        const internal = base.getInternalNode(id)!;
+        const [handle, x] = id === "dev-a" ? ["a-out", 139] : ["b-in", -5];
+        return { measured: { width: 144, height: 80 }, internals: { ...internal.internals, handleBounds: { source: [{ id: handle, x, y: 43, width: 10, height: 10 }], target: [] } } };
+      },
+    } as unknown as ReactFlowInstance;
+    const out: Record<string, number[]> = {};
+    for (const e of parse(buildDxf(rf)!).entities as { type: string; text?: string; position?: { x: number } }[]) {
+      if (e.type === "MTEXT" && e.text) (out[e.text] ??= []).push(e.position!.x * DPI);
+    }
+    for (const xs of Object.values(out)) xs.sort((a, b) => a - b);
+    return out;
+  }
+
+  it("prints none, and leaves the cable labels alone, while the option is off", () => {
+    const off = labels(false);
+    expect(off["10.0.0.1"]).toBeUndefined();
+    expect(off.DHCP).toBeUndefined();
+    expect(off.E001[0]).toBeCloseTo(152, 1);
+  });
+
+  it("prints each address beside its port, with the cable ID and end label past it", () => {
+    const on = labels(true);
+    expect(on["10.0.0.1"]).toHaveLength(1);
+    expect(on.DHCP).toHaveLength(1);
+    expect(on["10.0.0.1"][0]).toBeGreaterThan(144);
+    expect(on.E001[0]).toBeGreaterThan(on["10.0.0.1"][0] + 20);
+    expect(on.SRC[0]).toBeGreaterThan(on.E001[0] + 25);
+    expect(on.DHCP[0]).toBeLessThan(600);
+    expect(on.E001[1]).toBeLessThan(on.DHCP[0] - 15);
+  });
+
+  it("shortens an address between close devices, with plain dots, and keeps one cable ID", () => {
+    const on = labels(true, 110);
+    expect(on["10.0.0.1"]).toBeUndefined();
+    expect(Object.keys(on).filter((text) => /^\.\.\.(0\.)?1$/.test(text))).toHaveLength(1);
+    expect(on.E001).toHaveLength(1);
+  });
+
+  it("keeps the end label clear of the address on a cable that turns straight down", () => {
+    const down = { ...straightRoute(148, 48, 596), waypoints: [{ x: 148, y: 48 }, { x: 148, y: 200 }, { x: 596, y: 200 }, { x: 596, y: 48 }] };
+    const on = labels(true, 456, down);
+    expect(on.E001[0]).toBeGreaterThan(on["10.0.0.1"][0] + 20);
+    expect(on.SRC[0]).toBeGreaterThan(on.E001[0] + 25);
+  });
+});

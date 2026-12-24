@@ -965,6 +965,9 @@ interface SchematicState {
   /** Show cable-length labels on connections (#100). Opt-in; off by default. */
   showCableLengthLabels: boolean;
   setShowCableLengthLabels: (show: boolean) => void;
+  /** Show each port's IP address (or "DHCP") beside it (#494). Opt-in; off by default. */
+  showPortAddresses: boolean;
+  setShowPortAddresses: (show: boolean) => void;
   cableIdGap: number;
   setCableIdGap: (gap: number) => void;
   cableIdMidOffset: number;
@@ -2729,6 +2732,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   showCableIdLabels: true,
   showCustomLabels: true,
   showCableLengthLabels: false,
+  showPortAddresses: false,
   cableIdGap: 4,
   cableIdMidOffset: 0,
   cableIdLabelMode: "endpoint" as "endpoint" | "midpoint",
@@ -6289,6 +6293,11 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     get().saveToLocalStorage();
   },
 
+  setShowPortAddresses: (show) => {
+    set({ showPortAddresses: show });
+    get().saveToLocalStorage();
+  },
+
   setCableIdGap: (gap) => {
     set({ cableIdGap: gap });
     get().saveToLocalStorage();
@@ -7396,6 +7405,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       showCableIdLabels: !state.showCableIdLabels ? false : undefined,
       showCustomLabels: !state.showCustomLabels ? false : undefined,
       showCableLengthLabels: state.showCableLengthLabels ? true : undefined,
+      showPortAddresses: state.showPortAddresses ? true : undefined,
       cableIdGap: state.cableIdGap !== 4 ? state.cableIdGap : undefined,
       cableIdMidOffset: state.cableIdMidOffset !== 0 ? state.cableIdMidOffset : undefined,
       cableIdLabelMode: state.cableIdLabelMode !== "endpoint" ? state.cableIdLabelMode : undefined,
@@ -7505,6 +7515,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
             showConnectionLabels: data.showCableIdLabels ?? data.showConnectionLabels ?? true,
             showCustomLabels: data.showCustomLabels ?? true,
             showCableLengthLabels: data.showCableLengthLabels ?? false,
+            showPortAddresses: data.showPortAddresses ?? false,
             cableIdGap: data.cableIdGap ?? 4,
             cableIdMidOffset: data.cableIdMidOffset ?? 0,
             cableIdLabelMode: data.cableIdLabelMode ?? "endpoint",
@@ -7609,6 +7620,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         showConnectionLabels: data.showCableIdLabels ?? data.showConnectionLabels ?? true,
         showCustomLabels: data.showCustomLabels ?? true,
         showCableLengthLabels: data.showCableLengthLabels ?? false,
+        showPortAddresses: data.showPortAddresses ?? false,
         cableIdGap: data.cableIdGap ?? 4,
         cableIdMidOffset: data.cableIdMidOffset ?? 0,
         cableIdLabelMode: data.cableIdLabelMode ?? "endpoint",
@@ -7716,6 +7728,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       showCableIdLabels: !state.showCableIdLabels ? false : undefined,
       showCustomLabels: !state.showCustomLabels ? false : undefined,
       showCableLengthLabels: state.showCableLengthLabels ? true : undefined,
+      showPortAddresses: state.showPortAddresses ? true : undefined,
       cableIdGap: state.cableIdGap !== 4 ? state.cableIdGap : undefined,
       cableIdMidOffset: state.cableIdMidOffset !== 0 ? state.cableIdMidOffset : undefined,
       cableIdLabelMode: state.cableIdLabelMode !== "endpoint" ? state.cableIdLabelMode : undefined,
@@ -7827,6 +7840,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       showConnectionLabels: data.showCableIdLabels ?? data.showConnectionLabels ?? true,
       showCustomLabels: data.showCustomLabels ?? true,
       showCableLengthLabels: data.showCableLengthLabels ?? false,
+      showPortAddresses: data.showPortAddresses ?? false,
       cableIdGap: data.cableIdGap ?? 4,
       cableIdMidOffset: data.cableIdMidOffset ?? 0,
       cableIdLabelMode: data.cableIdLabelMode ?? "endpoint",
@@ -7972,6 +7986,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         showCableIdLabels: true,
         showCustomLabels: true,
         showCableLengthLabels: false,
+        showPortAddresses: false,
         cableIdGap: 4,
         cableIdMidOffset: 0,
         cableIdLabelMode: "endpoint" as "endpoint" | "midpoint",

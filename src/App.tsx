@@ -27,6 +27,7 @@ import { warmupRoutingWorker } from "./routing/routingClient";
 import { useMcpBridge } from "./mcpBridge";
 import { nodeTypes, edgeTypes } from "./nodeTypes";
 import SnapGuides from "./components/SnapGuides";
+import PortAddressLayer from "./components/PortAddressLayer";
 import PageBoundaryOverlay from "./components/PageBoundaryOverlay";
 import PrintViewBar from "./components/PrintViewBar";
 import DeviceLibrary from "./components/DeviceLibrary";
@@ -704,6 +705,7 @@ function SchematicCanvas() {
   const setShowMinimap = useSchematicStore((s) => s.setShowMinimap);
   const hiddenSignalTypesStr = useSchematicStore((s) => s.hiddenSignalTypes);
   const hideAdapters = useSchematicStore((s) => s.hideAdapters);
+  const showPortAddresses = useSchematicStore((s) => s.showPortAddresses);
   const adapterVisibilityDigest = useSchematicStore((s) =>
     s.nodes.filter((n) => n.type === "device" && (n.data as DeviceData).deviceType === "adapter")
       .map((n) => `${n.id}:${(n.data as DeviceData).adapterVisibility ?? "default"}`).join("|"),
@@ -1961,6 +1963,7 @@ function SchematicCanvas() {
     >
       <ResizeSnapGuides dragGuides={snapGuides} />
       {printView && <PageBoundaryOverlay />}
+      {showPortAddresses && <PortAddressLayer />}
       {connectPreview && <ConnectPreviewLine preview={connectPreview} />}
       {debugEdges && (
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 flex gap-2">

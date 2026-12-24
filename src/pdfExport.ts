@@ -696,8 +696,8 @@ export interface PartialSheet {
   name: string;
 }
 
-/** html-to-image filter that keeps only the sheet's devices, connections and cable labels. */
-function sheetFilter(sheet: PartialSheet): (el: Node) => boolean {
+/** html-to-image filter that keeps only the sheet's devices, connections, cable labels and port addresses. */
+export function sheetFilter(sheet: PartialSheet): (el: Node) => boolean {
   return (el) => {
     if (!(el instanceof Element)) return true;
     const id = el.getAttribute("data-id") ?? "";
@@ -707,6 +707,8 @@ function sheetFilter(sheet: PartialSheet): (el: Node) => boolean {
     const edge = el.querySelector(":scope > .react-flow__edge");
     if (edge) return sheet.edgeIds.has(edge.getAttribute("data-id") ?? "");
     if (el.parentElement?.classList.contains("react-flow__edgelabel-renderer")) {
+      const device = el.getAttribute("data-port-address-device"); // a port's IP address (#494)
+      if (device !== null) return sheet.nodeIds.has(device);
       return sheet.edgeIds.has(el.getAttribute("data-cable-label") ?? "");
     }
     return true;

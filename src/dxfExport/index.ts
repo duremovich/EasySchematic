@@ -4,6 +4,8 @@ import type { ConnectionEdge, DeviceData, SignalType } from "../types";
 import type { RoutedEdge } from "../edgeRouter";
 import { buildPrintPageLookup } from "../stubLabelResolve";
 import { sourceLegByLink } from "../connectionMenu";
+import { endLabelsDrawn } from "../stubPlacement";
+import { EMPTY_PLAN, nodeGeometry, planPortAddresses } from "../portAddressLabel";
 import { DxfWriter, type EntityStyle } from "./writer";
 import { pxToIn } from "./units";
 import { effectiveLineWidth, lineWidthToDxfLineweight } from "../lineWidth";
@@ -22,6 +24,7 @@ import {
   emitCableIdLabels,
   emitCustomLabel,
   emitEdgeGeometry,
+  emitPortAddress,
   resolveLineStyle,
 } from "./geometry";
 import { emitAnnotation, emitDevice, emitRoom, emitStubLabel } from "./nodes";
@@ -137,6 +140,26 @@ export function buildDxf(rfInstance: ReactFlowInstance): string | null {
   // Both legs of a stubbed connection print the source leg's cable ID: the copy stored on
   // the target leg goes stale when the ID is edited (#482).
   const sourceLegs = sourceLegByLink(nodes, edges);
+  const cableIdOf = (edge: ConnectionEdge) =>
+    sourceLegs.get(edge.data?.linkedConnectionId ?? "")?.data?.cableId ?? edge.data?.cableId;
+  // Port addresses (View option, #494) and the cable labels that move to make room for them.
+  const addressPlan = !state.showPortAddresses ? EMPTY_PLAN : planPortAddresses({
+    nodes, edges, routedEdges,
+    hiddenAdapterIds: state.hiddenAdapterNodeIds,
+    geometry: (id) => nodeGeometry(rfInstance.getInternalNode(id)),
+    cableLabels: (edge) => {
+      const ends = endLabelsDrawn(stubNodeIds.has(edge.source), stubNodeIds.has(edge.target));
+      return {
+        cableId: (!edge.data?.hideCableId && cableIdOf(edge)) || "",
+        source: (ends.source && edge.data?.sourceLabel) || "",
+        middle: edge.data?.label ?? "",
+        target: (ends.target && edge.data?.targetLabel) || "",
+        midpoint: (edge.data?.cableIdLabelMode ?? state.cableIdLabelMode) === "midpoint",
+        midOffset: edge.data?.cableIdMidOffset ?? state.cableIdMidOffset,
+        gap: edge.data?.cableIdGap ?? state.cableIdGap,
+      };
+    },
+  });
   for (const { edge, routed, trueColor } of drawnEdges) {
     // A stub leg has exactly one endpoint on a stub-label node. That end's cable
     // ID is suppressed (the stub box names the connection there) and the custom
@@ -149,9 +172,10 @@ export function buildDxf(rfInstance: ReactFlowInstance): string | null {
       writer, edge, routed,
       state.cableIdLabelMode, state.cableIdGap, state.cableIdMidOffset,
       trueColor, stubEnd,
-      sourceLegs.get(edge.data?.linkedConnectionId ?? "")?.data?.cableId ?? edge.data?.cableId,
+      cableIdOf(edge),
+      addressPlan.cables[edge.id],
     );
-    emitCustomLabel(writer, edge, routed, trueColor, stubEnd);
+    emitCustomLabel(writer, edge, routed, trueColor, stubEnd, addressPlan.cables[edge.id]);
   }
 
   // ─── Stub labels ────────────────────────────────────────────────────
@@ -177,6 +201,8 @@ export function buildDxf(rfInstance: ReactFlowInstance): string | null {
       signalColors: state.signalColors,
     });
   }
+
+  for (const address of addressPlan.addresses) emitPortAddress(writer, address);
 
   // ─── Title block (if configured) ───────────────────────────────────
   // The Print View "Title Block" toggle (#388) hides it here too, like the page numbers.

@@ -685,6 +685,15 @@ export default function MenuBar() {
       },
       {
         type: "item",
+        label: "Show IP Addresses",
+        checked: useSchematicStore.getState().showPortAddresses,
+        onClick: () => {
+          const s = useSchematicStore.getState();
+          s.setShowPortAddresses(!s.showPortAddresses);
+        },
+      },
+      {
+        type: "item",
         label: "Minimap",
         checked: useSchematicStore.getState().showMinimap,
         onClick: () => {

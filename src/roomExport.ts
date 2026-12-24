@@ -4,7 +4,7 @@
  */
 import type { ReactFlowInstance } from "@xyflow/react";
 import { collectColorKeyEntries } from "./colorKeyLayout";
-import { unionRects, type FlowRect } from "./exportUtils";
+import { captureBounds, unionRects, type FlowRect } from "./exportUtils";
 import { segmentsCross, type RoutedEdge } from "./edgeRouter";
 import { waypointsToSvgPathWithHops } from "./pathfinding";
 import { colorKeyGeometryIn, exportPdf } from "./pdfExport";
@@ -242,7 +242,7 @@ export async function exportRoomPdf(rfInstance: ReactFlowInstance, roomId: strin
     if (!edgeIds.has(e.id) || !runStaysInside(e, nodeIds, state.edges, state.hiddenAdapterNodeIds)) continue;
     for (const p of state.routedEdges[e.id]?.waypoints ?? []) runs.push({ ...p, width: 0, height: 0 });
   }
-  const bounds = unionRects(rfInstance.getNodesBounds([...nodeIds]), runs);
+  const bounds = unionRects(captureBounds(rfInstance, rfInstance.getNodes().filter((n) => nodeIds.has(n.id))), runs);
 
   const paperSize = getPaperSize(state.printPaperId, state.printCustomWidthIn, state.printCustomHeightIn);
   const keyEntries = state.colorKeyEnabled

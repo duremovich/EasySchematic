@@ -15,7 +15,7 @@
  */
 import { useEffect } from "react";
 import { useReactFlow, type Connection, type ReactFlowInstance } from "@xyflow/react";
-import { captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
+import { captureBounds, captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
 import { abortable, runExclusiveCapture } from "./captureGuards";
 import { connectionPatchTargets, sourceLegByLink } from "./connectionMenu";
 import { findBestEnclosingRoom, getAbsolutePosition, nodeCenterFromAbsolute, useSchematicStore, type HoldInRoom } from "./store";
@@ -800,12 +800,12 @@ async function captureScreenshot(params: CaptureScreenshotParams, signal: AbortS
           }
         }
       }
-      region = rf.getNodesBounds([...wanted]);
+      region = captureBounds(rf, rf.getNodes().filter((n) => wanted.has(n.id)));
       nodeCount = wanted.size;
     } else {
       const nodes = rf.getNodes();
       if (nodes.length === 0) throw new CommandError("The schematic is empty — nothing to capture.");
-      region = rf.getNodesBounds(nodes);
+      region = captureBounds(rf, nodes);
       nodeCount = nodes.length;
     }
     if (!(region.width > 0 && region.height > 0)) {

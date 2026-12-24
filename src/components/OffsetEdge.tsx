@@ -11,6 +11,8 @@ import { LINE_STYLE_DASHARRAY, type ConnectionEdge, type LineStyle } from "../ty
 import { usbcPowerShortfallW } from "../connectorTypes";
 import { resolvePort } from "../packList";
 import { endLabelsDrawn, midCustomLabelPlacement } from "../stubPlacement";
+import type { CableLabelSpots, LabelSpot } from "../portAddressLabel";
+import { usePortAddressPlan } from "../portAddressStore";
 import { computeEdgeLengthEstimate, resolveCableLengthLabel } from "../cableLengthLabel";
 import { showPathEditHint, soleSelectedCableId } from "../pathEditHint";
 import { isBuiltinSignal, isKnownSignal, signalCssColor } from "../typeRegistry";
@@ -235,6 +237,9 @@ function OffsetEdgeComponent({
     if (!edge) return false;
     return nodesById(s.nodes).get(edge.target)?.type === "stub-label";
   });
+
+  // Where this cable's labels go when they share a row with a port address (#494).
+  const addressSpots = usePortAddressPlan((s) => s.cables[id]);
 
   // Effective line style: per-connection override > per-signal-type default > solid.
   // The connection's own fields come off the `data` prop (React Flow is handed the store's
@@ -553,6 +558,21 @@ function OffsetEdgeComponent({
     );
   };
 
+  // A label moved to make room for a port address (#494)
+  const spots: CableLabelSpots = addressSpots ? JSON.parse(addressSpots) : {};
+  const makeSpotLabel = (spot: LabelSpot, text: string, labelStyle: React.CSSProperties, key: string) => (
+    <div
+      key={key}
+      data-cable-label={id}
+      style={{
+        ...labelStyle,
+        transform: `translate(${spot.dir < 0 ? "-100%" : spot.dir > 0 ? "0%" : "-50%"}, -50%) translate(${spot.x}px, ${spot.y}px)`,
+      }}
+    >
+      {text}
+    </div>
+  );
+
   // For virtual primary edges, the target label should be at the end of the routed path
   // (not at the hidden adapter's handle position)
   let tgtLabelX = targetX;
@@ -604,12 +624,18 @@ function OffsetEdgeComponent({
 
   // Cable ID labels — at endpoints or midpoint depending on mode.
   const cableIdLabels = showCableId ? (
-    cableIdLabelMode === "endpoint" ? (
+    spots.singleId ? (
+      makeSpotLabel(spots.singleId, labelText, cableIdLabelStyle, "cid-single")
+    ) : cableIdLabelMode === "endpoint" ? (
       <>
-        {!sourceIsStub && makeEndpointLabel(true, cableIdGap, labelText, cableIdLabelStyle, "cid-src",
-          sourceX, sourceY, srcDx, srcDy)}
-        {!targetIsStub && makeEndpointLabel(false, cableIdGap, labelText, cableIdLabelStyle, "cid-tgt",
-          tgtLabelX, tgtLabelY, -tgtDx, -tgtDy)}
+        {!sourceIsStub && (spots.idSource
+          ? makeSpotLabel(spots.idSource, labelText, cableIdLabelStyle, "cid-src")
+          : makeEndpointLabel(true, cableIdGap, labelText, cableIdLabelStyle, "cid-src",
+              sourceX, sourceY, srcDx, srcDy))}
+        {!targetIsStub && (spots.idTarget
+          ? makeSpotLabel(spots.idTarget, labelText, cableIdLabelStyle, "cid-tgt")
+          : makeEndpointLabel(false, cableIdGap, labelText, cableIdLabelStyle, "cid-tgt",
+              tgtLabelX, tgtLabelY, -tgtDx, -tgtDy))}
       </>
     ) : (
       <div
@@ -629,7 +655,9 @@ function OffsetEdgeComponent({
   // middle label uses the plain custom-label gap rather than the cable-ID-aware
   // endpoint offset (#201).
   const midCustomLabel = showMidLabel
-    ? (midPlacement.mode === "stub-end"
+    ? (spots.middle
+        ? makeSpotLabel(spots.middle, edgeLabel, customLabelStyle, "clbl-mid")
+        : midPlacement.mode === "stub-end"
         ? makeEndpointLabel(
             midPlacement.fromSource, CUSTOM_LABEL_GAP, edgeLabel, customLabelStyle, "clbl-mid",
             midPlacement.fromSource ? sourceX : tgtLabelX,
@@ -654,11 +682,15 @@ function OffsetEdgeComponent({
   // Custom labels — three independent slots (#114 rework). Each renders if its text is set.
   const customLabels = (showSrcLabel || showMidLabel || showTgtLabel) ? (
     <>
-      {showSrcLabel && makeEndpointLabel(true, customEndpointOffset, edgeSourceLabel, customLabelStyle, "clbl-src",
-        sourceX, sourceY, srcDx, srcDy)}
+      {showSrcLabel && (spots.source
+        ? makeSpotLabel(spots.source, edgeSourceLabel, customLabelStyle, "clbl-src")
+        : makeEndpointLabel(true, customEndpointOffset, edgeSourceLabel, customLabelStyle, "clbl-src",
+            sourceX, sourceY, srcDx, srcDy))}
       {midCustomLabel}
-      {showTgtLabel && makeEndpointLabel(false, customEndpointOffset, edgeTargetLabel, customLabelStyle, "clbl-tgt",
-        tgtLabelX, tgtLabelY, -tgtDx, -tgtDy)}
+      {showTgtLabel && (spots.target
+        ? makeSpotLabel(spots.target, edgeTargetLabel, customLabelStyle, "clbl-tgt")
+        : makeEndpointLabel(false, customEndpointOffset, edgeTargetLabel, customLabelStyle, "clbl-tgt",
+            tgtLabelX, tgtLabelY, -tgtDx, -tgtDy))}
     </>
   ) : null;
 

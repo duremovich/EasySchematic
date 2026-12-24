@@ -1,6 +1,7 @@
 /** "Export Room as PDF" (#498): what goes on the sheet, and how it is framed. */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectRoomContents, fitRoomPage, redrawJumps, runStaysInside } from "../roomExport";
+import { sheetFilter, type PartialSheet } from "../pdfExport";
 import { PAGE_MARGIN_IN, getPaperSize } from "../printConfig";
 import type { RoutedEdge } from "../edgeRouter";
 import type { ConnectionEdge, SchematicNode } from "../types";
@@ -168,5 +169,27 @@ describe("redrawJumps", () => {
     const paths = redrawJumps(routes, new Set(["down", "over"]));
     expect(paths.get("over")).toMatch(/A/);
     expect(paths.get("down")!.match(/M/g)).toHaveLength(2); // one gap, not two
+  });
+});
+
+describe("sheetFilter", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the labels of the sheet's cables and the port addresses of its devices (#494)", () => {
+    class FakeElement {
+      classList = { contains: () => false };
+      parentElement = { classList: { contains: (c: string) => c === "react-flow__edgelabel-renderer" } };
+      attrs: Record<string, string>;
+      constructor(attrs: Record<string, string>) { this.attrs = attrs; }
+      getAttribute(name: string) { return this.attrs[name] ?? null; }
+      querySelector() { return null; }
+    }
+    vi.stubGlobal("Element", FakeElement);
+    const keep = sheetFilter({ nodeIds: new Set(["in"]), edgeIds: new Set(["cable"]) } as unknown as PartialSheet);
+    const kept = (attrs: Record<string, string>) => keep(new FakeElement(attrs) as unknown as Node);
+    expect(kept({ "data-port-address-device": "in" })).toBe(true);
+    expect(kept({ "data-port-address-device": "out" })).toBe(false);
+    expect(kept({ "data-cable-label": "cable" })).toBe(true);
+    expect(kept({ "data-cable-label": "other" })).toBe(false);
   });
 });

@@ -935,6 +935,8 @@ export interface SchematicFile {
   showCustomLabels?: boolean;
   /** Show cable-length labels on connections (#100). Opt-in; off by default. */
   showCableLengthLabels?: boolean;
+  /** Show each port's IP address (or "DHCP") beside it (#494). Opt-in; off by default. */
+  showPortAddresses?: boolean;
   /** Cable ID endpoint spacing in pixels (#61) */
   cableIdGap?: number;
   /** Cable ID midpoint offset along path in pixels (#61) */

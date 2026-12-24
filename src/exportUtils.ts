@@ -3,6 +3,8 @@ import { toBlob, toSvg } from "html-to-image";
 import { freezeSvgColors } from "./freezeSvgColors";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import { useSchematicStore } from "./store";
+import { boundsWithPortAddresses } from "./portAddressLabel";
+import { usePortAddressPlan } from "./portAddressStore";
 import { abortable, installFrameFallback, runExclusiveCapture, stallSignal } from "./captureGuards";
 
 export const EXPORT_PADDING = 40;
@@ -200,6 +202,13 @@ export async function captureFlowRegion(
   }
 }
 
+/** Bounds of `nodes` for an image capture, with room for the port addresses while they're shown. */
+export function captureBounds(rf: ReactFlowInstance, nodes: ReturnType<ReactFlowInstance["getNodes"]>): FlowRect {
+  const bounds = rf.getNodesBounds(nodes);
+  if (!useSchematicStore.getState().showPortAddresses) return bounds;
+  return boundsWithPortAddresses(bounds, usePortAddressPlan.getState().addresses, new Set(nodes.map((n) => n.id)));
+}
+
 export async function exportImage(
   reactFlowInstance: ReactFlowInstance,
   options: ExportOptions = {},
@@ -215,7 +224,7 @@ export async function exportImage(
   const viewportEl = document.querySelector<HTMLElement>(".react-flow__viewport");
   if (!viewportEl) return;
 
-  const nodeBounds = reactFlowInstance.getNodesBounds(nodes);
+  const nodeBounds = captureBounds(reactFlowInstance, nodes);
 
   // Download from a Blob, never a base64 data URL: the URL doubles the image in
   // memory as a giant string, and Chrome silently drops data-URL downloads past

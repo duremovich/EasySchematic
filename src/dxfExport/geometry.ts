@@ -5,6 +5,13 @@ import type { DxfWriter, EntityStyle } from "./writer";
 import { ACI_WHITE, cssFontPxToDxfHeight, pxToIn } from "./units";
 import { CANONICAL_LAYERS } from "./layers";
 import { endLabelsDrawn } from "../stubPlacement";
+import {
+  PORT_ADDRESS_PAD_X,
+  PORT_ADDRESS_START,
+  type CableLabelSpots,
+  type LabelSpot,
+  type PlacedAddress,
+} from "../portAddressLabel";
 
 /** Corner-fillet radius on waypoint turns (matches canvas CORNER_RADIUS=8). */
 const CORNER_RADIUS_PX = 8;
@@ -416,6 +423,41 @@ function emitLabelChip(
   );
 }
 
+/** Emit a chip where the port address plan moved it (#494). */
+function emitSpotChip(writer: DxfWriter, spot: LabelSpot, text: string, fontPx: number, trueColor: number) {
+  const wPx = text.length * fontPx * CHIP_CHAR_ASPECT + 2 * CHIP_PAD_X_PX + 2 * CHIP_BORDER_PX;
+  emitLabelChip(writer, spot.x + (spot.dir * wPx) / 2, spot.y, text, fontPx, trueColor);
+}
+
+/** Width of an address in Arial, in ems. Its 1s are wider than Inter's, its dots narrower. */
+function arialWidth(text: string): number {
+  let ems = 0;
+  for (const ch of text) ems += /[.:/]/.test(ch) ? 0.278 : /\d/.test(ch) ? 0.556 : 0.72;
+  return ems;
+}
+
+/** Emit a port's IP address / "DHCP" beside it (#494): no border, over an opaque ground. */
+export function emitPortAddress(writer: DxfWriter, { x, y, dir, end, text: printed, fontPx }: PlacedAddress) {
+  // Plain dots: a viewer that doesn't decode "\U+2026" would print it in front of the digits.
+  const text = printed.replace("…", "...");
+  const near = x + dir * PORT_ADDRESS_START;
+  const far = x + dir * end;
+  const hPx = 10; // matches canvas PortAddressLayer line height
+  const textPx = Math.min(fontPx, (Math.abs(far - near) - 2 * PORT_ADDRESS_PAD_X) / arialWidth(text));
+  writer.addSolidFillRect(
+    CANONICAL_LAYERS.LABELS,
+    pxToIn(Math.min(near, far)), -pxToIn(y + hPx / 2), pxToIn(Math.abs(far - near)), pxToIn(hPx),
+    { trueColor: 0xffffff, aci: ACI_WHITE },
+  );
+  writer.addMText(CANONICAL_LAYERS.LABELS, pxToIn((near + far) / 2), -pxToIn(y), text, {
+    height: cssFontPxToDxfHeight(textPx),
+    attachment: 5,
+    style: { trueColor: 0x374151, linetype: "CONTINUOUS" },
+    backgroundAci: ACI_WHITE,
+    backgroundScale: 1.1,
+  });
+}
+
 /**
  * Emit cable ID label(s) for an edge.
  *
@@ -434,6 +476,7 @@ export function emitCableIdLabels(
   trueColor: number,
   stubEnd: "source" | "target" | null = null,
   cableId: string | undefined = edge.data?.cableId,
+  spots: CableLabelSpots = {},
 ) {
   if (!cableId) return;
   if (edge.data?.hideCableId) return;
@@ -442,7 +485,9 @@ export function emitCableIdLabels(
   const midOffset = edge.data?.cableIdMidOffset ?? globalMidOffset;
   const effectiveMode = edge.data?.cableIdLabelMode ?? mode;
 
-  if (effectiveMode === "midpoint") {
+  if (spots.singleId) {
+    emitSpotChip(writer, spots.singleId, cableId, 9, trueColor);
+  } else if (effectiveMode === "midpoint") {
     const pos = findMidpointLabelPos(routed, midOffset);
     emitLabelChip(writer, pos.x, pos.y, cableId, 9, trueColor);
   } else {
@@ -450,6 +495,11 @@ export function emitCableIdLabels(
     for (const nearStart of [true, false]) {
       if (nearStart && stubEnd === "source") continue;
       if (!nearStart && stubEnd === "target") continue;
+      const spot = nearStart ? spots.idSource : spots.idTarget;
+      if (spot) {
+        emitSpotChip(writer, spot, cableId, 9, trueColor);
+        continue;
+      }
       const pos = findEndpointLabelPos(routed, nearStart, gap);
       emitLabelChip(writer, pos.x, pos.y, cableId, 9, trueColor);
     }
@@ -473,6 +523,7 @@ export function emitCustomLabel(
   routed: RoutedEdge,
   trueColor: number,
   stubEnd: "source" | "target" | null = null,
+  spots: CableLabelSpots = {},
 ) {
   // On a stub leg each end label draws only at the leg's device end, as on the canvas (#441).
   const endLabels = endLabelsDrawn(stubEnd === "source", stubEnd === "target");
@@ -484,17 +535,23 @@ export function emitCustomLabel(
   const fontPx = 9; // matches canvas customLabelStyle, sized to the cable ID chip (#209)
   const gap = 4; // matches canvas CUSTOM_LABEL_GAP
 
-  if (sourceLabel) {
+  if (sourceLabel && spots.source) {
+    emitSpotChip(writer, spots.source, sourceLabel, fontPx, trueColor);
+  } else if (sourceLabel) {
     const pos = findEndpointLabelPos(routed, true, gap);
     emitLabelChip(writer, pos.x, pos.y, sourceLabel, fontPx, trueColor);
   }
-  if (midLabel) {
+  if (midLabel && spots.middle) {
+    emitSpotChip(writer, spots.middle, midLabel, fontPx, trueColor);
+  } else if (midLabel) {
     const pos = stubEnd
       ? findEndpointLabelPos(routed, stubEnd === "source", gap)
       : findMidpointLabelPos(routed, 0);
     emitLabelChip(writer, pos.x, pos.y, midLabel, fontPx, trueColor);
   }
-  if (targetLabel) {
+  if (targetLabel && spots.target) {
+    emitSpotChip(writer, spots.target, targetLabel, fontPx, trueColor);
+  } else if (targetLabel) {
     const pos = findEndpointLabelPos(routed, false, gap);
     emitLabelChip(writer, pos.x, pos.y, targetLabel, fontPx, trueColor);
   }
