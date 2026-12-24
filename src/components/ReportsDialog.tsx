@@ -68,6 +68,7 @@ import { useSpreadsheetSelection } from "../spreadsheet/useSpreadsheetSelection"
 import type { SpreadsheetColumn } from "../spreadsheet/types";
 import FillSeriesDialog from "../spreadsheet/FillSeriesDialog";
 import { deviceTypeDisplay } from "../typeRegistry";
+import { localDateStamp } from "../localDate";
 
 export type ReportsTab = "network" | "devices" | "packList" | "cableSchedule" | "patchPanel" | "power";
 
@@ -1680,7 +1681,7 @@ function CableScheduleTabInline() {
     (rowIndex: number, currentTested: boolean) => {
       const patch: Partial<ConnectionData> = currentTested
         ? { tested: undefined, testedDate: undefined }
-        : { tested: true, testedDate: new Date().toISOString().slice(0, 10) };
+        : { tested: true, testedDate: localDateStamp() };
       const selectedRows = new Set<number>();
       for (const key of spreadsheet.selectedCells) {
         selectedRows.add(Number(key.slice(0, key.indexOf(":"))));
