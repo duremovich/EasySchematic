@@ -371,10 +371,16 @@ export default function MenuBar() {
         alert("Invalid schematic file.");
         return;
       }
+      const { docSeq, addToast } = useSchematicStore.getState();
       try {
         importFromJSON(data);
       } catch (err) {
         console.error("Schematic import error (file parsed OK):", err);
+      }
+      if (useSchematicStore.getState().docSeq === docSeq) {
+        // Damaged file: the old schematic is still open, and must not be tied to this one.
+        addToast(`${handle.name} is damaged and couldn't be opened. Your current schematic is unchanged.`, "error");
+        return;
       }
       // Switch the session to the opened file so future saves and the window
       // title follow it (importFromJSON already reset the handle/cloud state). (#174)

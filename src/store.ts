@@ -94,7 +94,7 @@ import { computeCableSchedule } from "./cableSchedule";
 import { getPanelOccupancy, isPortAvailable } from "./patchCircuits";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
 import { autoFillSheetForRack } from "./printSheetAutoFill";
-import { allocateEdgeId, maxEdgeCounterFromIds, newLinkedConnectionId, uniquifyEdgeIds } from "./idUtils";
+import { allocateEdgeId, maxEdgeCounterFromIds, newLinkedConnectionId, uniqueId, uniquifyEdgeIds } from "./idUtils";
 
 /** Fix UTF-8 → Windows-1252 double-encoding in string values (e.g. → becomes â†').
  *  Applied on import so old/corrupted saves display correctly. */
@@ -229,6 +229,35 @@ function resolveLabelCase(v: unknown): LabelCaseMode {
 
 /** Guard: don't persist empty state before initial load completes */
 let hydrated = false;
+
+// Every tab of the browser shares the one autosave, so each write is marked with the tab that
+// made it. The mark is stored beside the autosave, never in the schematic.
+const AUTOSAVE_WRITER_KEY = "easyschematic-autosave-writer";
+const tabId = uniqueId("tab");
+/** Storage was full or unavailable, so the autosave is older than the open schematic. */
+let autosaveWriteFailed = false;
+
+/** The length also catches a write by an older version of the app, which leaves no mark. */
+const autosaveMark = (raw: string) => `${tabId}:${raw.length}`;
+
+function markAutosaveAsOurs(raw: string) {
+  try {
+    localStorage.setItem(AUTOSAVE_WRITER_KEY, autosaveMark(raw));
+  } catch {
+    // Without the mark we just don't trust the autosave when coming back to the canvas.
+  }
+}
+
+/** Whether the autosave holds what this tab has open, rather than another tab's schematic. */
+function autosaveIsOurs(): boolean {
+  if (autosaveWriteFailed) return false;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw !== null && localStorage.getItem(AUTOSAVE_WRITER_KEY) === autosaveMark(raw);
+  } catch {
+    return false;
+  }
+}
 
 // Re-exported from gridConstants so existing `import { GRID_SIZE } from "./store"`
 // call sites keep working. Utility modules that the store also depends on (e.g.
@@ -380,6 +409,9 @@ interface SchematicState {
   schematicName: string;
   /** Bumped when a new schematic is wholesale-loaded (import, share link, demo, autosave hydrate). Canvas refits its viewport when this changes. */
   loadSeq: number;
+  /** Which schematic is open: raised only when a different one replaces it. Unlike loadSeq it
+   *  stays put when coming back to the Schematic tab reloads the same one from autosave. */
+  docSeq: number;
   editingNodeId: string | null;
   creatingNodeId: string | null;
   customTemplates: DeviceTemplate[];
@@ -1244,6 +1276,31 @@ function pushUndo(partial: { nodes: SchematicNode[]; edges: ConnectionEdge[]; au
   redoStack.length = 0; // clear redo on new action
   // Sync reactive counters so undo/redo buttons stay in sync
   useSchematicStore.setState({ undoSize: undoStack.length, redoSize: 0 });
+}
+
+/**
+ * A different schematic is replacing the open one: forget everything that belongs to the old
+ * one and isn't part of the file. Undoing into it, or restoring its routes, would put its
+ * content under the new one's name, and the next save would write that to the new one's file.
+ * Spread the result into the `set` that commits the new schematic. Not for reloading the same
+ * schematic from autosave, which keeps its history.
+ */
+function differentDocument() {
+  undoStack.length = 0;
+  redoStack.length = 0;
+  pendingUndoSnapshot = null;
+  provisionalUndoMark = null;
+  const { loadSeq, docSeq } = useSchematicStore.getState();
+  return {
+    loadSeq: loadSeq + 1,
+    docSeq: docSeq + 1,
+    undoSize: 0,
+    redoSize: 0,
+    editingNodeId: null,
+    creatingNodeId: null,
+    _edgeWaypointStash: null,
+    autoRouteConfirmPending: false,
+  };
 }
 
 /**
@@ -2540,6 +2597,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   edges: [],
   schematicName: "Untitled Schematic",
   loadSeq: 0,
+  docSeq: 0,
   editingNodeId: null,
   creatingNodeId: null,
   customTemplates: _initCustomTemplates,
@@ -6450,7 +6508,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   // Toasts
   toasts: [],
   addToast: (message, type, durationMs) => {
-    const id = crypto.randomUUID();
+    const id = uniqueId("toast");
     set((s) => ({ toasts: [...s.toasts, { id, message, type }] }));
     const duration = durationMs ?? (type === "error" ? 8000 : 5000);
     setTimeout(() => {
@@ -7242,13 +7300,28 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       blob.cloudSavedAt = state.cloudSavedAt ?? undefined;
     }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(blob));
+      const raw = JSON.stringify(blob);
+      localStorage.setItem(STORAGE_KEY, raw);
+      autosaveWriteFailed = false;
+      markAutosaveAsOurs(raw);
     } catch {
       // Storage full or unavailable — silently fail
+      autosaveWriteFailed = true;
     }
   },
 
   loadFromLocalStorage: () => {
+    // Coming back to the canvas from another page: the open schematic is the one in memory.
+    // If the autosave is another tab's or out of date, loading it would put that content
+    // under this tab's file, so keep what we have. Don't write ours over it either: nothing
+    // changed here, and theirs may be the only copy.
+    if (hydrated) {
+      flushAutosave(); // unless a change was still waiting to be saved
+      if (!autosaveIsOurs()) {
+        set({ loadSeq: get().loadSeq + 1 }); // still refit the view
+        return true;
+      }
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
@@ -7339,7 +7412,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
             bundles: data.bundles ?? {},
             roomDistances: data.roomDistances ?? undefined,
             distanceSettings: data.distanceSettings ?? undefined,
-            loadSeq: get().loadSeq + 1,
+            ...differentDocument(),
           });
           // Same ordering as the main load path: arm autosave before the
           // post-load side-effect so a throw can't disable autosave or escape as
@@ -7452,6 +7525,8 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       // post-load side-effect, so a throw below can neither strand a loaded
       // schematic with autosave off nor mislabel it as a failed load (#176).
       hydrated = true;
+      autosaveWriteFailed = false;
+      markAutosaveAsOurs(raw);
       try {
         if (data.pages?.length) syncRackCounters(data.pages);
       } catch (err) {
@@ -7660,7 +7735,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       cloudSchematicId: null,
       cloudSavedAt: null,
       fileHandle: null,
-      loadSeq: get().loadSeq + 1,
+      ...differentDocument(),
     });
     // Re-arm autosave for this just-loaded document. If the initial localStorage
     // hydrate failed, `hydrated` is still false; without this an opened / imported
@@ -7709,8 +7784,6 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   },
 
   newSchematic: (templateData?: SchematicFile) => {
-    undoStack.length = 0;
-    redoStack.length = 0;
     if (templateData) {
       // Load template as a new unsaved file
       get().importFromJSON(templateData);
@@ -7720,8 +7793,6 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         cloudSchematicId: null,
         cloudSavedAt: null,
         fileHandle: null,
-        undoSize: 0,
-        redoSize: 0,
       });
     } else {
       set({
@@ -7774,11 +7845,9 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         panMode: DEFAULT_PAN_MODE,
         showOwnedGearPane: false,
         libraryActiveTab: "devices" as "devices" | "owned",
-        undoSize: 0,
-        redoSize: 0,
         pages: [],
         activePage: "schematic",
-        loadSeq: get().loadSeq + 1,
+        ...differentDocument(),
       });
     }
     // Establishing a blank / template document also re-arms autosave in case the
