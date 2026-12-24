@@ -2642,7 +2642,6 @@ app.post("/support-emails/:id/reply", async (c) => {
     body: JSON.stringify({
       from: "EasySchematic Support <support@easyschematic.live>",
       to: row.from_email,
-      bcc: c.env.SUPPORT_FORWARD_EMAIL,
       subject: replySubject,
       text: body.text,
       html: bodyHtml,
