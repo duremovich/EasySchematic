@@ -260,7 +260,10 @@ app.post("/auth/login", async (c) => {
   });
 
   if (!emailRes.ok) {
-    console.error("Resend error:", await emailRes.text());
+    const errText = await emailRes.text();
+    console.error("Resend error:", errText);
+    const quota = quotaLoginError(errText);
+    if (quota) return c.json(quota, 503);
     return c.json({ error: "Failed to send login email" }, 500);
   }
 
@@ -3046,6 +3049,7 @@ app.get("/health", async (c) => {
 });
 
 import { handleEmail } from "./email";
+import { quotaLoginError } from "./emailQuota";
 
 export default {
   fetch: app.fetch,
