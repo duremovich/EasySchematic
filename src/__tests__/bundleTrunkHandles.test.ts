@@ -71,6 +71,18 @@ describe("trunk handles", () => {
     expect(S().edges.every((e) => !e.data?.manualWaypoints)).toBe(true);
   });
 
+  it("the menu opened on a handle offers to remove it, not to add another there", () => {
+    const at = routedTrunk();
+    const state = { ...S(), routedEdges: route() } as Parameters<typeof connectionMenuModel>[0];
+    const menu = (p: Pt) => {
+      const m = connectionMenuModel(state, "edge-13", p)!;
+      return [m.offerAddHandle, m.offerRemoveHandle];
+    };
+    expect(menu(at)).toEqual([false, true]);
+    expect(menu(meta().trunkWaypoints![0])).toEqual([false, false]);
+    expect(menu({ x: at.x + 64, y: at.y })[0]).toBe(true);
+  });
+
   it("dragging one moves the trunk for every member, in one undo step", () => {
     const at = routedTrunk();
     const to = { x: at.x, y: at.y + 160 };

@@ -1878,6 +1878,23 @@ function SchematicCanvas() {
       useSchematicStore.setState({
         noteContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
       });
+    } else if (node.type === "waypoint" || node.type === "bundle-junction") {
+      // A handle sits on top of its cable, so it opens the cable's menu, at the handle.
+      event.preventDefault();
+      const { nodes, edges } = useSchematicStore.getState();
+      const { bundleId } = node.data as { bundleId?: string };
+      const edgeId = bundleId
+        ? edges.find((e) => e.data?.bundleId === bundleId)?.id
+        : (node.data as { edgeId: string }).edgeId;
+      const handle = nodes.find((n) => n.id === node.id);
+      if (!edgeId || !handle) return;
+      const { dx, dy } = parentOffsetFromMap(handle, new Map(nodes.map((n) => [n.id, n] as const)));
+      useSchematicStore.setState({
+        edgeContextMenu: {
+          edgeId, screenX: event.clientX, screenY: event.clientY,
+          flowX: handle.position.x + dx, flowY: handle.position.y + dy,
+        },
+      });
     }
   }, []);
 

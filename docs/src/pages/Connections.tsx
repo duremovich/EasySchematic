@@ -76,7 +76,7 @@ export default function ConnectionsPage() {
         <li><strong>Click</strong> the connection to select it, then <strong>drag</strong> a handle to reshape the run (handles snap to the grid; the other handles on
           that run stay visible in grey, and you can drag them directly)</li>
         <li>Handles are saved with the schematic and stay in place when you move a device or room on its own</li>
-        <li>Right-click <strong>near a handle</strong> and choose <strong>Remove Handle</strong> to delete it</li>
+        <li>Right-click <strong>a handle</strong> and choose <strong>Remove Handle</strong> to delete it</li>
         <li>Right-click and choose <strong>Reset Route</strong> to drop all handles and return to auto-routing</li>
       </ul>
       <p>
@@ -168,9 +168,10 @@ export default function ConnectionsPage() {
           cable schedule's optional <strong>Bundle</strong> column.
         </li>
         <li>
-          Select any connection in the bundle to show two small square markers where the connections gather
+          Select any connection in the bundle to show two solid handles where the connections gather
           (<strong>break-in</strong>) and fan back out (<strong>break-out</strong>). Drag them to move where the
-          trunk starts and ends.
+          trunk starts and ends. They are part of the bundle, so they can't be removed; handles you add yourself are
+          hollow.
         </li>
         <li>
           Right-click the trunk and choose <strong>Add Handle to Bundle</strong> to shape the path of the whole

@@ -229,6 +229,11 @@ export function connectionMenuModel(
     at, state.routedEdges?.[edgeId]?.waypoints, state.routedEdges?.[trunkRouteId(trunkMeta.id)]?.waypoints,
   );
 
+  // Opened on a handle itself: a second one in the same spot would do nothing.
+  const trunkRoute = trunkMeta && state.routedEdges?.[trunkRouteId(trunkMeta.id)]?.waypoints;
+  const onHandle = !!at && [...manual, ...trunkHandles, ...(trunkRoute ? [trunkRoute[0], trunkRoute[trunkRoute.length - 1]] : [])]
+    .some((wp) => wp.x === at.x && wp.y === at.y);
+
   const isStubbed = !!data?.linkedConnectionId;
   const isDirectAttach = data?.directAttach === true;
   const hasMismatch = data?.connectorMismatch === true;
@@ -294,7 +299,7 @@ export function connectionMenuModel(
 
   return {
     edge,
-    offerAddHandle: !!at,
+    offerAddHandle: !!at && !onHandle,
     offerRemoveHandle: nearWaypoint || trunkHandleIndex !== null,
     hasManual,
     onTrunk,

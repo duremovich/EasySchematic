@@ -1,4 +1,5 @@
 import type { ConnectionEdge, SchematicNode, WaypointNode } from "./types";
+import { trunkRouteId } from "./bundles";
 
 const WP_PREFIX = "wp-";
 
@@ -12,15 +13,37 @@ export function waypointNodeId(edgeId: string, index: number): string {
   return `${WP_PREFIX}${edgeId}-${index}`;
 }
 
-let handleScan: { nodes: readonly SchematicNode[]; lines: ReadonlySet<string> } | undefined;
+let handleScan:
+  | { nodes: readonly SchematicNode[]; edges: readonly ConnectionEdge[]; lines: ReadonlySet<string> }
+  | undefined;
 
-/** The lines (connections and bundle trunks) with a selected handle. Every handle on the
- *  canvas asks on every store change, so one scan is shared until the nodes change. */
-export function linesWithSelectedHandle(nodes: readonly SchematicNode[]): ReadonlySet<string> {
-  if (handleScan?.nodes !== nodes) {
+/** The lines (connections and bundle trunks) whose handles show because one of them is
+ *  selected. A bundle counts as one group: its trunk, its two ends, and its connections' own
+ *  handles. Every handle on the canvas asks on every store change, so one scan is shared
+ *  until the nodes or edges change. */
+export function linesWithSelectedHandle(
+  nodes: readonly SchematicNode[],
+  edges: readonly ConnectionEdge[],
+): ReadonlySet<string> {
+  if (handleScan?.nodes !== nodes || handleScan.edges !== edges) {
     const lines = new Set<string>();
-    for (const n of nodes) if (n.type === "waypoint" && n.selected) lines.add(n.data.edgeId);
-    handleScan = { nodes, lines };
+    const bundles = new Set<string>();
+    for (const n of nodes) {
+      if (!n.selected) continue;
+      if (n.type === "bundle-junction") bundles.add(n.data.bundleId);
+      else if (n.type === "waypoint") {
+        lines.add(n.data.edgeId);
+        if (n.data.bundleId) bundles.add(n.data.bundleId);
+      }
+    }
+    if (lines.size > 0) {
+      for (const e of edges) if (e.data?.bundleId && lines.has(e.id)) bundles.add(e.data.bundleId);
+    }
+    if (bundles.size > 0) {
+      for (const id of bundles) lines.add(trunkRouteId(id));
+      for (const e of edges) if (e.data?.bundleId && bundles.has(e.data.bundleId)) lines.add(e.id);
+    }
+    handleScan = { nodes, edges, lines };
   }
   return handleScan.lines;
 }

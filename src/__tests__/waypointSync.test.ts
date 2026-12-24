@@ -92,7 +92,18 @@ describe("linesWithSelectedHandle", () => {
     ({ id: `wp-${edgeId}-${index}`, type: "waypoint", position: { x: 0, y: 0 }, data: { edgeId, index }, selected }) as unknown as SchematicNode;
 
   it("names the line whose handle is picked, so its other handles stay visible, and forgets it after", () => {
-    expect([...linesWithSelectedHandle([handle("a", 0, true), handle("a", 1), handle("b", 0)])]).toEqual(["a"]);
-    expect(linesWithSelectedHandle([handle("a", 0), handle("a", 1)]).size).toBe(0);
+    expect([...linesWithSelectedHandle([handle("a", 0, true), handle("a", 1), handle("b", 0)], [])]).toEqual(["a"]);
+    expect(linesWithSelectedHandle([handle("a", 0), handle("a", 1)], []).size).toBe(0);
+  });
+
+  it("treats a bundle's ends, its bends and its connections' own handles as one group (#399)", () => {
+    const edges = [["a", "B"], ["b", "B"], ["c", "C"], ["d", undefined]]
+      .map(([id, bundleId]) => ({ id, data: { bundleId } })) as unknown as ConnectionEdge[];
+    const end = { id: "bj-B-in", type: "bundle-junction", position: { x: 0, y: 0 }, data: { bundleId: "B", role: "in" }, selected: true } as unknown as SchematicNode;
+    const bend = { ...handle("bundle:B", 0, true), data: { edgeId: "bundle:B", index: 0, bundleId: "B" } } as unknown as SchematicNode;
+    for (const picked of [end, bend, handle("a", 0, true)]) {
+      expect([...linesWithSelectedHandle([picked], edges)].sort()).toEqual(["a", "b", "bundle:B"]);
+    }
+    expect([...linesWithSelectedHandle([handle("d", 0, true)], edges)]).toEqual(["d"]);
   });
 });
