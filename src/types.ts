@@ -395,6 +395,8 @@ export interface NoteData {
   html: string;
   /** Background color for the note card (#P3-013). Defaults to the standard yellow note style. */
   color?: string;
+  /** Drawn above ("front") or below ("back") the cables. Unset = default order. */
+  layer?: "front" | "back";
 }
 
 export type NoteNode = Node<NoteData, "note">;

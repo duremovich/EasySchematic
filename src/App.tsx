@@ -54,6 +54,7 @@ import RoomContextMenu from "./components/RoomContextMenu";
 import DeviceContextMenu from "./components/DeviceContextMenu";
 import StubLabelContextMenu from "./components/StubLabelContextMenu";
 import TextStubContextMenu from "./components/TextStubContextMenu";
+import NoteContextMenu from "./components/NoteContextMenu";
 import RoomEditor from "./components/RoomEditor";
 import AnnotationEditor from "./components/AnnotationEditor";
 import QuickAddDevice from "./components/QuickAddDevice";
@@ -1843,6 +1844,13 @@ function SchematicCanvas() {
           useSchematicStore.setState({
             textStubContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
           });
+        } else if (node.type === "note") {
+          // Keep the browser's own menu (spelling, paste) while the text is being edited.
+          if ((event.target as HTMLElement).isContentEditable) return;
+          event.preventDefault();
+          useSchematicStore.setState({
+            noteContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+          });
         }
       }}
       onReconnectStart={onReconnectStart}
@@ -2206,6 +2214,7 @@ export default function App() {
       <DeviceContextMenu />
       <StubLabelContextMenu />
       <TextStubContextMenu />
+      <NoteContextMenu />
       <PortContextMenu />
       <IncompatibleConnectionDialog />
       <SelfConnectionDialog />

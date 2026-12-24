@@ -39,6 +39,7 @@ import type {
   PatchPanelViewPage,
 } from "./types";
 import type { ReactFlowInstance } from "@xyflow/react";
+import { moveNoteToLayer, syncNoteLayers, type NoteLayer } from "./noteLayers";
 import type { SignalType, ConnectorType, ScrollConfig, LineStyle, LabelCaseMode, DistanceSettings, PanMode, StubLabelPageMode, DefaultConnectionType, ProjectStatus } from "./types";
 import { defaultStubPlacement, healStubPortAlignment, nearestStubHandleSide, reconcileStubPairs, stubTagEndOf, STUB_H_EST, STUB_W_EST } from "./stubPlacement";
 import { estimateDeviceHeight, getPortAbsolutePositions, parentOffsetFromMap, settleTagsAfterMove, tagHostId } from "./snapUtils";
@@ -560,6 +561,7 @@ interface SchematicState {
   toggleEquipmentRack: (nodeId: string) => void;
   addNote: (position: { x: number; y: number }) => void;
   updateNoteHtml: (nodeId: string, html: string) => void;
+  setNoteLayer: (nodeId: string, layer: NoteLayer) => void;
   reparentNode: (nodeId: string, absolutePosition: { x: number; y: number }, options?: { skipUndo?: boolean }) => void;
   /** Place a device inside a specific room (set parentId) by routing through
    *  reparentNode, so parentId stays consistent with geometry. Atomic: if the
@@ -660,6 +662,7 @@ interface SchematicState {
   roomContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   stubLabelContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   textStubContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
+  noteContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   portContextMenu: { nodeId: string; portId: string; screenX: number; screenY: number } | null;
 
   // Centralized edge routing
@@ -2635,6 +2638,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   roomContextMenu: null,
   stubLabelContextMenu: null,
   textStubContextMenu: null,
+  noteContextMenu: null,
   portContextMenu: null,
   autoRoute: true,
   _edgeWaypointStash: null,
@@ -2757,7 +2761,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   onNodesChange: (changes) => {
     const updated = applyNodeChanges(changes, get().nodes) as SchematicNode[];
     // Keep room zIndex pinned low (React Flow may reset it)
-    const normalized = updated.map((n) => {
+    const normalized = syncNoteLayers(updated).map((n) => {
       if (n.type !== "room") return n;
       const locked = (n.data as import("./types").RoomData).locked;
       return {
@@ -4978,6 +4982,15 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     get().saveToLocalStorage();
   },
 
+  setNoteLayer: (nodeId, layer) => {
+    const state = get();
+    const nodes = moveNoteToLayer(state.nodes, nodeId, layer);
+    if (nodes === state.nodes) return;
+    pushUndo({ nodes: state.nodes, edges: state.edges });
+    set({ nodes });
+    get().saveToLocalStorage();
+  },
+
   reparentNode: (nodeId, absolutePosition, options) => {
     const state = get();
     const node = state.nodes.find((n) => n.id === nodeId);
@@ -5019,7 +5032,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       }
     });
 
-    updated = sortNodesParentFirst(updated);
+    updated = syncNoteLayers(sortNodesParentFirst(updated));
 
     set({ nodes: updated });
     get().saveToLocalStorage();
