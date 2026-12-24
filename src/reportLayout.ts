@@ -312,9 +312,11 @@ export function createDefaultCableScheduleLayout(): ReportLayout {
         columns: [
           { key: "cableId",         header: "Cable ID",   widthMm: 18, visible: true },
           { key: "sourceDevice",    header: "Source",      widthMm: 30, visible: true },
+          { key: "sourceSlot",      header: "Src Slot",    widthMm: 22, visible: false },
           { key: "sourcePort",      header: "Src Port",    widthMm: 22, visible: true },
           { key: "sourceConnector", header: "Src Conn",    widthMm: 18, visible: true },
           { key: "targetDevice",    header: "Target",      widthMm: 30, visible: true },
+          { key: "targetSlot",      header: "Tgt Slot",    widthMm: 22, visible: false },
           { key: "targetPort",      header: "Tgt Port",    widthMm: 22, visible: true },
           { key: "targetConnector", header: "Tgt Conn",    widthMm: 18, visible: true },
           { key: "cableType",       header: "Cable Type",  widthMm: 22, visible: true },

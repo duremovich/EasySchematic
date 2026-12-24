@@ -11,6 +11,7 @@ import type {
   DeviceData,
   Port,
   PatchHop,
+  PatchSegmentOverride,
   ConnectorType,
   DeviceTemplate,
 } from "./types";
@@ -186,6 +187,21 @@ export function getPatchSegments(
       cableLength: ov?.cableLength ?? "",
     });
   }
+  return segs;
+}
+
+/** A connection's segment overrides with one segment's changed; a blank value clears it. */
+export function withSegmentOverride(
+  segments: readonly PatchSegmentOverride[] | undefined,
+  segIndex: number,
+  patch: PatchSegmentOverride,
+): PatchSegmentOverride[] {
+  const segs = [...(segments ?? [])];
+  while (segs.length <= segIndex) segs.push({});
+  const merged: PatchSegmentOverride = { ...segs[segIndex], ...patch };
+  if (!merged.label?.trim()) delete merged.label;
+  if (!merged.cableLength?.trim()) delete merged.cableLength;
+  segs[segIndex] = merged;
   return segs;
 }
 

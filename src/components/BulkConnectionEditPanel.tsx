@@ -1,8 +1,9 @@
 import { useState, useMemo } from "react";
 
 import { useSchematicStore } from "../store";
+import { bulkConnectionPatchTargets } from "../connectionMenu";
 import { selectedConnectionEdges, stubbedLinkIdsOf } from "../stubSelection";
-import { LINE_STYLE_LABELS, LINE_STYLE_DASHARRAY, type LineStyle } from "../types";
+import { LINE_STYLE_LABELS, LINE_STYLE_DASHARRAY, type ConnectionData, type LineStyle } from "../types";
 import { DEFAULT_LINE_WIDTH, LINE_WIDTHS, effectiveLineWidth, lineWidthPatchValue } from "../lineWidth";
 
 const LINE_STYLES: LineStyle[] = ["solid", "dashed", "dotted", "dash-dot"];
@@ -14,18 +15,15 @@ interface Props {
 export default function BulkConnectionEditPanel({ onClose }: Props) {
   // Serialize to a stable string — avoids the "new array ref every tick" infinite-loop
   // trap. Include relevant data fields so the panel reflects applied patches.
-  // Selected stub tags are part of the key: they can be the only thing selected (#349),
-  // and the panel has to reflect the connections they stand for.
+  // Read through selected stub tags too: they can be the only thing selected (#349), and
+  // the panel has to reflect the connections they stand for.
   const selectionKey = useSchematicStore((s) =>
-    s.edges
-      .filter((e) => e.selected)
+    selectedConnectionEdges(s.nodes, s.edges)
       .map(
         (e) =>
           `${e.id}:${e.data?.lineStyle ?? ""}:${String(e.data?.strokeWidth ?? "")}:${e.data?.directAttach ? "1" : "0"}:${e.data?.hideCableId ? "1" : "0"}:${String(e.data?.sourceLabel ?? "")}:${String(e.data?.label ?? "")}:${String(e.data?.targetLabel ?? "")}:${String(e.data?.color ?? "")}:${e.data?.bundleId ?? ""}:${e.data?.signalType ?? ""}:${e.data?.linkedConnectionId ?? ""}`,
       )
-      .join("|")
-      + "#"
-      + s.nodes.filter((n) => n.selected && n.type === "stub-label").map((n) => n.id).join(","),
+      .join("|"),
   );
   const bundles = useSchematicStore((s) => s.bundles);
 
@@ -84,17 +82,21 @@ export default function BulkConnectionEditPanel({ onClose }: Props) {
   const hideCableId = boolState("hideCableId");
 
   // --- Actions ---
-  const applyLineStyle = (ls: LineStyle) => {
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({ edgeId: e.id, patch: { lineStyle: ls === "solid" ? undefined : ls } })),
+  // A stubbed connection is one cable whichever leg is selected (see connectionPatchTargets).
+  const applyPatch = (patch: Partial<ConnectionData>) => {
+    const s = useSchematicStore.getState();
+    s.batchPatchEdgeData(
+      bulkConnectionPatchTargets(s.nodes, s.edges, selectedEdges.map((e) => ({ edgeId: e.id, patch }))),
     );
+  };
+
+  const applyLineStyle = (ls: LineStyle) => {
+    applyPatch({ lineStyle: ls === "solid" ? undefined : ls });
   };
 
   const applyLineWidth = (w: number) => {
     const value = lineWidthPatchValue(w);
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({ edgeId: e.id, patch: { strokeWidth: value } })),
-    );
+    applyPatch({ strokeWidth: value });
   };
 
   const applyToggle = (
@@ -103,9 +105,7 @@ export default function BulkConnectionEditPanel({ onClose }: Props) {
     mixed: boolean,
   ) => {
     const newValue = allOn && !mixed ? undefined : (true as const);
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({ edgeId: e.id, patch: { [field]: newValue } })),
-    );
+    applyPatch({ [field]: newValue });
   };
 
   const applyLabels = () => {
@@ -113,28 +113,18 @@ export default function BulkConnectionEditPanel({ onClose }: Props) {
     const mid = midLabelInput.trim();
     const tgt = tgtLabelInput.trim();
     if (!src && !mid && !tgt) return;
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({
-        edgeId: e.id,
-        patch: {
-          ...(src ? { sourceLabel: src } : {}),
-          ...(mid ? { label: mid } : {}),
-          ...(tgt ? { targetLabel: tgt } : {}),
-        },
-      })),
-    );
+    applyPatch({
+      ...(src ? { sourceLabel: src } : {}),
+      ...(mid ? { label: mid } : {}),
+      ...(tgt ? { targetLabel: tgt } : {}),
+    });
     setSrcLabelInput("");
     setMidLabelInput("");
     setTgtLabelInput("");
   };
 
   const clearAllLabels = () => {
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({
-        edgeId: e.id,
-        patch: { sourceLabel: undefined, label: undefined, targetLabel: undefined },
-      })),
-    );
+    applyPatch({ sourceLabel: undefined, label: undefined, targetLabel: undefined });
     setSrcLabelInput("");
     setMidLabelInput("");
     setTgtLabelInput("");
@@ -154,15 +144,11 @@ export default function BulkConnectionEditPanel({ onClose }: Props) {
   const anyDirectAttach = selectedEdges.some((e) => e.data?.directAttach === true);
 
   const applyColor = (hex: string) => {
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({ edgeId: e.id, patch: { color: hex } })),
-    );
+    applyPatch({ color: hex });
   };
 
   const clearColor = () => {
-    useSchematicStore.getState().batchPatchEdgeData(
-      selectedEdges.map((e) => ({ edgeId: e.id, patch: { color: undefined } })),
-    );
+    applyPatch({ color: undefined });
   };
 
   return (

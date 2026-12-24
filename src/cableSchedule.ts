@@ -17,6 +17,7 @@ import { getPatchSegments, resolvableHops, type PatchPointInfo } from "./patchCi
 // schedule's computedLength column and the on-canvas cable-length badge.
 import { computeEdgeLengthEstimate } from "./cableLengthLabel";
 import { cablePrefix, connectorLabel, signalLabel } from "./typeRegistry";
+import { slotLabelPath } from "./slotDefinitions";
 import {
   CABLE_ID_DIGITS_DEFAULT,
   CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
@@ -35,9 +36,13 @@ export interface CableScheduleRow {
   edgeId: string;
   cableId: string;
   sourceDevice: string;
+  /** Label of the slot whose card the port is on, "Parent / Child" for a nested slot;
+   *  blank when the port is not on a card (#493). */
+  sourceSlot: string;
   sourcePort: string;
   sourceConnector: string;
   targetDevice: string;
+  targetSlot: string;
   targetPort: string;
   targetConnector: string;
   cableType: string;
@@ -87,6 +92,12 @@ export const compareScheduleText = new Intl.Collator(undefined, { numeric: true 
 /** The built-in letter for a signal type under type-prefix naming (before overrides). */
 export function defaultCableIdPrefix(signalType: string): string {
   return cablePrefix(signalType as SignalType);
+}
+
+/** The Slot cell for a port of a modular device. */
+function slotCell(node: SchematicNode | undefined, port: Port | undefined): string {
+  if (!port || node?.type !== "device") return "";
+  return slotLabelPath((node.data as DeviceData).slots, port.id).map(transformLabelNow).join(" / ");
 }
 
 /** The Port Notes cell for one physical cable. */
@@ -189,9 +200,11 @@ export function computeCableSchedule(
         multicableLabel: (e.data?.multicableLabel as string) ?? "",
         bundle: bundleOf(e),
         sourceDevice,
+        sourceSlot: slotCell(srcNode, srcPort),
         sourcePort,
         sourceConnector,
         targetDevice,
+        targetSlot: slotCell(tgtNode, tgtPort),
         targetPort,
         targetConnector,
         cableType: getCableType(srcPort, tgtPort, signalType),
@@ -243,9 +256,11 @@ export function computeCableSchedule(
         edgeId: c.edgeId,
         cableId: c.storedCableId || nextId(prefix),
         sourceDevice: c.sourceDevice,
+        sourceSlot: c.sourceSlot,
         sourcePort: c.sourcePort,
         sourceConnector: c.sourceConnector,
         targetDevice: c.targetDevice,
+        targetSlot: c.targetSlot,
         targetPort: c.targetPort,
         targetConnector: c.targetConnector,
         cableType: c.cableType,
@@ -271,9 +286,11 @@ export function computeCableSchedule(
     edgeId: c.edgeId,
     cableId: c.storedCableId || nextId(fmt.sequentialPrefix),
     sourceDevice: c.sourceDevice,
+    sourceSlot: c.sourceSlot,
     sourcePort: c.sourcePort,
     sourceConnector: c.sourceConnector,
     targetDevice: c.targetDevice,
+    targetSlot: c.targetSlot,
     targetPort: c.targetPort,
     targetConnector: c.targetConnector,
     cableType: c.cableType,
@@ -305,6 +322,7 @@ function expandPatchedRows(
   linkedPartner: Map<string, ConnectionEdge>,
 ): CableScheduleRow[] {
   const edgeById = new Map(edges.map((e) => [e.id, e]));
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const out: CableScheduleRow[] = [];
   for (const row of rows) {
     const edge = edgeById.get(row.edgeId);
@@ -331,11 +349,13 @@ function expandPatchedRows(
         baseCableId: row.cableId,
         cableId: seg.label,
         sourceDevice: seg.from.label,
+        sourceSlot: slotCell(nodeById.get(seg.from.nodeId), seg.from.port),
         sourcePort: seg.from.portLabel,
         sourceConnector: seg.from.port?.connectorType
           ? connectorLabel(seg.from.port.connectorType) : "—",
         portNotes: formatPortNotes(seg.from.port, seg.to.port),
         targetDevice: seg.to.label,
+        targetSlot: slotCell(nodeById.get(seg.to.nodeId), seg.to.port),
         targetPort: seg.to.portLabel,
         targetConnector: seg.to.port?.connectorType
           ? connectorLabel(seg.to.port.connectorType) : "—",
@@ -470,6 +490,7 @@ export function buildCableScheduleCsv(
     "Cable Type", "Signal", "Length", "Est. Length",
     "Gauge (AWG)", "Alias", "Tested", "Use",
     "Src Room", "Tgt Room", "Snake", "Bundle", "Notes", "Port Notes",
+    "Src Slot", "Tgt Slot",
   ]));
   for (const r of rows) {
     lines.push(csvRow([
@@ -479,6 +500,7 @@ export function buildCableScheduleCsv(
       r.gaugeAwg, r.cableAlias, r.tested,
       r.cableUse ? r.cableUse.charAt(0).toUpperCase() + r.cableUse.slice(1) : "",
       r.sourceRoom, r.targetRoom, r.multicableLabel, r.bundle, r.notes, r.portNotes,
+      r.sourceSlot, r.targetSlot,
     ]));
   }
 
@@ -507,9 +529,11 @@ export function getCableScheduleTableData(
   const tableRows = rows.map((r) => ({
     cableId: r.cableId,
     sourceDevice: r.sourceDevice,
+    sourceSlot: r.sourceSlot,
     sourcePort: r.sourcePort,
     sourceConnector: r.sourceConnector,
     targetDevice: r.targetDevice,
+    targetSlot: r.targetSlot,
     targetPort: r.targetPort,
     targetConnector: r.targetConnector,
     cableType: r.cableType,

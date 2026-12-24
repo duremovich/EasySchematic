@@ -10,7 +10,6 @@ import {
   mergeCablesByType,
   exportPackListCsv,
   getPackListTableData,
-  getRoomLabel,
   type PackListDevice,
   type PackListSummaryRow,
   groupCablesByCategory,
@@ -49,7 +48,20 @@ import { computePowerReport, exportPowerReportCsv, getPowerReportTableData } fro
 import ReportPreviewDialog from "./ReportPreviewDialog";
 import IpInput from "./IpInput";
 import type { DeviceData, SchematicNode, ConnectionData, OwnedGearItem } from "../types";
-import { inventoryKeyFromDeviceData, inventoryKeyFromTemplate } from "../inventoryKey";
+import {
+  buildDeviceReportCsv,
+  computeDeviceReport,
+  deviceReportFigureRows,
+  groupDeviceReport,
+  type DeviceReportGroup,
+  type DeviceReportRow,
+} from "../deviceReport";
+import {
+  cableScheduleEditPatches,
+  resolveCableScheduleHiddenColumns,
+  storedCableScheduleHiddenColumns,
+} from "../cableScheduleEdit";
+import { bulkConnectionPatchTargets } from "../connectionMenu";
 import { formatCurrency } from "../auxiliaryData";
 import { useSpreadsheetSelection } from "../spreadsheet/useSpreadsheetSelection";
 import type { SpreadsheetColumn } from "../spreadsheet/types";
@@ -344,9 +356,11 @@ const CABLE_COLUMNS: { id: string; label: string }[] = [
   { id: "label", label: "Label" },
   { id: "cableId", label: "Cable ID" },
   { id: "sourceDevice", label: "Source" },
+  { id: "sourceSlot", label: "Src Slot" },
   { id: "sourcePort", label: "Src Port" },
   { id: "sourceConnector", label: "Src Conn" },
   { id: "targetDevice", label: "Target" },
+  { id: "targetSlot", label: "Tgt Slot" },
   { id: "targetPort", label: "Tgt Port" },
   { id: "targetConnector", label: "Tgt Conn" },
   { id: "cableType", label: "Cable Type" },
@@ -1075,73 +1089,7 @@ function SpreadsheetCell({
 
 // ─── Device Report Tab ─────────────────────────────────────────
 
-interface DeviceReportRow {
-  nodeId: string;
-  label: string;
-  shortName: string;
-  deviceType: string;
-  manufacturer: string;
-  model: string;
-  modelNumber: string;
-  room: string;
-  portCount: number;
-  unitCost: number;
-  color: string;
-  ownedCount: number;
-  neededCount: number;
-}
-
-function getDeviceInventoryCounts(nodes: SchematicNode[], ownedGear: OwnedGearItem[]) {
-  const usedCounts = new Map<string, number>();
-  for (const node of nodes) {
-    if (node.type !== "device") continue;
-    const data = node.data as DeviceData;
-    if (data.isCableAccessory) continue;
-    const key = inventoryKeyFromDeviceData(data);
-    usedCounts.set(key, (usedCounts.get(key) ?? 0) + 1);
-  }
-
-  const ownedCounts = new Map<string, number>();
-  for (const item of ownedGear) {
-    const key = inventoryKeyFromTemplate(item.template);
-    ownedCounts.set(key, (ownedCounts.get(key) ?? 0) + item.quantity);
-  }
-
-  return { usedCounts, ownedCounts };
-}
-
-function computeDeviceReport(nodes: SchematicNode[], ownedGear: OwnedGearItem[]): DeviceReportRow[] {
-  const { usedCounts, ownedCounts } = getDeviceInventoryCounts(nodes, ownedGear);
-  const rows: DeviceReportRow[] = [];
-  for (const node of nodes) {
-    if (node.type !== "device") continue;
-    const data = node.data as DeviceData;
-    if (data.isCableAccessory) continue;
-    const room = getRoomLabel(nodes, node.parentId);
-    const inventoryKey = inventoryKeyFromDeviceData(data);
-    const ownedCount = ownedCounts.get(inventoryKey) ?? 0;
-    const neededCount = Math.max((usedCounts.get(inventoryKey) ?? 0) - ownedCount, 0);
-
-    rows.push({
-      nodeId: node.id,
-      label: data.label,
-      shortName: data.shortName ?? "",
-      deviceType: data.deviceType,
-      manufacturer: data.manufacturer ?? "",
-      model: data.model ?? data.label,
-      modelNumber: data.modelNumber ?? "",
-      room,
-      portCount: data.ports.length,
-      unitCost: data.unitCost ?? 0,
-      color: data.color ?? "#6366f1",
-      ownedCount,
-      neededCount,
-    });
-  }
-  return rows;
-}
-
-type DeviceSortKey = "label" | "shortName" | "deviceType" | "manufacturer" | "model" | "modelNumber" | "room" | "portCount" | "unitCost" | "ownedCount" | "neededCount";
+type DeviceSortKey = "label" | "shortName" | "deviceType" | "manufacturer" | "model" | "modelNumber" | "room" | "portCount" | "unitCost" | "owned" | "need";
 
 const deviceColumns: SpreadsheetColumn<DeviceReportRow>[] = [
   { id: "label", header: "Device", getValue: (r) => r.label, editable: true, fillType: "deviceName" },
@@ -1161,6 +1109,7 @@ function DeviceReportTab() {
   const showInventoryColumns = showOwnedGearPane || ownedGear.length > 0;
 
   const rows = useMemo(() => computeDeviceReport(nodes, ownedGear), [nodes, ownedGear]);
+  const groups = useMemo(() => groupDeviceReport(rows), [rows]);
 
   const filtered = useMemo(() => {
     const q = filter.toLowerCase();
@@ -1180,15 +1129,18 @@ function DeviceReportTab() {
     const copy = [...filtered];
     copy.sort((a, b) => {
       let cmp: number;
-      if (sortKey === "portCount" || sortKey === "unitCost" || sortKey === "ownedCount" || sortKey === "neededCount") {
-        cmp = (a[sortKey] as number) - (b[sortKey] as number);
+      if (sortKey === "owned" || sortKey === "need") {
+        cmp = groups.get(a.groupKey)![sortKey] - groups.get(b.groupKey)![sortKey];
+      } else if (sortKey === "portCount" || sortKey === "unitCost") {
+        cmp = a[sortKey] - b[sortKey];
       } else {
         cmp = (a[sortKey] as string).localeCompare(b[sortKey] as string);
       }
       return sortAsc ? cmp : -cmp;
     });
     return copy;
-  }, [filtered, sortKey, sortAsc]);
+  }, [filtered, groups, sortKey, sortAsc]);
+  const figureRows = useMemo(() => deviceReportFigureRows(sorted), [sorted]);
 
   const toggleSort = (key: DeviceSortKey) => {
     if (sortKey === key) setSortAsc(!sortAsc);
@@ -1350,13 +1302,21 @@ function DeviceReportTab() {
                 Ports{sortArrow("portCount")}
               </th>
               {showInventoryColumns && (
-                <th className={thClass} onClick={() => toggleSort("ownedCount")}>
-                  Owned{sortArrow("ownedCount")}
+                <th
+                  className={thClass}
+                  onClick={() => toggleSort("owned")}
+                  title="Owned stock counted towards this device in this room. Stock is used up room by room, in the same order as the CSV; any left over is counted in the last room."
+                >
+                  Owned{sortArrow("owned")}
                 </th>
               )}
               {showInventoryColumns && (
-                <th className={thClass} onClick={() => toggleSort("neededCount")}>
-                  Need{sortArrow("neededCount")}
+                <th
+                  className={thClass}
+                  onClick={() => toggleSort("need")}
+                  title="How many of this device this room still needs after owned stock. Shown once per device and room, so the column adds up to the total."
+                >
+                  Need{sortArrow("need")}
                 </th>
               )}
               <th className={thClass} onClick={() => toggleSort("unitCost")}>
@@ -1374,6 +1334,8 @@ function DeviceReportTab() {
                 altClass={rowClass(i)}
                 spreadsheet={spreadsheet}
                 showInventoryColumns={showInventoryColumns}
+                group={groups.get(row.groupKey)!}
+                figureRow={figureRows.get(row.groupKey)!}
                 onColorChange={handleColorChange}
               />
             ))}
@@ -1400,6 +1362,8 @@ const DeviceRow = memo(function DeviceRow({
   altClass,
   spreadsheet,
   showInventoryColumns,
+  group,
+  figureRow,
   onColorChange,
 }: {
   row: DeviceReportRow;
@@ -1407,6 +1371,9 @@ const DeviceRow = memo(function DeviceRow({
   altClass: string;
   spreadsheet: ReturnType<typeof useSpreadsheetSelection<DeviceReportRow>>;
   showInventoryColumns: boolean;
+  group: DeviceReportGroup;
+  /** The row that shows the group's Owned and Need. */
+  figureRow: DeviceReportRow;
   onColorChange: (nodeId: string, color: string) => void;
 }) {
   const cellProps = spreadsheet.getCellProps(rowIndex, "label");
@@ -1482,8 +1449,15 @@ const DeviceRow = memo(function DeviceRow({
       <td className={tdClass}>{row.modelNumber || "—"}</td>
       <td className={tdClass}>{row.room}</td>
       <td className={tdClass}>{row.portCount}</td>
-      {showInventoryColumns && <td className={tdClass}>{row.ownedCount}</td>}
-      {showInventoryColumns && <td className={tdClass}>{row.neededCount}</td>}
+      {showInventoryColumns && [group.owned, group.need].map((figure, i) => (
+        <td
+          key={i}
+          className={tdClass}
+          title={figureRow === row ? undefined : `Counted on the row for ${figureRow.label}`}
+        >
+          {figureRow === row ? figure : <span className="text-[var(--color-text-muted)]">—</span>}
+        </td>
+      ))}
       {(() => {
         const costCellProps = spreadsheet.getCellProps(rowIndex, "unitCost");
         if (costCellProps.isEditing) {
@@ -1535,7 +1509,7 @@ const DeviceRow = memo(function DeviceRow({
 
 // ─── Cable Schedule Tab ────────────────────────────────────────
 
-type CableSortKey = "cableId" | "sourceDevice" | "sourcePort" | "sourceConnector" | "targetDevice" | "targetPort" | "targetConnector" | "cableType" | "signalType" | "cableLength" | "computedLength" | "gaugeAwg" | "cableAlias" | "tested" | "cableUse" | "sourceRoom" | "targetRoom" | "multicableLabel" | "notes" | "portNotes";
+type CableSortKey = "cableId" | "sourceDevice" | "sourceSlot" | "targetSlot" | "sourcePort" | "sourceConnector" | "targetDevice" | "targetPort" | "targetConnector" | "cableType" | "signalType" | "cableLength" | "computedLength" | "gaugeAwg" | "cableAlias" | "tested" | "cableUse" | "sourceRoom" | "targetRoom" | "multicableLabel" | "notes" | "portNotes";
 type CableGroupBy = "" | "sourceRoom" | "signalType" | "cableType" | "multicableLabel" | "cableUse";
 
 const cableScheduleColumns: SpreadsheetColumn<CableScheduleRow>[] = [
@@ -1550,9 +1524,13 @@ const cableScheduleColumns: SpreadsheetColumn<CableScheduleRow>[] = [
 function CableScheduleTabInline() {
   const nodes = useSchematicStore((s) => s.nodes);
   const edges = useSchematicStore((s) => s.edges);
-  const patchEdgeData = useSchematicStore((s) => s.patchEdgeData);
-  const batchPatchEdgeData = useSchematicStore((s) => s.batchPatchEdgeData);
-  const setPatchSegmentOverride = useSchematicStore((s) => s.setPatchSegmentOverride);
+
+  // Every edit made here goes through this: one undo step, and a stubbed connection's
+  // fields land on the legs that own them, as from the connection menu (#459).
+  const patchConnections = useCallback((changes: { edgeId: string; patch: Partial<ConnectionData> }[]) => {
+    const s = useSchematicStore.getState();
+    if (changes.length > 0) s.batchPatchEdgeData(bulkConnectionPatchTargets(s.nodes, s.edges, changes));
+  }, []);
 
   const [filter, setFilter] = useState("");
   const [sortKey, setSortKey] = useState<CableSortKey>("cableId");
@@ -1564,14 +1542,14 @@ function CableScheduleTabInline() {
   // the reports window and reloading the project.
   const hiddenColsArr = useSchematicStore((s) => s.reportHiddenColumns["cableSchedule"]);
   const setReportHiddenColumns = useSchematicStore((s) => s.setReportHiddenColumns);
-  const hiddenCols = useMemo(() => new Set(hiddenColsArr ?? []), [hiddenColsArr]);
+  const hiddenCols = useMemo(() => resolveCableScheduleHiddenColumns(hiddenColsArr), [hiddenColsArr]);
   const toggleCol = useCallback((id: string) => {
     const next = new Set(hiddenCols);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    setReportHiddenColumns("cableSchedule", [...next]);
+    setReportHiddenColumns("cableSchedule", storedCableScheduleHiddenColumns(next));
   }, [hiddenCols, setReportHiddenColumns]);
-  const showAllCols = useCallback(() => setReportHiddenColumns("cableSchedule", []), [setReportHiddenColumns]);
+  const showAllCols = useCallback(() => setReportHiddenColumns("cableSchedule", storedCableScheduleHiddenColumns([])), [setReportHiddenColumns]);
 
   const cableNamingScheme = useSchematicStore(useShallow((s) => cableNamingOptions(s)));
   const roomDistances = useSchematicStore((s) => s.roomDistances);
@@ -1589,9 +1567,11 @@ function CableScheduleTabInline() {
       (r) =>
         r.cableId.toLowerCase().includes(q) ||
         r.sourceDevice.toLowerCase().includes(q) ||
+        r.sourceSlot.toLowerCase().includes(q) ||
         r.sourcePort.toLowerCase().includes(q) ||
         r.sourceConnector.toLowerCase().includes(q) ||
         r.targetDevice.toLowerCase().includes(q) ||
+        r.targetSlot.toLowerCase().includes(q) ||
         r.targetPort.toLowerCase().includes(q) ||
         r.targetConnector.toLowerCase().includes(q) ||
         r.cableType.toLowerCase().includes(q) ||
@@ -1626,69 +1606,18 @@ function CableScheduleTabInline() {
   const sortArrow = (key: CableSortKey) =>
     sortKey === key ? (sortAsc ? " ▴" : " ▾") : "";
 
-  const onCellChange = useCallback(
-    (rowIndex: number, columnId: string, value: string) => {
-      const row = sorted[rowIndex];
-      if (!row) return;
-      const v = value.trim();
-      // Patch-segment rows (one physical cable of a patched connection): Cable ID and
-      // Length are PER-SEGMENT overrides — writing the parent edge's fields here would
-      // rebase the whole run / silently no-op. Route them to the segment override.
-      if (row.segIndex !== undefined && (columnId === "cableLength" || columnId === "cableId")) {
-        setPatchSegmentOverride(row.edgeId, row.segIndex,
-          columnId === "cableLength" ? { cableLength: v } : { label: v });
-        return;
-      }
-      if (columnId === "cableLength") {
-        patchEdgeData(row.edgeId, { cableLength: v });
-      } else if (columnId === "gaugeAwg") {
-        patchEdgeData(row.edgeId, { gaugeAwg: v || undefined });
-      } else if (columnId === "cableAlias") {
-        patchEdgeData(row.edgeId, { cableAlias: v || undefined });
-      } else if (columnId === "notes") {
-        patchEdgeData(row.edgeId, { notes: v || undefined });
-      } else {
-        // Empty value clears the override → reverts to auto-generated ID
-        patchEdgeData(row.edgeId, { cableId: v || undefined });
-      }
-    },
-    [sorted, patchEdgeData, setPatchSegmentOverride],
-  );
-
   const onBatchChange = useCallback(
     (changes: { rowIndex: number; columnId: string; value: string }[]) => {
-      const edgeChanges = changes
-        .map((c) => {
-          const row = sorted[c.rowIndex];
-          if (!row) return null;
-          const v = c.value.trim();
-          // Segment rows route Cable ID / Length to per-segment overrides (see onCellChange).
-          if (row.segIndex !== undefined && (c.columnId === "cableLength" || c.columnId === "cableId")) {
-            setPatchSegmentOverride(row.edgeId, row.segIndex,
-              c.columnId === "cableLength" ? { cableLength: v } : { label: v });
-            return null;
-          }
-          if (c.columnId === "cableLength") {
-            return { edgeId: row.edgeId, patch: { cableLength: v } };
-          }
-          if (c.columnId === "gaugeAwg") {
-            return { edgeId: row.edgeId, patch: { gaugeAwg: v || undefined } };
-          }
-          if (c.columnId === "cableAlias") {
-            return { edgeId: row.edgeId, patch: { cableAlias: v || undefined } };
-          }
-          if (c.columnId === "notes") {
-            return { edgeId: row.edgeId, patch: { notes: v || undefined } };
-          }
-          // Empty value clears the override → reverts to auto-generated ID
-          return { edgeId: row.edgeId, patch: { cableId: v || undefined } };
-        })
-        .filter((c) => c !== null) as { edgeId: string; patch: Partial<ConnectionData> }[];
-      if (edgeChanges.length > 0) {
-        batchPatchEdgeData(edgeChanges);
-      }
+      const edits = changes.flatMap(({ rowIndex, columnId, value }) =>
+        sorted[rowIndex] ? [{ row: sorted[rowIndex], columnId, value }] : []);
+      patchConnections(cableScheduleEditPatches(useSchematicStore.getState().edges, edits));
     },
-    [sorted, batchPatchEdgeData, setPatchSegmentOverride],
+    [sorted, patchConnections],
+  );
+
+  const onCellChange = useCallback(
+    (rowIndex: number, columnId: string, value: string) => onBatchChange([{ rowIndex, columnId, value }]),
+    [onBatchChange],
   );
 
   const isCellEditable = useCallback(
@@ -1734,13 +1663,13 @@ function CableScheduleTabInline() {
           .map((ri) => sorted[ri])
           .filter(Boolean)
           .map((r) => ({ edgeId: r.edgeId, patch: { hideCableId: newValue } as Partial<ConnectionData> }));
-        if (changes.length > 0) batchPatchEdgeData(changes);
+        patchConnections(changes);
       } else {
         const row = sorted[rowIndex];
-        if (row) patchEdgeData(row.edgeId, { hideCableId: newValue });
+        if (row) patchConnections([{ edgeId: row.edgeId, patch: { hideCableId: newValue } }]);
       }
     },
-    [sorted, spreadsheet.selectedCells, patchEdgeData, batchPatchEdgeData],
+    [sorted, spreadsheet.selectedCells, patchConnections],
   );
 
   // Toggle the tested/certified flag for one row (or all selected rows). Stamps today's
@@ -1759,13 +1688,13 @@ function CableScheduleTabInline() {
           .map((ri) => sorted[ri])
           .filter(Boolean)
           .map((r) => ({ edgeId: r.edgeId, patch }));
-        if (changes.length > 0) batchPatchEdgeData(changes);
+        patchConnections(changes);
       } else {
         const row = sorted[rowIndex];
-        if (row) patchEdgeData(row.edgeId, patch);
+        if (row) patchConnections([{ edgeId: row.edgeId, patch }]);
       }
     },
-    [sorted, spreadsheet.selectedCells, patchEdgeData, batchPatchEdgeData],
+    [sorted, spreadsheet.selectedCells, patchConnections],
   );
 
   // Set patch/field use for one row (or all selected rows when this row is in a multi-selection) (#P2-019).
@@ -1781,13 +1710,13 @@ function CableScheduleTabInline() {
           .map((ri) => sorted[ri])
           .filter(Boolean)
           .map((r) => ({ edgeId: r.edgeId, patch }));
-        if (changes.length > 0) batchPatchEdgeData(changes);
+        patchConnections(changes);
       } else {
         const row = sorted[rowIndex];
-        if (row) patchEdgeData(row.edgeId, patch);
+        if (row) patchConnections([{ edgeId: row.edgeId, patch }]);
       }
     },
-    [sorted, spreadsheet.selectedCells, patchEdgeData, batchPatchEdgeData],
+    [sorted, spreadsheet.selectedCells, patchConnections],
   );
 
   // Clear selection on sort/filter change
@@ -1870,6 +1799,9 @@ function CableScheduleTabInline() {
               {!hiddenCols.has("sourceDevice") && (
                 <th className={thClass} onClick={() => toggleSort("sourceDevice")}>Source{sortArrow("sourceDevice")}</th>
               )}
+              {!hiddenCols.has("sourceSlot") && (
+                <th className={thClass} onClick={() => toggleSort("sourceSlot")} title="Slot whose card the port is on">Src Slot{sortArrow("sourceSlot")}</th>
+              )}
               {!hiddenCols.has("sourcePort") && (
                 <th className={thClass} onClick={() => toggleSort("sourcePort")}>Src Port{sortArrow("sourcePort")}</th>
               )}
@@ -1878,6 +1810,9 @@ function CableScheduleTabInline() {
               )}
               {!hiddenCols.has("targetDevice") && (
                 <th className={thClass} onClick={() => toggleSort("targetDevice")}>Target{sortArrow("targetDevice")}</th>
+              )}
+              {!hiddenCols.has("targetSlot") && (
+                <th className={thClass} onClick={() => toggleSort("targetSlot")} title="Slot whose card the port is on">Tgt Slot{sortArrow("targetSlot")}</th>
               )}
               {!hiddenCols.has("targetPort") && (
                 <th className={thClass} onClick={() => toggleSort("targetPort")}>Tgt Port{sortArrow("targetPort")}</th>
@@ -2090,9 +2025,11 @@ const CableScheduleRow_ = memo(function CableScheduleRow_({
         <EditableCell spreadsheet={spreadsheet} rowIndex={rowIndex} columnId="cableId" value={row.cableId} />
       )}
       {!hiddenCols.has("sourceDevice") && <td className={tdClass}>{row.sourceDevice}</td>}
+      {!hiddenCols.has("sourceSlot") && <td className={tdClass}>{row.sourceSlot}</td>}
       {!hiddenCols.has("sourcePort") && <td className={tdClass}>{row.sourcePort}</td>}
       {!hiddenCols.has("sourceConnector") && <td className={tdClass}>{row.sourceConnector}</td>}
       {!hiddenCols.has("targetDevice") && <td className={tdClass}>{row.targetDevice}</td>}
+      {!hiddenCols.has("targetSlot") && <td className={tdClass}>{row.targetSlot}</td>}
       {!hiddenCols.has("targetPort") && <td className={tdClass}>{row.targetPort}</td>}
       {!hiddenCols.has("targetConnector") && <td className={tdClass}>{row.targetConnector}</td>}
       {!hiddenCols.has("cableType") && <td className={tdClass}>{row.cableType}</td>}
@@ -2860,53 +2797,10 @@ function exportNetworkCsv(nodes: SchematicNode[], edges: import("../types").Conn
 
 function exportDevicesCsv(nodes: SchematicNode[], ownedGear: OwnedGearItem[], schematicName: string) {
   const showInventoryColumns = useSchematicStore.getState().showOwnedGearPane || ownedGear.length > 0;
-  const rows = computeDeviceReport(nodes, ownedGear);
-  // Group identical devices (same model, manufacturer, type, room) for quantity column
-  const grouped = new Map<string, { row: DeviceReportRow; count: number; owned: number; need: number }>();
-  for (const r of rows) {
-    const key = `${r.model}|${r.manufacturer}|${r.deviceType}|${r.room}`;
-    const existing = grouped.get(key);
-    if (existing) {
-      existing.count++;
-    } else {
-      grouped.set(key, { row: r, count: 1, owned: r.ownedCount, need: r.neededCount });
-    }
-  }
-  const header = showInventoryColumns
-    ? ["Qty", "Device", "Manufacturer", "Model #", "Type", "Room", "Ports", "Owned", "Need", "Unit Cost", "Extended Cost"]
-    : ["Qty", "Device", "Manufacturer", "Model #", "Type", "Room", "Ports", "Unit Cost", "Extended Cost"];
-  const groupedValues = [...grouped.values()];
-  const lines = [
-    header.join(","),
-    ...groupedValues.map(({ row: r, count, owned, need }) => {
-      const extCost = r.unitCost > 0 ? r.unitCost * count : 0;
-      const cells = [
-        count,
-        csvEscape(r.model),
-        csvEscape(r.manufacturer),
-        csvEscape(r.modelNumber),
-        csvEscape(r.deviceType),
-        csvEscape(r.room),
-        r.portCount,
-        r.unitCost > 0 ? r.unitCost.toFixed(2) : "",
-        extCost > 0 ? extCost.toFixed(2) : "",
-      ];
-      if (showInventoryColumns) cells.splice(7, 0, owned, need);
-      return cells.join(",");
-    }),
-  ];
-  const totalCost = groupedValues.reduce(
-    (sum, { row, count }) => sum + (row.unitCost > 0 ? row.unitCost * count : 0), 0,
+  downloadCsv(
+    buildDeviceReportCsv(computeDeviceReport(nodes, ownedGear), showInventoryColumns),
+    `${schematicName} - Device List.csv`,
   );
-  if (totalCost > 0) {
-    lines.push(
-      (showInventoryColumns
-        ? ["", "", "", "", "", "", "", "", "", "TOTAL", totalCost.toFixed(2)]
-        : ["", "", "", "", "", "", "", "TOTAL", totalCost.toFixed(2)]
-      ).join(","),
-    );
-  }
-  downloadCsv(lines.join("\n"), `${schematicName} - Device List.csv`);
 }
 
 // ─── Power Report Tab ─────────────────────────────────────────
@@ -3096,13 +2990,6 @@ const CableCostCell = memo(function CableCostCell({
     </span>
   );
 });
-
-function csvEscape(s: string): string {
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
 
 function downloadCsv(content: string, filename: string) {
   const blob = new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8;" });

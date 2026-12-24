@@ -177,7 +177,7 @@ function stubbed(
  * - Pack list: grouped devices (2× camera), serials, spares, notes, unit costs,
  *   expansion-card-free devices, adapters, cable accessories, venue-provided
  *   exclusion, costed racks (grouped 2×), cable summary with routes.
- * - Cable schedule: stored + generated cable IDs, gauge/alias/tested/use columns,
+ * - Cable schedule: stored + generated cable IDs, gauge/alias/tested/use columns, slots,
  *   bundles, multicable (snake), stubbed connection collapsed to one row.
  * - Network report: static IPs, DHCP server + client (client behind a stub — #220),
  *   VLANs, PoE draw + budget, duplicate-IP warning, ip-in-range warning,
@@ -255,6 +255,12 @@ export function kitchenSinkFixture(): ReportFixture {
         powerDrawW: 350,
         voltage: "120V",
         hostname: "vs-800",
+        // SDI In 1 is on a card, SDI In 2 on a module in that card (#493); the rest are the
+        // chassis' own. The cards are unnamed, so the pack list has no card lines for them.
+        slots: [
+          { slotId: "s1", label: "Slot 1", portIds: ["sw-sdi1"] },
+          { slotId: "s1/a", parentSlotId: "s1", label: "Bay A", portIds: ["sw-sdi2"] },
+        ],
       },
     ),
 

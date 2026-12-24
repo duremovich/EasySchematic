@@ -3,7 +3,8 @@ import { getBundledTemplates, fetchTemplates, isLibraryDegraded } from "../templ
 import type { DeviceTemplate, CustomTemplateGroup, OwnedGearFile, OwnedGearItem, SchematicNode, DeviceData } from "../types";
 import { useSchematicStore, CATEGORY_ORDER_DEFAULT } from "../store";
 import { scoreTemplate } from "../templateSearch";
-import { inventoryKeyFromDeviceData, inventoryKeyFromTemplate } from "../inventoryKey";
+import { inventoryKeyFromDeviceData } from "../inventoryKey";
+import { usedPerOwnedEntry } from "../ownedStock";
 import DeviceCreatorPicker from "./DeviceCreatorPicker";
 import DebouncedSearchInput from "./DebouncedSearchInput";
 import ImportDevicesDialog from "./ImportDevicesDialog";
@@ -872,26 +873,29 @@ function OwnedGearTab({ query }: { query: string }) {
   const addToast = useSchematicStore((s) => s.addToast);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const usedCounts = useMemo(() => getUsedInventoryCounts(nodes), [nodes]);
+  const usedByEntry = useMemo(
+    () => usedPerOwnedEntry(ownedGear, getUsedInventoryCounts(nodes)),
+    [ownedGear, nodes],
+  );
 
   const filteredOwnedGear = useMemo(() => {
     const items = ownedGear.filter((item) => matchesOwnedGearQuery(item, query));
     return [...items].sort((a, b) => {
-      const aMissing = Math.max((usedCounts.get(inventoryKeyFromTemplate(a.template)) ?? 0) - a.quantity, 0);
-      const bMissing = Math.max((usedCounts.get(inventoryKeyFromTemplate(b.template)) ?? 0) - b.quantity, 0);
+      const aMissing = Math.max((usedByEntry.get(a) ?? 0) - a.quantity, 0);
+      const bMissing = Math.max((usedByEntry.get(b) ?? 0) - b.quantity, 0);
       return bMissing - aMissing || a.template.label.localeCompare(b.template.label);
     });
-  }, [ownedGear, query, usedCounts]);
+  }, [ownedGear, query, usedByEntry]);
 
   const totals = useMemo(() => {
     return ownedGear.reduce((acc, item) => {
-      const used = usedCounts.get(inventoryKeyFromTemplate(item.template)) ?? 0;
+      const used = usedByEntry.get(item) ?? 0;
       acc.owned += item.quantity;
       acc.used += used;
       acc.missing += Math.max(used - item.quantity, 0);
       return acc;
     }, { owned: 0, used: 0, missing: 0 });
-  }, [ownedGear, usedCounts]);
+  }, [ownedGear, usedByEntry]);
 
   const exportOwnedGear = useCallback(() => {
     const payload: OwnedGearFile = { version: 1, ownedGear };
@@ -975,7 +979,7 @@ function OwnedGearTab({ query }: { query: string }) {
       ) : (
         filteredOwnedGear.map((item) => {
           const key = getTemplateKey(item.template);
-          const used = usedCounts.get(inventoryKeyFromTemplate(item.template)) ?? 0;
+          const used = usedByEntry.get(item) ?? 0;
           const missing = Math.max(used - item.quantity, 0);
           const spare = Math.max(item.quantity - used, 0);
           return (

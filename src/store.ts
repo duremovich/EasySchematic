@@ -133,7 +133,7 @@ function resolveCableIdFormat(data: {
     cableIdSequentialPrefix: normalizeCableIdPrefix(data.cableIdSequentialPrefix) ?? CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
   };
 }
-import { getPanelOccupancy, isPatchPoint, isPortAvailable } from "./patchCircuits";
+import { getPanelOccupancy, isPatchPoint, isPortAvailable, withSegmentOverride } from "./patchCircuits";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
 import { autoFillSheetForRack } from "./printSheetAutoFill";
 import { remapNormals } from "./normalling";
@@ -6436,13 +6436,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     set({
       edges: state.edges.map((e) => {
         if (e.id !== edgeId || !e.data) return e;
-        const segs = [...(e.data.patchSegments ?? [])];
-        while (segs.length <= segIndex) segs.push({});
-        const merged: PatchSegmentOverride = { ...segs[segIndex], ...patch };
-        if (!merged.label?.trim()) delete merged.label;
-        if (!merged.cableLength?.trim()) delete merged.cableLength;
-        segs[segIndex] = merged;
-        return { ...e, data: { ...e.data, patchSegments: segs } };
+        return { ...e, data: { ...e.data, patchSegments: withSegmentOverride(e.data.patchSegments, segIndex, patch) } };
       }),
       undoSize: undoStack.length,
       redoSize: 0,

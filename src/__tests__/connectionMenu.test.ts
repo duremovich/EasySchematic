@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import fixture from "../testSchematic/schematic.json";
 import {
+  bulkConnectionPatchTargets,
   connectionMenuModel,
   connectionPatchTargets,
   connectionTextValue,
@@ -20,6 +21,7 @@ import {
   type ConnectionMenuModel,
 } from "../connectionMenu";
 import { computeCableSchedule } from "../cableSchedule";
+import { cableScheduleEditPatches, type CableScheduleCellEdit } from "../cableScheduleEdit";
 import { endLabelsDrawn } from "../stubPlacement";
 import type { ConnectionData } from "../types";
 import type { ConnectionEdge, RoomData, SchematicFile, SchematicNode, StubLabelData } from "../types";
@@ -361,5 +363,74 @@ describe("end labels on a stubbed connection draw once, at the device end (#441)
     expect(full).toHaveLength(1);
     expect(full[0].data).toMatchObject({ sourceLabel: "SRC", targetLabel: "DST" });
     expect(drawnEndLabels()).toEqual(ONCE_EACH);
+  });
+});
+
+describe("bulk edits and cable schedule edits on a stubbed connection (#459)", () => {
+  /** The bulk edit panel's write. */
+  const bulkWrite = (edgeIds: string[], patch: Partial<ConnectionData>) => {
+    const s = state();
+    s.batchPatchEdgeData(bulkConnectionPatchTargets(s.nodes, s.edges, edgeIds.map((edgeId) => ({ edgeId, patch }))));
+  };
+  /** The cable schedule's cell-edit write. */
+  const scheduleWrite = (edits: CableScheduleCellEdit[]) => {
+    const s = state();
+    s.batchPatchEdgeData(bulkConnectionPatchTargets(s.nodes, s.edges, cableScheduleEditPatches(s.edges, edits)));
+  };
+
+  it("a colour applied with only the target leg selected survives Show Full Connection, in one undo step", () => {
+    const { sourceTagLeg, targetTagLeg } = stubbedFromTags();
+    const before = state().undoSize;
+    bulkWrite([targetTagLeg.id, "edge-3"], { color: "#ff0000" });
+    expect(state().undoSize).toBe(before + 1);
+    for (const id of [sourceTagLeg.id, targetTagLeg.id, "edge-3"]) expect(leg(id).data?.color).toBe("#ff0000");
+    state().collapseStubsForEdge(targetTagLeg.id);
+    expect(leg("edge-1").data?.color).toBe("#ff0000");
+  });
+
+  it("hiding the cable ID from the schedule's row hides it at both ends", () => {
+    const { sourceTagLeg, targetTagLeg } = stubbedFromTags();
+    const row = computeCableSchedule(state().nodes, state().edges).find((r) => r.edgeId === sourceTagLeg.id)!;
+    bulkWrite([row.edgeId], { hideCableId: true });
+    for (const id of [sourceTagLeg.id, targetTagLeg.id]) {
+      expect(connectionMenuModel(state(), id, null)!.isCableIdHidden).toBe(true);
+    }
+    bulkWrite([row.edgeId], { hideCableId: undefined });
+    for (const id of [sourceTagLeg.id, targetTagLeg.id]) {
+      expect(connectionMenuModel(state(), id, null)!.isCableIdHidden).toBe(false);
+    }
+  });
+
+  it("several columns of one row are all kept, each on the leg that owns it", () => {
+    const { sourceTagLeg, targetTagLeg } = stubbedFromTags();
+    const row = { edgeId: sourceTagLeg.id };
+    const before = state().undoSize;
+    scheduleWrite([
+      { row, columnId: "cableId", value: "X7" },
+      { row, columnId: "cableLength", value: "9 m" },
+      { row, columnId: "notes", value: "spare pair" },
+    ]);
+    expect(state().undoSize).toBe(before + 1);
+    expect(leg(sourceTagLeg.id).data).toMatchObject({ cableId: "X7", cableLength: "9 m", notes: "spare pair" });
+    expect(leg(targetTagLeg.id).data).toMatchObject({ notes: "spare pair" });
+    expect(leg(targetTagLeg.id).data?.cableId).toBeUndefined();
+    expect(leg(targetTagLeg.id).data?.cableLength).toBeUndefined();
+  });
+
+  it("lengths and IDs on several patch segments are one undo step and don't touch the connection's own", () => {
+    const before = state().undoSize;
+    scheduleWrite([
+      { row: { edgeId: "edge-3", segIndex: 0 }, columnId: "cableLength", value: "1 m" },
+      { row: { edgeId: "edge-3", segIndex: 1 }, columnId: "cableLength", value: "2 m" },
+      { row: { edgeId: "edge-3", segIndex: 1 }, columnId: "cableId", value: "B-side" },
+      { row: { edgeId: "edge-3", segIndex: 1 }, columnId: "notes", value: "n" },
+    ]);
+    expect(state().undoSize).toBe(before + 1);
+    const { cableLength, cableId } = (file.edges as ConnectionEdge[]).find((e) => e.id === "edge-3")!.data!;
+    expect(leg("edge-3").data).toMatchObject({
+      patchSegments: [{ cableLength: "1 m" }, { cableLength: "2 m", label: "B-side" }], notes: "n",
+    });
+    expect(leg("edge-3").data?.cableLength).toBe(cableLength);
+    expect(leg("edge-3").data?.cableId).toBe(cableId);
   });
 });

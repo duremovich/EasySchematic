@@ -102,6 +102,25 @@ export function connectionPatchTargets(
   return out;
 }
 
+/**
+ * connectionPatchTargets for a set of edits, one patch per edge: several edits to one cable
+ * (two columns of a schedule row, or both legs of a stub selected) are merged, since
+ * batchPatchEdgeData keeps only the last patch for an edge.
+ */
+export function bulkConnectionPatchTargets(
+  nodes: readonly SchematicNode[],
+  edges: readonly ConnectionEdge[],
+  changes: readonly { edgeId: string; patch: Partial<ConnectionData> }[],
+): { edgeId: string; patch: Partial<ConnectionData> }[] {
+  const merged = new Map<string, Partial<ConnectionData>>();
+  for (const c of changes) {
+    for (const t of connectionPatchTargets(nodes, edges, c.edgeId, c.patch)) {
+      merged.set(t.edgeId, { ...merged.get(t.edgeId), ...t.patch });
+    }
+  }
+  return [...merged].map(([edgeId, patch]) => ({ edgeId, patch }));
+}
+
 /** The current value of one of the connection's text fields, read from the leg that
  *  holds it, so the editor shows the same value from either end of a stub. */
 export function connectionTextValue(

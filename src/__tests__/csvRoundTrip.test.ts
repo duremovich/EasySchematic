@@ -173,6 +173,22 @@ describe("cable-schedule CSV round trip (#309)", () => {
     expect(connections.length).toBeGreaterThan(0);
   });
 
+  it("the slot columns come last and leave the auto-mapping as it was (#493)", () => {
+    const { nodes, edges } = scene();
+    const src = nodes.find((n) => n.id === "d1") as DeviceNode;
+    src.data.slots = [{ slotId: "s1", label: "Slot 1", portIds: [src.data.ports[0].id] }];
+    const csv = buildCableScheduleCsv(computeCableScheduleForCsv(nodes, edges), "Round Trip", "2026-01-01");
+    const parsed = parseCsv(csv);
+    expect(parsed.headers.slice(-2)).toEqual(["Src Slot", "Tgt Slot"]);
+    expect(parsed.rows[0].slice(-2)).toEqual(["Slot 1", ""]);
+    expect(detectColumns(parsed.headers)).toEqual(mappingFor(parsed.headers));
+    const connections = extractConnections(parsed.rows, detectColumns(parsed.headers));
+    expect(connections).toEqual([{
+      sourceDevice: "cam ONE", sourcePort: "hdmi out 1", destDevice: "Vision MIXER", destPort: "hdmi in A",
+      signalType: "HDMI", sourceRoom: "main Hall", destRoom: "main Hall",
+    }]);
+  });
+
   it("auto-maps the export's own headers to the RIGHT column, not just any column (#331)", () => {
     // scoreHeader used to return on the first keyword that matched at all, so "Source"
     // scored only 40 (a substring of the earlier keyword "source device") instead of

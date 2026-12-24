@@ -81,6 +81,22 @@ export function slotOwnedPortIds(slots: InstalledSlot[] | undefined): Set<string
   return ids;
 }
 
+/** The labels of the slots a port's card sits in, outermost first: a card in a sub-slot
+ *  (an SFP in a network module) gives the module's slot, then its own. Empty when the port
+ *  is the chassis' own. */
+export function slotLabelPath(slots: InstalledSlot[] | undefined, portId: string): string[] {
+  const path: string[] = [];
+  const seen = new Set<InstalledSlot>();
+  let slot = slots?.find((s) => s.portIds?.includes(portId));
+  while (slot && !seen.has(slot)) {
+    seen.add(slot);
+    if (slot.label?.trim()) path.unshift(slot.label);
+    const parentId: string | undefined = slot.parentSlotId;
+    slot = parentId ? slots?.find((s) => s.slotId === parentId) : undefined;
+  }
+  return path;
+}
+
 function toDefinition(s: InstalledSlot, keepCard: (cardId: string) => boolean): SlotDefinition {
   return {
     id: s.slotId,
