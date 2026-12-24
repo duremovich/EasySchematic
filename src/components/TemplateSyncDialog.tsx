@@ -5,7 +5,6 @@ import { syncDeviceWithTemplate } from "../templateSync";
 const FIELD_LABELS: Record<string, string> = {
   manufacturer: "Manufacturer",
   modelNumber: "Model number",
-  model: "Model",
   heightMm: "Height (mm)",
   widthMm: "Width (mm)",
   depthMm: "Depth (mm)",
@@ -13,11 +12,10 @@ const FIELD_LABELS: Record<string, string> = {
   powerDrawW: "Power draw (W)",
   powerCapacityW: "Power capacity (W)",
   voltage: "Voltage",
+  thermalBtuh: "Heat (BTU/h)",
   poeBudgetW: "PoE budget (W)",
   poeDrawW: "PoE draw (W)",
   unitCost: "Unit cost ($)",
-  isCableAccessory: "Cable accessory",
-  integratedWithCable: "Integrated with cable",
 };
 
 function formatValue(v: unknown): string {
@@ -50,6 +48,7 @@ export default function TemplateSyncDialog({
 
   const hasPortChanges =
     preview.portsAdded.length > 0 ||
+    preview.portsUpdated.length > 0 ||
     preview.portsRemovedSafe.length > 0 ||
     preview.portsOrphanedWithEdges.length > 0;
   const hasNormalling = preview.normallingChanges.length > 0 || preview.normallingKept;
@@ -66,7 +65,7 @@ export default function TemplateSyncDialog({
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--color-border)]">
           <span className="text-sm font-semibold text-[var(--color-text-heading)]">
-            Update from template — v{device.templateVersion} → v{template.version}
+            Update from template — v{device.templateVersion ?? 0} → v{template.version}
           </span>
           <button
             onClick={onCancel}
@@ -77,7 +76,7 @@ export default function TemplateSyncDialog({
         </div>
 
         <div className="px-5 py-4 flex flex-col gap-4 overflow-y-auto">
-          {preview.factualChanges.length === 0 && !hasPortChanges && !hasNormalling && (
+          {preview.factualChanges.length === 0 && !hasPortChanges && !hasNormalling && preview.portNamesKept.length === 0 && preview.specsKept.length === 0 && (
             <p className="text-xs text-[var(--color-text-muted)] italic">
               No material changes — version bump only. Applying will update the stored template version.
             </p>
@@ -115,6 +114,12 @@ export default function TemplateSyncDialog({
                     <span className="text-[var(--color-text-muted)]">{preview.portsAdded.map((p) => p.label).join(", ")}</span>
                   </li>
                 )}
+                {preview.portsUpdated.length > 0 && (
+                  <li>
+                    <span className="text-blue-700">~ {preview.portsUpdated.length} changed:</span>{" "}
+                    <span className="text-[var(--color-text-muted)]">{preview.portsUpdated.map((p) => p.label).join(", ")}</span>
+                  </li>
+                )}
                 {preview.portsRemovedSafe.length > 0 && (
                   <li>
                     <span className="text-red-700">− {preview.portsRemovedSafe.length} removed:</span>{" "}
@@ -127,6 +132,43 @@ export default function TemplateSyncDialog({
                     <span className="text-[var(--color-text-muted)]">{preview.portsOrphanedWithEdges.map((p) => p.label).join(", ")}</span>
                   </li>
                 )}
+              </ul>
+            </section>
+          )}
+
+          {preview.specsKept.length > 0 && (
+            <section>
+              <h3 className="text-[11px] uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
+                Specs kept
+              </h3>
+              <p className="text-xs text-[var(--color-text-muted)] mb-1">
+                The template has no value for these, so this device keeps its own:
+              </p>
+              <ul className="text-xs flex flex-col gap-0.5">
+                {preview.specsKept.map((s) => (
+                  <li key={s.field} className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--color-text)]">{FIELD_LABELS[s.field] ?? s.field}</span>
+                    <span className="text-[var(--color-text-muted)] font-mono text-[11px]">{formatValue(s.value)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {preview.portNamesKept.length > 0 && (
+            <section>
+              <h3 className="text-[11px] uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
+                Port names kept
+              </h3>
+              <p className="text-xs text-[var(--color-text-muted)] mb-1">
+                This device keeps its own port names. The template calls these ports something else:
+              </p>
+              <ul className="text-xs flex flex-col gap-0.5">
+                {preview.portNamesKept.map((p, i) => (
+                  <li key={i} className="text-[var(--color-text)]">
+                    {p.name} <span className="text-[var(--color-text-muted)]">(template: {p.templateName})</span>
+                  </li>
+                ))}
               </ul>
             </section>
           )}

@@ -14,7 +14,7 @@ import {
   FORM_OWNED_FIELDS,
   portsMatchPreset,
   portsMatchTemplate,
-  revertToPresetPorts,
+  revertToPreset,
   revertToTemplatePorts,
   templatePortsToDrafts,
 } from "../deviceEditorApply";
@@ -319,7 +319,7 @@ describe("Revert on a device with installed cards keeps the cards' ports (#443 r
       const rows = before.ports.map(portToDraft);
       rows[0] = { ...rows[0], label: "Renamed" };
       expect(portsMatchPreset(rows, before, preset.ports)).toBe(false);
-      const reverted = revertToPresetPorts(preset.ports, before);
+      const reverted = revertToPreset(preset, before).ports;
       expect(portsMatchPreset(reverted, before, preset.ports)).toBe(true);
       const data = buildEditorDeviceData(before, deviceEditorFields(before), reverted, []);
       useSchematicStore.getState().updateDevice(id, data);
@@ -789,4 +789,85 @@ describe("Save as User Template then Cancel on a new device (#444)", () => {
       expect(u.customTemplates.some((t) => t.id === tpl.id)).toBe(true);
     });
   }
+});
+
+describe("Revert to Preset keeps the device's ports and connections (#472)", () => {
+  const presetFrom = (d: DeviceData, hidden: string[] = [], edit: (rows: PortDraft[]) => PortDraft[] = (r) => r) =>
+    buildTemplatePreset({ ports: edit(d.ports.map(portToDraft)), hiddenPorts: hidden, color: undefined, headerColor: NO_HEADER_COLOR });
+  const unlink = (id: string) =>
+    useSchematicStore.getState().patchDeviceData(id, { ports: device(id).ports.map(({ templatePortId: _t, ...p }) => p) });
+
+  function revertPreset(id: string, preset: ReturnType<typeof presetFrom>) {
+    const d = device(id);
+    const { ports, hiddenPorts } = revertToPreset(preset, d);
+    useSchematicStore.getState().updateDevice(id, buildEditorDeviceData(d, deviceEditorFields(d), ports, hiddenPorts));
+  }
+
+  for (const [name, stripDevice, stripPreset] of [
+    ["linked", false, false], ["device unlinked", true, false], ["preset unlinked", false, true], ["both unlinked", true, true],
+  ] as const) {
+    it(`wired chassis ports survive: ${name}`, () => {
+      const source = placeFromLibrary(patchPanel);
+      if (stripPreset) unlink(source);
+      const preset = presetFrom(device(source), [device(source).ports[3].id], (r) => r.map((p, i) => (i === 1 ? { ...p, notes: "preset" } : p)));
+      const id = placeFromLibrary(patchPanel);
+      if (stripDevice) unlink(id);
+      const before = device(id).ports.map((p) => p.id);
+      connect(id, [before[0], before[1], before[11]]);
+
+      revertPreset(id, preset);
+      expect(device(id).ports.map((p) => p.id)).toEqual(before);
+      expect(device(id).ports[1].notes).toBe("preset");
+      expect(device(id).hiddenPorts).toEqual([before[3]]);
+      expect(connectedPorts(id)).toEqual([before[0], before[1], before[11]]);
+    });
+  }
+
+  it("a renamed port is matched by its link and takes the preset's name", () => {
+    const id = placeFromLibrary(patchPanel);
+    const preset = presetFrom(device(id));
+    const before = device(id).ports.map((p) => p.id);
+    connect(id, [before[2]]);
+    // Port 3 and Port 4 swapped names: links decide, not names.
+    apply(id, device(id).ports.map((p, i) => ({ ...portToDraft(p), label: i === 2 ? "Port 4" : i === 3 ? "Port 3" : p.label })));
+    revertPreset(id, preset);
+    expect(device(id).ports.map((p) => p.id)).toEqual(before);
+    expect(device(id).ports.map((p) => p.label)).toEqual(preset.ports.map((p) => p.label));
+    expect(connectedPorts(id)).toEqual([before[2]]);
+  });
+
+  it("a port the preset lacks goes; one the device lacks comes back under an id nothing uses", () => {
+    const id = placeFromLibrary(patchPanel);
+    const preset = presetFrom(device(id), [], (r) => r.slice(0, 11));
+    // An older build's revert left preset ids on the device, and Port 1 was deleted since.
+    useSchematicStore.getState().patchDeviceData(id, {
+      ports: device(id).ports.map((p, i) => ({ ...p, id: `preset-${(i + 11) % 12}` })).slice(1),
+    });
+    const [port2, , , , , , , , , , port12] = device(id).ports;
+    connect(id, [port2.id, port12.id]);
+    revertPreset(id, preset);
+    const after = device(id).ports;
+    expect(after).toHaveLength(11);
+    expect(new Set(after.map((p) => p.id)).size).toBe(11);
+    expect(after[1].id).toBe(port2.id);
+    expect(after[0].id).not.toMatch(/^(preset|draft)-/);
+    expect(connectedPorts(id)).toEqual([port2.id]);
+  });
+
+  it("a chassis with cards in nested slots: chassis and card connections both stay", () => {
+    // The Ultrix IPX card brings four QSFP sub-slots, each with its transceiver.
+    const id = placeFromLibrary({
+      ...patchPanel, id: "custom-frame",
+      slots: [{ id: "s1", label: "Slot 1", slotFamily: "ross-ultrix", defaultCardId: "ross-ultrix-ipx-io" }],
+    });
+    const before = device(id);
+    const card = before.ports.find((p) => p.id === before.slots!.find((s) => s.parentSlotId && s.portIds.length > 0)!.portIds[0])!;
+    const preset = presetFrom(before, [before.ports[0].id, card.id]);
+    connect(id, [before.ports[0].id, card.id]);
+    expect(revertToPreset(preset, before).hiddenPorts.sort()).toEqual([before.ports[0].id, card.id].sort());
+    revertPreset(id, preset);
+    expect(device(id).ports.map((p) => p.id)).toEqual(before.ports.map((p) => p.id));
+    expect(device(id).slots).toEqual(before.slots);
+    expect(connectedPorts(id)).toEqual([before.ports[0].id, card.id]);
+  });
 });

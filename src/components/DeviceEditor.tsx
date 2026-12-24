@@ -21,7 +21,7 @@ import {
 import { CONNECTORS_WITH_GENDER_VARIATION, NETWORK_SIGNAL_TYPES, VIDEO_SIGNAL_TYPES, resolvePortGender, shouldDefaultMultiConnect } from "../connectorTypes";
 import { rackUnitLabel } from "../rackUtils";
 import { getBundledTemplates, getTemplateById, getCardsByFamily, fetchTemplates, checkSession, createDraft, createHandoff } from "../templateApi";
-import { getTemplateDrift } from "../templateSync";
+import { getTemplateDrift, keptPortsMessage } from "../templateSync";
 import { templateIdentityPatch } from "../inventoryKey";
 import LoginDialog from "./LoginDialog";
 import CardCreatorDialog from "./CardCreatorDialog";
@@ -41,11 +41,12 @@ import {
   portToDraft,
   relinkPortsToTemplate,
   templatePortLinks,
+  updatedTemplateLabel,
   type PortDraft,
   type TemplateFormValues,
 } from "../deviceTemplateBuild";
 import { NORMALLING_LABELS, normalLinks, normalTopToBottom, setNormal, type NormalLink, type Normalling } from "../normalling";
-import { buildEditorDeviceData, portsMatchPreset, portsMatchTemplate, revertToPresetPorts, revertToTemplatePorts } from "../deviceEditorApply";
+import { buildEditorDeviceData, portsMatchPreset, portsMatchTemplate, revertToPreset, revertToTemplatePorts } from "../deviceEditorApply";
 import { carriesPowerCapacity } from "../deviceTypeCategories";
 import { visibleSaveActions, SAVE_ACTION_LABELS, SAVE_ACTION_TITLES, type SaveActionId } from "../deviceEditorActions";
 import { visiblePortRowControls, PORT_ROW_CONTROL_TITLES, type PortRowControlId } from "../portRowControls";
@@ -115,7 +116,7 @@ export default function DeviceEditor() {
   const discardProvisionalDevice = useSchematicStore((s) => s.discardProvisionalDevice);
   const addCustomTemplate = useSchematicStore((s) => s.addCustomTemplate);
   const updateCustomTemplate = useSchematicStore((s) => s.updateCustomTemplate);
-  const propagateTemplateToInstances = useSchematicStore((s) => s.propagateTemplateToInstances);
+  const updateDeviceAndInstances = useSchematicStore((s) => s.updateDeviceAndInstances);
   const addToast = useSchematicStore((s) => s.addToast);
   const customTemplates = useSchematicStore((s) => s.customTemplates);
   const templateHiddenSignals = useSchematicStore((s) => s.templateHiddenSignals);
@@ -245,7 +246,7 @@ export default function DeviceEditor() {
   const [showSyncDialog, setShowSyncDialog] = useState(false);
   // In-app stand-in for window.confirm() on the "update N other instances?" prompts (#328) —
   // native confirm() clashed with the app's design language and blocked agentic testing.
-  const [pendingInstanceUpdate, setPendingInstanceUpdate] = useState<{ message: string; run: () => void } | null>(null);
+  const [pendingInstanceUpdate, setPendingInstanceUpdate] = useState<{ message: string; title?: string; confirmLabel?: string; initialFocus?: "cancel"; run: () => void } | null>(null);
   // "Discard changes?" — shown instead of closing when the form has unsaved edits (#413).
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // What the form loaded, for the unsaved-changes check (#413). Re-taken whenever the form
@@ -512,7 +513,12 @@ export default function DeviceEditor() {
     if (!templateId || !editingNodeId) return;
     const prev = customTemplates.find((t) => t.id === templateId);
     const nextVersion = (prev?.version ?? 0) + 1;
-    const template = buildTemplateFromForm({ id: templateId, version: nextVersion });
+    const template = buildTemplateFromForm({
+      id: templateId,
+      version: nextVersion,
+      ...(prev ? { label: updatedTemplateLabel(prev.label, label, node.data.label) } : {}),
+    });
+    const renamed = prev !== undefined && template.label !== prev.label;
 
     const others = nodes.filter(
       (n) => n.type === "device" && (n.data as DeviceData).templateId === templateId && n.id !== editingNodeId,
@@ -523,26 +529,31 @@ export default function DeviceEditor() {
       // Persist the edited device with the bumped version so it doesn't read as drifted.
       // The new version re-numbers its ports, so the device's links to the old one are re-made.
       const data = buildDeviceData({ templateVersion: nextVersion }, portRowsLinkedToNewTemplate(template));
-      if (data) updateDevice(editingNodeId, data);
+      if (!data) return;
+      // `prev` is the template before this edit: copies whose port links an older Apply
+      // stripped are matched through it, so a renamed port keeps its cable (#463).
+      const { updated, kept } = updateDeviceAndInstances(editingNodeId, data, templateId, template, prev);
       setCreatingNodeId(null);
-      if (others > 0) {
-        // `prev` is the template before this edit: copies whose port links an older Apply
-        // stripped are matched through it, so a renamed port keeps its cable (#463).
-        const { updated } = propagateTemplateToInstances(templateId, template, editingNodeId, prev);
-        if (updated > 0) addToast(`Updated ${updated} other instance${updated === 1 ? "" : "s"} on this schematic`, "success");
-      }
+      if (renamed) addToast(`Renamed the template to "${template.label}"`, "success");
+      if (updated > 0) addToast(`Updated ${updated} other instance${updated === 1 ? "" : "s"} on this schematic`, "success");
+      const keptMessage = keptPortsMessage(kept);
+      if (keptMessage) addToast(keptMessage, "info", 8000);
       close();
     };
 
-    if (others > 0) {
+    // Undo restores the schematic, not the stored template, so a rename is asked about first.
+    if (others > 0 || renamed) {
+      const rename = renamed ? `The template "${prev.label}" will be renamed to "${template.label}". Undo doesn't restore a template's name.` : "";
+      const update = others > 0 ? `Update ${others} other instance${others === 1 ? "" : "s"} of this device on the current schematic?` : "";
       setPendingInstanceUpdate({
-        message: `Update ${others} other instance${others === 1 ? "" : "s"} of this device on the current schematic?`,
+        ...(renamed ? { title: "Rename Template?", initialFocus: "cancel", confirmLabel: others > 0 ? "Rename and Update" : "Rename" } : {}),
+        message: [rename, update].filter(Boolean).join(" "),
         run: apply,
       });
       return;
     }
     apply();
-  }, [node, editingNodeId, customTemplates, buildTemplateFromForm, nodes, updateCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
+  }, [node, editingNodeId, label, customTemplates, buildTemplateFromForm, nodes, updateCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDeviceAndInstances, setCreatingNodeId, addToast, close]);
 
   // Built-in device: fork it into a "(Custom)" user template, re-point the edited device at
   // the fork, and propagate to the other built-in instances on the schematic. (#127)
@@ -561,15 +572,13 @@ export default function DeviceEditor() {
       addCustomTemplate(template);
       // Re-point the edited device at the fork (keeping its instance-level fields).
       const data = buildDeviceData({ templateId: newId, templateVersion: 1 }, portRowsLinkedToNewTemplate(template));
-      if (data) updateDevice(editingNodeId, data);
+      if (!data) return;
+      // The library template the copies were placed from is the "before" here (#463).
+      const { updated, kept } = updateDeviceAndInstances(editingNodeId, data, builtInId, template, getTemplateById(builtInId, customTemplates));
       setCreatingNodeId(null);
-      if (others > 0) {
-        // The library template the copies were placed from is the "before" here (#463).
-        const { updated } = propagateTemplateToInstances(builtInId, template, editingNodeId, getTemplateById(builtInId, customTemplates));
-        addToast(`Created "${forkLabel}"${updated > 0 ? ` and updated ${updated} other instance${updated === 1 ? "" : "s"}` : ""}`, "success");
-      } else {
-        addToast(`Created "${forkLabel}"`, "success");
-      }
+      addToast(`Created "${forkLabel}"${updated > 0 ? ` and updated ${updated} other instance${updated === 1 ? "" : "s"}` : ""}`, "success");
+      const keptMessage = keptPortsMessage(kept);
+      if (keptMessage) addToast(keptMessage, "info", 8000);
       close();
     };
 
@@ -581,7 +590,7 @@ export default function DeviceEditor() {
       return;
     }
     apply();
-  }, [node, editingNodeId, label, nodes, customTemplates, buildTemplateFromForm, addCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDevice, setCreatingNodeId, propagateTemplateToInstances, addToast, close]);
+  }, [node, editingNodeId, label, nodes, customTemplates, buildTemplateFromForm, addCustomTemplate, buildDeviceData, portRowsLinkedToNewTemplate, updateDeviceAndInstances, setCreatingNodeId, addToast, close]);
 
   const handleSubmitToCommunity = useCallback(async () => {
     const draftData = buildCommunityDraft(templateForm);
@@ -691,8 +700,11 @@ export default function DeviceEditor() {
     if (!preset) return;
 
     historyRef.current = emptyHistory(); // see handleRevertToTemplate (#412)
-    setPorts(revertToPresetPorts(preset.ports, node.data)); // cards keep their ports, as above
-    setHiddenPorts(preset.hiddenPorts ?? []);
+    // Ports the device still has keep their ids, and with them their connections; cards keep
+    // their ports, as above.
+    const reverted = revertToPreset(preset, node.data);
+    setPorts(reverted.ports);
+    setHiddenPorts(reverted.hiddenPorts);
     setColor(preset.color);
     setHeaderColor(headerColorAfterRevert("preset", {
       presetHeaderColor: preset.headerColor,
@@ -928,7 +940,7 @@ export default function DeviceEditor() {
 
     const dirtyVsPreset = !!preset && (
       !portsMatchPreset(ports, slotsOf, preset.ports) ||
-      JSON.stringify([...hiddenPorts].sort()) !== JSON.stringify([...(preset.hiddenPorts ?? [])].sort()) ||
+      JSON.stringify([...hiddenPorts].sort()) !== JSON.stringify(revertToPreset(preset, slotsOf).hiddenPorts.sort()) ||
       (color ?? undefined) !== (preset.color ?? undefined)
     );
 
@@ -1948,9 +1960,10 @@ export default function DeviceEditor() {
       )}
       {pendingInstanceUpdate && (
         <ConfirmDialog
-          title="Update Other Instances?"
+          title={pendingInstanceUpdate.title ?? "Update Other Instances?"}
           message={pendingInstanceUpdate.message}
-          confirmLabel="Update"
+          confirmLabel={pendingInstanceUpdate.confirmLabel ?? "Update"}
+          initialFocus={pendingInstanceUpdate.initialFocus}
           onConfirm={() => {
             const { run } = pendingInstanceUpdate;
             setPendingInstanceUpdate(null);

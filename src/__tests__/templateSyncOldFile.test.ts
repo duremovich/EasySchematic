@@ -8,16 +8,17 @@
  * cable was left pointing at a handle that no longer existed.
  *
  * Driven the way the device editor drives it: the form's rows become the new template
- * (buildDeviceTemplate), the edited device is Applied, then propagateTemplateToInstances
- * runs with the template as it was before the edit.
+ * (buildDeviceTemplate), the edited device is Applied, then the other copies are
+ * synced with the template as it was before the edit, in one undo step (updateDeviceAndInstances).
  */
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import old from "./fixtures/oldfile-496c8ce.json";
 import { DEVICE_TEMPLATES } from "../deviceLibrary";
 import { deviceEditorFields } from "../deviceEditorDirty";
 import { buildEditorDeviceData } from "../deviceEditorApply";
-import { buildDeviceTemplate, portToDraft, relinkPortsToTemplate, templatePortLinks, type PortDraft } from "../deviceTemplateBuild";
+import { buildDeviceTemplate, portToDraft, relinkPortsToTemplate, templatePortLinks, updatedTemplateLabel, type PortDraft } from "../deviceTemplateBuild";
 import { findPortByHandle } from "../portHandles";
+import { getTemplateDrift, keptPortsMessage } from "../templateSync";
 import type { DeviceData, DeviceTemplate, SchematicFile } from "../types";
 
 class MemStorage {
@@ -65,6 +66,7 @@ function expectEveryHandleResolves() {
 
 /** The editor's Update User Template (fork=false) / Update as Custom (fork=true) from `editedId`
  *  with `rows` as the form, then the "update N other instances" propagation. */
+let lastResult: ReturnType<ReturnType<typeof st>["updateDeviceAndInstances"]>;
 function updateFrom(editedId: string, rows: PortDraft[], fork: boolean): DeviceTemplate {
   const d = device(editedId);
   const sourceId = d.templateId!;
@@ -77,12 +79,15 @@ function updateFrom(editedId: string, rows: PortDraft[], fork: boolean): DeviceT
   };
   const tpl = fork
     ? buildDeviceTemplate(form, { id: "custom-fork", version: 1, label: "Panel (Custom)" })
-    : buildDeviceTemplate(form, { id: sourceId, version: (previous.version ?? 0) + 1 });
+    : buildDeviceTemplate(form, {
+      id: sourceId, version: (previous.version ?? 0) + 1,
+      label: updatedTemplateLabel(previous.label, form.label, d.label),
+    });
   if (fork) st().addCustomTemplate(tpl); else st().updateCustomTemplate(sourceId, tpl);
   const relinked = relinkPortsToTemplate(rows, templatePortLinks(rows, d, tpl), d);
-  st().updateDevice(editedId, buildEditorDeviceData(d, deviceEditorFields(d), relinked, d.hiddenPorts ?? [],
-    { templateId: tpl.id, templateVersion: tpl.version }));
-  st().propagateTemplateToInstances(sourceId, tpl, editedId, previous);
+  lastResult = st().updateDeviceAndInstances(editedId,
+    buildEditorDeviceData(d, deviceEditorFields(d), relinked, d.hiddenPorts ?? [], { templateId: tpl.id, templateVersion: tpl.version }),
+    sourceId, tpl, previous);
   return tpl;
 }
 
@@ -104,9 +109,11 @@ describe("Update User Template on old-app data (#463)", () => {
     expect(after.every((p) => p.templatePortId === `tpl-${after.indexOf(p)}`)).toBe(true);
     expect(edge("edge-90").targetHandle).toBe("p1796838841629-2-8-rear");
 
-    // The linked copy is untouched apart from its version.
-    const linkedAfter = device(A_LINKED);
-    expect(linkedAfter.ports).toEqual(linkedBefore.ports);
+    // Neither copy had renamed the port, so both take the new name (#473); the linked copy's
+    // ports are otherwise untouched.
+    expect(port9.label).toBe("Port 9 RENAMED");
+    expect(device(A_LINKED).ports).toEqual(
+      linkedBefore.ports.map((p) => (p.label === "Port 9" ? { ...p, label: "Port 9 RENAMED" } : p)));
     expectEveryHandleResolves();
   });
 
@@ -208,5 +215,128 @@ describe("syncDeviceWithTemplate keeps any cabled port the template dropped, wha
       const h = e.source === "dev" ? e.sourceHandle : e.targetHandle;
       expect(findPortByHandle(updatedData, h), h).toBeDefined();
     }
+  });
+});
+
+describe("port renames reach copies that never renamed the port (#473)", () => {
+  const relabel = (id: string, from: string, to: string) =>
+    st().patchDeviceData(id, { ports: device(id).ports.map((p) => (p.label === from ? { ...p, label: to } : p)) });
+  const labelsOf = (id: string) => device(id).ports.map((p) => p.label);
+
+  it("Update User Template: a name changed on the copy is kept, untouched ports follow", () => {
+    relabel(A_LINKED, "Port 9", "FOH Vox");
+    const rows = renamed(A_ORIGIN, "Port 9", "Mic 9").map((r) => (r.label === "Port 2" ? { ...r, label: "Mic 2" } : r));
+    updateFrom(A_ORIGIN, rows, false);
+    expect(labelsOf(A_LINKED)[8]).toBe("FOH Vox");
+    expect(labelsOf(A_LINKED)[1]).toBe("Mic 2");
+    expect(labelsOf(A_STRIPPED)[8]).toBe("Mic 9");
+    expectEveryHandleResolves();
+  });
+
+  it("Update as Custom: same rule, against the library template", () => {
+    relabel(D_LINKED, "Port 4", "Stage 4");
+    updateFrom(D_EDITED, renamed(D_EDITED, "Port 4", "Mic 4"), true);
+    expect(labelsOf(D_LINKED)[3]).toBe("Stage 4");
+    expect(labelsOf(D_STRIPPED)[3]).toBe("Mic 4");
+    expectEveryHandleResolves();
+  });
+
+  it("two ports swapping names follow by port, with their cables", () => {
+    const ids = device(A_STRIPPED).ports.map((p) => p.id);
+    const rows = device(A_ORIGIN).ports.map(portToDraft);
+    [rows[7].label, rows[8].label] = [rows[8].label, rows[7].label];
+    updateFrom(A_ORIGIN, rows, false);
+    expect(device(A_STRIPPED).ports.map((p) => p.id)).toEqual(ids);
+    expect(labelsOf(A_STRIPPED).slice(7, 9)).toEqual(["Port 9", "Port 8"]);
+    expect(edge("edge-90").targetHandle).toBe("p1796838841629-2-8-rear");
+  });
+
+  it("previous template unavailable: every copy keeps its names", () => {
+    const next: DeviceTemplate = { ...oldA(), version: 1, ports: oldA().ports.map((p) => ({ ...p, label: `New ${p.label}` })) };
+    const before = labelsOf(A_LINKED);
+    st().propagateTemplateToInstances(OLD_A, next, A_ORIGIN);
+    expect(labelsOf(A_LINKED)).toEqual(before);
+  });
+});
+
+describe("one update, one undo step (#474)", () => {
+  for (const fork of [false, true]) {
+    it(fork ? "Update as Custom" : "Update User Template", () => {
+      const edited = fork ? D_EDITED : A_ORIGIN;
+      const before = structuredClone({ nodes: st().nodes, edges: st().edges.map((e) => e.id) });
+      const undoBefore = st().undoSize;
+      updateFrom(edited, renamed(edited, "Port 4", "Mic 4").filter((r) => r.label !== "Port 6"), fork);
+      expect(st().undoSize).toBe(undoBefore + 1);
+      const after = structuredClone(st().nodes);
+      st().undo();
+      expect(st().nodes).toEqual(before.nodes);
+      expect(st().edges.map((e) => e.id)).toEqual(before.edges);
+      st().redo();
+      expect(st().nodes).toEqual(after);
+    });
+  }
+});
+
+describe("Update User Template and the template's name (#474)", () => {
+  it("updating from the numbered device OLD-A 1 leaves the template called OLD-A", () => {
+    expect(device(A_ORIGIN).label).toBe("OLD-A 1");
+    expect(updateFrom(A_ORIGIN, renamed(A_ORIGIN, "Port 9", "Mic 9"), false).label).toBe("OLD-A");
+  });
+
+  it("only a name typed in this editing session renames it", () => {
+    expect(updatedTemplateLabel("OLD-A", "Stage Left", "Stage Left")).toBe("OLD-A"); // named earlier
+    expect(updatedTemplateLabel("OLD-A", " Panel 12 ", "OLD-A 1")).toBe("Panel 12");
+    expect(updatedTemplateLabel("OLD-A", "  ", "OLD-A 1")).toBe("OLD-A");
+  });
+});
+
+describe("ports kept because they are cabled are reported (#474)", () => {
+  it("names the device and the port", () => {
+    updateFrom(A_ORIGIN, device(A_ORIGIN).ports.map(portToDraft).filter((r) => r.label !== "Port 9"), false);
+    expect(lastResult.kept).toEqual([{ deviceLabel: "OLD-A copy2", portLabels: ["Port 9"] }]);
+    expect(keptPortsMessage(lastResult.kept)).toBe(
+      "Kept ports that aren't in the template because they are still connected: OLD-A copy2 (Port 9)");
+  });
+
+  it("is silent when nothing was kept, and short when a lot was", () => {
+    expect(keptPortsMessage([])).toBeNull();
+    const many = Array.from({ length: 5 }, (_, i) => ({ deviceLabel: `D${i}`, portLabels: ["In"] }));
+    expect(keptPortsMessage(many)).toMatch(/D0 \(In\), D1 \(In\), D2 \(In\) and 2 more devices$/);
+  });
+});
+
+describe("the notice on devices with no template version (#474)", () => {
+  /** The template updated while another schematic was open: nothing here was synced. */
+  const updatedElsewhere = (ports: DeviceTemplate["ports"]) =>
+    useSchematicStore.setState({ customTemplates: [{ ...oldA(), version: 1, ports }] });
+  const drift = (id: string) => getTemplateDrift(device(id), st().customTemplates);
+
+  it("appears when the template really changed, as version 0, for linked and stripped copies", () => {
+    updatedElsewhere(oldA().ports.filter((p) => p.id !== "tpl-8"));
+    expect(drift(A_LINKED)).toMatchObject({ deviceVersion: 0, currentVersion: 1 });
+    expect(drift(A_STRIPPED)).toMatchObject({ deviceVersion: 0, currentVersion: 1 });
+    // Applying it keeps the cabled Port 9, and the notice is gone.
+    st().syncDeviceFromTemplate(A_STRIPPED);
+    expect(drift(A_STRIPPED)).toBeNull();
+    expect(device(A_STRIPPED).ports.some((p) => p.id === "p1796838841629-2-8")).toBe(true);
+    expectEveryHandleResolves();
+  });
+
+  it("a connector change alone counts, and the update names the port", () => {
+    updatedElsewhere(oldA().ports.map((p, i) => (i === 0 ? { ...p, frontConnectorType: "bnc" as const } : p)));
+    expect(drift(A_LINKED)).not.toBeNull();
+    expect(st().syncDeviceFromTemplate(A_LINKED)!.preview.portsUpdated.map((p) => p.label)).toEqual(["Port 1"]);
+  });
+
+  it("stays away when the template was updated without a real difference, or never updated", () => {
+    expect(drift(A_LINKED)).toBeNull();
+    updatedElsewhere(oldA().ports);
+    expect(drift(A_LINKED)).toBeNull();
+    expect(drift(A_STRIPPED)).toBeNull();
+  });
+
+  it("a template port rename alone is no notice: Apply would keep the name (#473)", () => {
+    updatedElsewhere(oldA().ports.map((p) => (p.id === "tpl-8" ? { ...p, label: "Mic 9" } : p)));
+    expect(drift(A_LINKED)).toBeNull();
   });
 });

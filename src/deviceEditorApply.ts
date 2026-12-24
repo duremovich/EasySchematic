@@ -1,4 +1,4 @@
-import type { DeviceData, Port } from "./types";
+import type { DeviceData, Port, TemplatePreset } from "./types";
 import type { DeviceEditorFields } from "./deviceEditorDirty";
 import { portToDraft, type PortDraft } from "./deviceTemplateBuild";
 import { autoNamePorts } from "./portNaming";
@@ -161,9 +161,40 @@ function presetChassisPorts(presetPorts: Port[], device: Pick<DeviceData, "ports
   return dropBakedCardPorts(presetPorts, cardPortsOf(device)).kept;
 }
 
-/** Revert to Preset's rows: the preset's chassis ports, then the installed cards' ports as the device has them. */
-export function revertToPresetPorts(presetPorts: Port[], device: Pick<DeviceData, "ports" | "slots">): PortDraft[] {
-  return [...presetChassisPorts(presetPorts, device).map(portToDraft), ...cardPortsOf(device).map(portToDraft)];
+/**
+ * Revert to Preset's rows and hidden ports for a placed device: the preset's chassis ports,
+ * then the installed cards' ports as the device has them. As in Revert to Template, a port the
+ * device still has keeps the device's id, so its connections stay attached (#472): the port
+ * linked to the same template port, else — either side may lack a link or carry a stale one —
+ * one of the same name and direction that no link claims. A preset port the device doesn't
+ * have gets a draft id, so Apply gives it a new one: preset ids (`preset-N`) may already be in
+ * use on a device an older build reverted.
+ */
+export function revertToPreset(
+  preset: Pick<TemplatePreset, "ports" | "hiddenPorts">,
+  device: Pick<DeviceData, "ports" | "slots">,
+): { ports: PortDraft[]; hiddenPorts: string[] } {
+  const cardPorts = cardPortsOf(device);
+  const { kept, replacedBy } = dropBakedCardPorts(preset.ports, cardPorts);
+  const unclaimed = [...chassisRows(device.ports, device)];
+  const idMap = new Map([...replacedBy].map(([id, cardPort]) => [id, cardPort.id]));
+  const claim = (matches: (presetPort: Port, devicePort: Port) => boolean) => {
+    for (const p of kept) {
+      if (idMap.has(p.id)) continue;
+      const i = unclaimed.findIndex((dp) => matches(p, dp));
+      if (i >= 0) idMap.set(p.id, unclaimed.splice(i, 1)[0].id);
+    }
+  };
+  claim((p, dp) => !!p.templatePortId && dp.templatePortId === p.templatePortId);
+  claim((p, dp) => dp.label === p.label && dp.direction === p.direction);
+  for (const p of kept) if (!idMap.has(p.id)) idMap.set(p.id, `draft-${p.id}`);
+  return {
+    ports: [
+      ...remapNormals(kept.map((p) => ({ ...portToDraft(p), id: idMap.get(p.id)! })), idMap),
+      ...cardPorts.map(portToDraft),
+    ],
+    hiddenPorts: (preset.hiddenPorts ?? []).flatMap((id) => idMap.get(id) ?? []),
+  };
 }
 
 /** The ports half of the editor's dirty-vs-template check: card rows aren't the template's, so

@@ -14,6 +14,7 @@ import { remapNormals } from "./normalling";
 import { carriesPowerCapacity } from "./deviceTypeCategories";
 import { capturedHeaderColorField, type HeaderColorCapture } from "./deviceHeaderColor";
 import { installedSlotsToDefinitions, slotOwnedPortIds } from "./slotDefinitions";
+import { resolveUnversionedLinks, sameKind } from "./templateSync";
 
 /** One row of the device editor's port table, before it is normalized into a `Port`. */
 export type PortDraft = Port;
@@ -71,8 +72,11 @@ let freshIdSeq = 0;
  * the template the device came from, as template sync would. Anything else — a new row, a
  * second row claiming the same port — gets a fresh id unlike any id a template has used
  * before (old templates are numbered `tpl-0…`), so no copy can latch onto it by accident.
+ *
+ * On a device with no template version the links may name other ports by now, so they go
+ * through the rule template sync uses for the other copies; both then mean the same ports.
  */
-function templatePortIds(rows: PortDraft[], sourcePorts: Port[] | undefined, stored: Port[] = []): string[] {
+function templatePortIds(rows: PortDraft[], sourcePorts: Port[] | undefined, existing: DeviceData | undefined): string[] {
   const fresh = `tpl-${Date.now().toString(36)}${(freshIdSeq++).toString(36)}`;
   const sourceIds = sourcePorts && new Set(sourcePorts.map((sp) => sp.id));
   // A link only counts if it names a port of the template the device is an instance of — a
@@ -81,11 +85,21 @@ function templatePortIds(rows: PortDraft[], sourcePorts: Port[] | undefined, sto
     r.templatePortId && (!sourceIds || sourceIds.has(r.templatePortId)) ? r.templatePortId : undefined;
   const linked = new Set(rows.map(validLink).filter(Boolean));
   const claimed = new Set<string>();
-  // Recover by the label the port had at its last Apply, so a rename in this session still matches.
-  const storedLabel = new Map(stored.map((p) => [p.id, p.label.trim()]));
+  // Recover by the port as it was at its last Apply, so an edit in this session still matches.
+  const stored = new Map((existing?.ports ?? []).map((p) => [p.id, p]));
+  const asStored = (r: PortDraft): Port => {
+    const before = stored.get(r.id);
+    // Revert to Template puts the template's ports in the rows; those are right as they are.
+    const reverted = sourcePorts?.some((sp) => sp.id === r.templatePortId
+      && sp.label.trim() === r.label.trim() && sameKind(sp, r));
+    return !before || reverted || before.templatePortId !== r.templatePortId ? r : before;
+  };
+  const checked = existing && !existing.templateVersion && sourcePorts
+    ? resolveUnversionedLinks(rows.map(asStored), { id: existing.templateId, ports: sourcePorts }, false)
+    : undefined;
   return rows.map((r, i) => {
-    const label = storedLabel.get(r.id) ?? r.label.trim();
-    const id = validLink(r) ?? sourcePorts?.find((sp) =>
+    const label = stored.get(r.id)?.label.trim() ?? r.label.trim();
+    const id = checked ? checked.get(r.id) : validLink(r) ?? sourcePorts?.find((sp) =>
       sp.label.trim() === label && !linked.has(sp.id) && !claimed.has(sp.id))?.id;
     if (id && !claimed.has(id)) {
       claimed.add(id);
@@ -166,6 +180,16 @@ export interface TemplateFormValues {
   sourcePorts?: Port[];
 }
 
+/**
+ * The name Update User Template saves. A device's name is its own (often just numbered, "Amp 1"),
+ * so the template keeps the name it has (#474) — unless the user typed a new name in this very
+ * editing session: the editor is the only place a template can be renamed.
+ */
+export function updatedTemplateLabel(templateLabel: string, formLabel: string, deviceLabel: string): string {
+  const typed = formLabel.trim();
+  return typed && typed !== deviceLabel.trim() ? typed : templateLabel;
+}
+
 function parseSearchTerms(raw: string): string[] {
   return raw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
 }
@@ -181,7 +205,7 @@ export function buildDeviceTemplate(
 ): DeviceTemplate {
   const existing = form.existing;
   const rows = templateSourcePorts(form.ports, existing).filter((p) => p.label.trim());
-  const ids = templatePortIds(rows, form.sourcePorts, form.existing?.ports);
+  const ids = templatePortIds(rows, form.sourcePorts, existing);
   const finalPorts = remapNormals(
     rows.map((p, i) => ({ ...toTemplatePort(p), id: ids[i], label: p.label.trim() })),
     new Map(rows.map((p, i) => [p.id, ids[i]])),

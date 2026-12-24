@@ -88,7 +88,7 @@ import { sanitizeNoteHtml } from "./sanitizeHtml";
 import { getTemplateById } from "./templateApi";
 import { applySlotOverride, dropBakedCardPorts, splitSlotOverrides } from "./slotDefinitions";
 import { DEFAULT_BRIDGE_PORT } from "./mcp/protocol";
-import { syncDeviceWithTemplate, type SyncResult } from "./templateSync";
+import { syncDeviceWithTemplate, type KeptPorts, type SyncResult } from "./templateSync";
 import { chooseNewHandleSuffix, type SwapPlan, type NewPortRef } from "./deviceSwap";
 import { getSignalColorOverrides, applySignalColors, loadSignalColors, saveSignalColors } from "./signalColors";
 import { computeCableSchedule, planCableRenumber } from "./cableSchedule";
@@ -522,7 +522,8 @@ interface SchematicState {
    * against `newTemplate` while preserving connections. Instances are re-pointed to
    * `newTemplate.id` (needed when forking a built-in device into a user template). Skips
    * `excludeNodeId` (the device being edited, which the editor saves itself). Runs as a
-   * single undo step. Returns how many instances were updated. (#127)
+   * single undo step. Returns how many instances were updated (#127), and which of their
+   * ports were kept only because they are still cabled (#474).
    */
   propagateTemplateToInstances: (
     sourceTemplateId: string,
@@ -532,7 +533,16 @@ interface SchematicState {
      *  library template being forked), so copies whose port links were stripped still
      *  match renamed ports by id (#463). */
     previousTemplate?: DeviceTemplate,
-  ) => { updated: number };
+  ) => { updated: number; kept: KeptPorts[] };
+  /** The device editor's Update User Template / Update as Custom on the schematic: `updateDevice`
+   *  for the edited device, then `propagateTemplateToInstances` for the others — as one undo step. */
+  updateDeviceAndInstances: (
+    nodeId: string,
+    data: DeviceData,
+    sourceTemplateId: string,
+    newTemplate: DeviceTemplate,
+    previousTemplate?: DeviceTemplate,
+  ) => { updated: number; kept: KeptPorts[] };
   /** Replace a device in place with a different template, remapping connections per the plan. */
   swapDevice: (nodeId: string, plan: SwapPlan) => void;
   /** UI state: when set, the Swap Device dialog is open targeting this node. */
@@ -4239,7 +4249,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         )
         .map((n) => n.id),
     );
-    if (targetIds.size === 0) return { updated: 0 };
+    if (targetIds.size === 0) return { updated: 0, kept: [] };
 
     pushUndo({ nodes: state.nodes, edges: state.edges });
 
@@ -4248,11 +4258,15 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // preserves per-instance overrides, and only orphans removed ports — never touching the
     // edge list. Re-point templateId/version so a forked built-in now tracks the user copy.
     const oldPortsByNodeId = new Map<string, Port[]>();
+    const kept: KeptPorts[] = [];
     const newNodes = state.nodes.map((n) => {
       if (!targetIds.has(n.id) || n.type !== "device") return n;
       const dn = n as DeviceNode;
       oldPortsByNodeId.set(n.id, dn.data.ports);
-      const { updatedData } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges, previousTemplate);
+      const { updatedData, preview } = syncDeviceWithTemplate(dn.data, newTemplate, n.id, state.edges, previousTemplate);
+      if (preview.portsOrphanedWithEdges.length > 0) {
+        kept.push({ deviceLabel: dn.data.label, portLabels: preview.portsOrphanedWithEdges.map((p) => p.label) });
+      }
       return {
         ...dn,
         data: {
@@ -4288,7 +4302,16 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
     settleFitWidthChanges(state.nodes); // #418: right-side tags/waypoints follow a width change
     get().saveToLocalStorage();
-    return { updated: targetIds.size };
+    return { updated: targetIds.size, kept };
+  },
+
+  updateDeviceAndInstances: (nodeId, data, sourceTemplateId, newTemplate, previousTemplate) => {
+    let result: { updated: number; kept: KeptPorts[] } = { updated: 0, kept: [] };
+    runAsSingleUndoStep([nodeId], (id) => {
+      get().updateDevice(id, data);
+      result = get().propagateTemplateToInstances(sourceTemplateId, newTemplate, id, previousTemplate);
+    });
+    return result;
   },
 
   swapDevice: (nodeId, plan) => {
