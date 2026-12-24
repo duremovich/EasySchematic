@@ -496,9 +496,12 @@ interface SchematicState {
    *  outright (no connection, no adapter, no dialog), a toast says why (#439). A
    *  connection from a device to itself asks first (#380) — onConnect itself never
    *  does, so programmatic callers (the assistant's tools) are never held by a prompt.
-   *  `rerouting` words it for a re-route drag, which goes on to act on the original
-   *  connection itself, so the toast must not read as "nothing changed". */
+   *  `rerouting` words it for a re-route drag, whose cable stays where it was. */
   connectOrExplain: (connection: Connection, opts?: { rerouting?: boolean }) => void;
+  /** Click-to-connect onto a device's body: `connections` pair the port the gesture started
+   *  from with each port of `nodeId` in turn. Makes the first one that fits, or else the
+   *  first the adapter flow takes — one connection at most (#467). */
+  connectToFirstPort: (nodeId: string, connections: Connection[]) => void;
   updateDeviceLabel: (nodeId: string, label: string) => void;
   batchUpdateDeviceLabels: (changes: { nodeId: string; label: string }[]) => void;
   updateDeviceShortName: (nodeId: string, shortName: string) => void;
@@ -879,7 +882,8 @@ interface SchematicState {
     sourcePort: Port;
     targetPort: Port;
     reason: "signal-mismatch" | "connector-mismatch";
-    /** When set, the adapter replaces this existing connection instead of joining a new one (#306). */
+    /** When set, the adapter (or Connect Anyway) replaces this existing connection instead
+     *  of joining a new one (#306). */
     replaceEdgeId?: string;
   } | null;
   dismissIncompatibleDialog: () => void;
@@ -2035,9 +2039,8 @@ function stubLegRefusal(
     ? { source: dropped.node, sourceHandle: dropped.handle, target: far.node, targetHandle: far.handle }
     : { source: far.node, sourceHandle: far.handle, target: dropped.node, targetHandle: dropped.handle };
 
-  const ownLegIds = new Set(edges.filter((e) => e.data?.linkedConnectionId === linkId).map((e) => e.id));
-  if (excludeEdgeId) ownLegIds.add(excludeEdgeId);
-  return connectionRefusal(nodes, edges.filter((e) => !ownLegIds.has(e.id)), straightThrough, null);
+  const ownLegs = edges.filter((e) => e.data?.linkedConnectionId === linkId || e.id === excludeEdgeId);
+  return connectionRefusal(nodes, edges.filter((e) => !ownLegs.includes(e)), straightThrough, null, ownLegs);
 }
 
 /** Which connect-time rule refused a connection (#439). */
@@ -2082,17 +2085,65 @@ function directionRefusal(source: Port, target: Port): ConnectionRefusal {
   return refuse("direction", "Wrong direction. Connect an output to an input.");
 }
 
-function occupiedRefusal(nodes: SchematicNode[], nodeId: string, port: Port): ConnectionRefusal {
-  return refuse(
-    "occupied",
-    `${portOnDevice(nodes, nodeId, port)} already has a connection. To allow more, turn on Multi-connect ("M") for that port in the device editor.`,
-  );
+/** One end of a connection that lands on a port already in use, and the refusal saying so. */
+interface TakenEnd {
+  end: "source" | "target";
+  refusal: ConnectionRefusal;
+}
+
+/** The ends of a connection whose port can't take another cable. Multi-connect ports are
+ *  never taken. `excludeEdgeId` (the connection itself, when it already exists) doesn't
+ *  count against either end. */
+function takenEnds(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  connection: Connection,
+  sourcePort: Port,
+  targetPort: Port,
+  excludeEdgeId: string | null,
+): TakenEnd[] {
+  const others = edges.filter((e) => e.id !== excludeEdgeId);
+  const withJack = sourcePort.direction === "passthrough" || targetPort.direction === "passthrough";
+  const taken: TakenEnd[] = [];
+  const check = (end: TakenEnd["end"], nodeId: string, handle: string | null, port: Port) => {
+    const name = () => portOnDevice(nodes, nodeId, port);
+    const add = (message: string) => { taken.push({ end, refusal: refuse("occupied", message) }); };
+    const cabledAs = (role: TakenEnd["end"], h: string | null) => others.some((e) =>
+      role === "source" ? e.source === nodeId && e.sourceHandle === h : e.target === nodeId && e.targetHandle === h);
+    if (!port.multiConnect) {
+      // With a jack at either end, or on a two-way port, a cable counts whichever way it was
+      // drawn: a jack face can be patched into or out of (#462).
+      if (cabledAs(end, handle) || ((withJack || port.direction === "bidirectional") && (cabledAs("source", handle) || cabledAs("target", handle)))) {
+        add(`${name()} already has a connection. To allow more, turn on Multi-connect ("M") for that port in the device editor.`);
+        return;
+      }
+      // A circuit patched through the jack in the Patch Bay uses both faces.
+      if (
+        port.direction === "passthrough" &&
+        others.some((e) => e.data?.patchHops?.some((h) => h.panelNodeId === nodeId && h.portId === port.id))
+      ) {
+        add(`${name()} is in use: a connection is patched through it in the Patch Bay. Unpatch it there first.`);
+        return;
+      }
+    }
+    // For bidirectional ports, block the opposite side if one side is already connected
+    if (!withJack && port.direction === "bidirectional" && handle) {
+      const suffix = end === "source" ? ["-out", "-in"] : ["-in", "-out"];
+      const other = handle.replace(/-(in|out|rear|front)$/, "") + (handle.endsWith(suffix[0]) ? suffix[1] : suffix[0]);
+      if (cabledAs("source", other) || cabledAs("target", other)) add(`${name()} is already connected on its other side.`);
+    }
+  };
+  check("source", connection.source, connection.sourceHandle, sourcePort);
+  check("target", connection.target, connection.targetHandle, targetPort);
+  return taken;
 }
 
 /** Connect-time rules, shared by the store's isValidConnection, its refusal explanation
  *  (#439), and port-edit revalidation (#306): null when the connection is allowed,
- *  otherwise the first rule that refused it. `excludeEdgeId` is left out of the
- *  duplicate-handle checks.
+ *  otherwise the first rule that refused it. `excludeEdgeId` is the connection itself when
+ *  it already exists. Occupancy is judged only where a cable newly arrives: an end that
+ *  `moving` (that connection, or both legs of a stubbed one) already sits on stays put, so
+ *  a port an old file cabled twice never costs the user the cable (#462).
  *
  *  A connector mismatch between two ordinary ports is NOT a refusal — onConnect takes
  *  those into the adapter flow. A pass-through face that won't mate IS refused here
@@ -2103,6 +2154,7 @@ export function connectionRefusal(
   edges: ConnectionEdge[],
   connection: Connection,
   excludeEdgeId: string | null,
+  moving: ConnectionEdge[] = edges.filter((e) => e.id === excludeEdgeId),
 ): ConnectionRefusal | null {
   // Exactly one end on a stub tag means a stub leg is being re-routed — judged against
   // the far device instead, since a tag is not a port. (Tag handles are not connectable,
@@ -2122,6 +2174,13 @@ export function connectionRefusal(
   );
 
   if (!sourcePort || !targetPort) return refuse("not-a-port", "Connections run between two ports.");
+
+  const staysOn = (nodeId: string, handle: string | null) => moving.some((e) =>
+    (e.source === nodeId && e.sourceHandle === handle) || (e.target === nodeId && e.targetHandle === handle));
+  const occupied = takenEnds(nodes, edges, connection, sourcePort, targetPort, excludeEdgeId).find(({ end }) =>
+    end === "source"
+      ? !staysOn(connection.source, connection.sourceHandle)
+      : !staysOn(connection.target, connection.targetHandle))?.refusal ?? null;
 
   // ── Passthrough port handling ────────────────────────────────────────
   const srcIsPassthrough = sourcePort.direction === "passthrough";
@@ -2148,12 +2207,8 @@ export function connectionRefusal(
     }
 
     // Resolve the effective connector type for each side
-    const srcConnector = srcIsPassthrough
-      ? (srcSide === "rear" ? sourcePort.rearConnectorType : srcSide === "front" ? sourcePort.frontConnectorType : sourcePort.connectorType)
-      : sourcePort.connectorType;
-    const tgtConnector = tgtIsPassthrough
-      ? (tgtSide === "rear" ? targetPort.rearConnectorType : tgtSide === "front" ? targetPort.frontConnectorType : targetPort.connectorType)
-      : targetPort.connectorType;
+    const srcConnector = faceConnector(sourcePort, connection.sourceHandle);
+    const tgtConnector = faceConnector(targetPort, connection.targetHandle);
 
     // Signal-type check: if either port inherits its signal from edges we can't know it
     // at connection time, so we accept anything. Otherwise use effectiveSignalType.
@@ -2169,19 +2224,7 @@ export function connectionRefusal(
       if (!netBypass && !bareBypass && !pairBypass) return signalMismatch(srcSignal, tgtSignal);
     }
 
-    // Duplicate-handle guard (same as non-passthrough below)
-    if (!sourcePort.multiConnect) {
-      const dup = edges.some(
-        (e) => e.id !== excludeEdgeId && e.source === connection.source && e.sourceHandle === connection.sourceHandle,
-      );
-      if (dup) return occupiedRefusal(nodes, connection.source, sourcePort);
-    }
-    if (!targetPort.multiConnect) {
-      const dup = edges.some(
-        (e) => e.id !== excludeEdgeId && e.target === connection.target && e.targetHandle === connection.targetHandle,
-      );
-      if (dup) return occupiedRefusal(nodes, connection.target, targetPort);
-    }
+    if (occupied) return occupied;
 
     // Connector compatibility (bare-wire always passes). Checked last, so a "connector"
     // refusal means nothing but the connectors is wrong — onConnect takes exactly that
@@ -2189,13 +2232,6 @@ export function connectionRefusal(
     const srcFace = srcConnector ?? sourcePort.connectorType;
     const tgtFace = tgtConnector ?? targetPort.connectorType;
     if (!areConnectorsCompatible(srcFace, tgtFace)) {
-      // The guards above only look at each end in the role it plays here. Before this
-      // opens the adapter flow, an end already cabled in the other role (a jack face
-      // patched out of, a device output dragged onto from a jack) is still occupied.
-      const cabled = (nodeId: string, handle: string | null | undefined) => edges.some((e) => e.id !== excludeEdgeId &&
-        ((e.source === nodeId && e.sourceHandle === handle) || (e.target === nodeId && e.targetHandle === handle)));
-      if (!sourcePort.multiConnect && cabled(connection.source, connection.sourceHandle)) return occupiedRefusal(nodes, connection.source, sourcePort);
-      if (!targetPort.multiConnect && cabled(connection.target, connection.targetHandle)) return occupiedRefusal(nodes, connection.target, targetPort);
       // areConnectorsCompatible passes when either is missing, so both are set here.
       return refuse(
         "connector",
@@ -2230,19 +2266,22 @@ export function connectionRefusal(
         sourcePort.signalType !== targetPort.signalType &&
         !areSignalPairsCompatible(sourcePort.signalType, targetPort.signalType)
       ) {
-        return signalMismatch(sourcePort.signalType, targetPort.signalType);
+        return occupied ?? signalMismatch(sourcePort.signalType, targetPort.signalType);
       }
       return directionRefusal(sourcePort, targetPort);
     }
   }
+  // Occupied comes before the signals here and above: onConnect answers a signal mismatch
+  // with an adapter, which a port that is already taken has no room for.
   if (sourcePort.signalType !== targetPort.signalType && !networkBypass && !bareWireBypass && !signalBypass) {
-    return signalMismatch(sourcePort.signalType, targetPort.signalType);
+    return occupied ?? signalMismatch(sourcePort.signalType, targetPort.signalType);
   }
 
   // Multicable ports can only connect to other multicable ports
   const srcIsMulticable = sourcePort.isMulticable ?? false;
   const tgtIsMulticable = targetPort.isMulticable ?? false;
   if (srcIsMulticable !== tgtIsMulticable) {
+    if (occupied) return occupied;
     const trunk = srcIsMulticable
       ? portOnDevice(nodes, connection.source, sourcePort)
       : portOnDevice(nodes, connection.target, targetPort);
@@ -2252,68 +2291,29 @@ export function connectionRefusal(
     return refuse("multicable", `${trunk} is a multicable trunk and ${single} isn't. Trunks only connect to other trunks.`);
   }
 
-  // Don't allow multiple connections to the same handle, unless the port is multi-connect
-  if (!targetPort.multiConnect) {
-    const duplicateTarget = edges.some(
-      (e) =>
-        e.id !== excludeEdgeId &&
-        e.target === connection.target &&
-        e.targetHandle === connection.targetHandle,
-    );
-    if (duplicateTarget) return occupiedRefusal(nodes, connection.target, targetPort);
-  }
-
-  if (!sourcePort.multiConnect) {
-    const duplicateSource = edges.some(
-      (e) =>
-        e.id !== excludeEdgeId &&
-        e.source === connection.source &&
-        e.sourceHandle === connection.sourceHandle,
-    );
-    if (duplicateSource) return occupiedRefusal(nodes, connection.source, sourcePort);
-  }
-
-  // For bidirectional ports, block the opposite side if one side is already connected
-  if (sourcePort.direction === "bidirectional" && connection.sourceHandle) {
-    const baseId = connection.sourceHandle.replace(/-(in|out|rear|front)$/, "");
-    const otherHandle = connection.sourceHandle.endsWith("-out")
-      ? `${baseId}-in`
-      : `${baseId}-out`;
-    const otherConnected = edges.some(
-      (e) =>
-        (e.source === connection.source && e.sourceHandle === otherHandle) ||
-        (e.target === connection.source && e.targetHandle === otherHandle),
-    );
-    if (otherConnected) {
-      return refuse("occupied", `${portOnDevice(nodes, connection.source, sourcePort)} is already connected on its other side.`);
-    }
-  }
-  if (targetPort.direction === "bidirectional" && connection.targetHandle) {
-    const baseId = connection.targetHandle.replace(/-(in|out|rear|front)$/, "");
-    const otherHandle = connection.targetHandle.endsWith("-in")
-      ? `${baseId}-out`
-      : `${baseId}-in`;
-    const otherConnected = edges.some(
-      (e) =>
-        (e.source === connection.target && e.sourceHandle === otherHandle) ||
-        (e.target === connection.target && e.targetHandle === otherHandle),
-    );
-    if (otherConnected) {
-      return refuse("occupied", `${portOnDevice(nodes, connection.target, targetPort)} is already connected on its other side.`);
-    }
-  }
-
-  return null;
+  return occupied;
 }
 
-/** Connect-time validity: true when connectionRefusal finds nothing to refuse. */
-function validateConnection(
-  nodes: SchematicNode[],
-  edges: ConnectionEdge[],
-  connection: Connection,
-  excludeEdgeId: string | null,
-): boolean {
-  return connectionRefusal(nodes, edges, connection, excludeEdgeId) === null;
+/** connectionRefusal for a gesture in progress: a re-route that puts the connection's end
+ *  back where it was is always fine, whatever the rules now say about the pair. */
+function gestureRefusal(nodes: SchematicNode[], edges: ConnectionEdge[], connection: Connection): ConnectionRefusal | null {
+  const moving = _reconnectingEdgeId === null ? undefined : edges.find((e) => e.id === _reconnectingEdgeId);
+  if (moving && sameEnds(moving, connection)) return null;
+  return connectionRefusal(nodes, edges, connection, _reconnectingEdgeId);
+}
+
+function sameEnds(edge: Edge, c: Connection): boolean {
+  return edge.source === c.source && edge.target === c.target &&
+    (edge.sourceHandle ?? null) === c.sourceHandle && (edge.targetHandle ?? null) === c.targetHandle;
+}
+
+export const STUB_TAG_END_MSG = "A stub label isn't a connection end — re-route the device end instead";
+
+/** True when re-routing `edge` to `c` would pull the leg of a stubbed connection off its
+ *  tag. A tag is not a connection end, and half a stub must never be left behind (#318). */
+function dragsStubTag(nodes: SchematicNode[], edge: Edge, c: Connection): boolean {
+  const tagId = stubTagEndOf(edge, nodes);
+  return !!tagId && c.source !== tagId && c.target !== tagId;
 }
 
 /** Which face of a passthrough port a handle addresses ("p1-front" → "front"). */
@@ -2323,7 +2323,7 @@ function handleFace(handle: string | null | undefined): "rear" | "front" | undef
 
 /** The connector a cable on this handle actually mates with: the front/rear face
  *  connector for a passthrough port, plain connectorType otherwise — the same
- *  resolution validateConnection applies. */
+ *  resolution connectionRefusal applies. */
 function faceConnector(port: Port, handle: string | null | undefined): ConnectorType | undefined {
   if (port.direction !== "passthrough") return port.connectorType;
   const face = handleFace(handle);
@@ -2332,22 +2332,21 @@ function faceConnector(port: Port, handle: string | null | undefined): Connector
     : port.connectorType;
 }
 
-/** The two ends of a connection refused only because a pass-through face won't mate
- *  (#449), as the adapter flow needs them: each port carrying the connector its cable
- *  actually plugs into and the signal it carries. An `inheritsSignal` jack with nothing
- *  on that face yet takes the signal of the other end, so the adapter is looked up for —
- *  and its legs carry — the signal running through the panel. Null for any other
- *  outcome, including a connection connectionRefusal allows. */
-export function passThroughMismatchPorts(
+/** The two ends of a connection as the adapter flow needs them. With a pass-through jack
+ *  at either end, each port carries the connector its cable actually plugs into (the face's
+ *  own, or the port's when that side has none set) and the signal it carries. An
+ *  `inheritsSignal` jack with nothing on that face yet takes the signal of the other end,
+ *  so the adapter is looked up for — and its legs carry — the signal running through the
+ *  panel. Two ordinary ports come back as they are. */
+function connectionEnds(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
   connection: Connection,
-  excludeEdgeId: string | null,
 ): { sourcePort: Port; targetPort: Port } | null {
-  if (connectionRefusal(nodes, edges, connection, excludeEdgeId)?.code !== "connector") return null;
   const sourcePort = getPortFromHandle(nodes, connection.source, connection.sourceHandle);
   const targetPort = getPortFromHandle(nodes, connection.target, connection.targetHandle);
   if (!sourcePort || !targetPort) return null;
+  if (sourcePort.direction !== "passthrough" && targetPort.direction !== "passthrough") return { sourcePort, targetPort };
   const signalOf = (port: Port, nodeId: string, handle: string | null | undefined) =>
     effectiveSignalType(port, nodeId, edges, port.direction === "passthrough" ? handleFace(handle) : undefined);
   const srcSignal = signalOf(sourcePort, connection.source, connection.sourceHandle);
@@ -2368,6 +2367,39 @@ export function passThroughMismatchPorts(
   };
 }
 
+/** The two ends of a connection refused only because a pass-through face won't mate
+ *  (#449), ready for the adapter flow. Null for any other outcome, including a connection
+ *  connectionRefusal allows. */
+export function passThroughMismatchPorts(
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  connection: Connection,
+  excludeEdgeId: string | null,
+): { sourcePort: Port; targetPort: Port } | null {
+  if (connectionRefusal(nodes, edges, connection, excludeEdgeId)?.code !== "connector") return null;
+  return connectionEnds(nodes, edges, connection);
+}
+
+/** The same connection drawn from its other end. */
+function turnRound(c: Connection): Connection {
+  return { source: c.target, sourceHandle: c.targetHandle, target: c.source, targetHandle: c.sourceHandle };
+}
+
+/** Whether onConnect takes this refused pair into the signal adapter flow: two ordinary
+ *  ports carrying different signals, neither already taken (the callers check that: an
+ *  occupied port is refused outright). Port directions mostly don't matter: a reversed
+ *  adapter legitimately bridges into a strict output (the device hosts the adapter's
+ *  plug — #310), and canWireAdapterBridge inside the matcher judges direction fit per
+ *  orientation. Two pairs stay out: pass-through jacks, whose refusals are final apart
+ *  from the connector one above, and input-to-input, which has no drawable outcome at
+ *  all — no adapter leg, nor a forced connection, can ever be drawn from a strict input. */
+function takesSignalAdapterFlow(source: Port, target: Port): boolean {
+  return source.direction !== "passthrough" && target.direction !== "passthrough" &&
+    !(source.direction === "input" && target.direction === "input") &&
+    source.signalType !== target.signalType &&
+    !areSignalPairsCompatible(source.signalType, target.signalType);
+}
+
 /** passThroughMismatchPorts for a NEW connection only. A re-route drag (the reconnecting
  *  id is set) never takes the jack adapter flow: React Flow doesn't fire onReconnect for
  *  a refused port, so the App goes on to disconnect the dragged end, and an adapter
@@ -2383,8 +2415,8 @@ function jackAdapterFlowPorts(
   return passThroughMismatchPorts(nodes, edges, connection, null);
 }
 
-/** A valid connection between two ordinary ports of one device — the self-loop the
- *  canvas confirms before making (#380). A patch panel's front-to-front patch cable runs
+/** A connection between two ordinary ports of one device that would be made, or taken into
+ *  the adapter flow — the self-loop the canvas confirms before doing either (#380, #468). A patch panel's front-to-front patch cable runs
  *  between pass-through ports, so it never counts. */
 function isUnconfirmedSelfLoop(
   nodes: SchematicNode[],
@@ -2396,19 +2428,63 @@ function isUnconfirmedSelfLoop(
   const src = getPortFromHandle(nodes, connection.source, connection.sourceHandle);
   const tgt = getPortFromHandle(nodes, connection.target, connection.targetHandle);
   if (!src || !tgt || src.direction === "passthrough" || tgt.direction === "passthrough") return false;
-  return connectionRefusal(nodes, edges, connection, excludeEdgeId) === null;
+  const refusal = connectionRefusal(nodes, edges, connection, excludeEdgeId);
+  return refusal === null || (refusal.code !== "occupied" && takesSignalAdapterFlow(src, tgt));
+}
+
+/** The connections left once `replaceEdgeId` makes way for what replaces it, with its bundle
+ *  dissolved if that leaves a single member. Untouched when nothing is being replaced. */
+function withoutReplaced(edges: ConnectionEdge[], bundles: Record<string, BundleMeta>, replaceEdgeId: string | undefined) {
+  if (!replaceEdgeId) return { edges, bundles };
+  return gcBundles(edges.filter((e) => e.id !== replaceEdgeId), bundles);
+}
+
+/** What the user recorded on a cable, as opposed to what follows from its ports and route. */
+const CABLE_RECORD_FIELDS = [
+  "cableId", "cableLength", "multicableLabel", "label", "sourceLabel", "targetLabel",
+  "hideCableId", "cableIdGap", "cableIdMidOffset", "cableIdLabelMode", "lineStyle", "strokeWidth",
+  "color", "cableUse", "gaugeAwg", "cableAlias", "notes", "tested", "testedDate",
+] as const satisfies readonly (keyof ConnectionData)[];
+
+/** The user's own details from the cable that `pending` replaces, to put on its replacement,
+ *  and the end of the pending connection that the cable already sat on (the source when it
+ *  sat on both). End labels follow their ends when `pending`, or the caller's `flip`, runs
+ *  the other way from the cable. */
+function replacedCableRecord(
+  edges: ConnectionEdge[],
+  pending: NonNullable<SchematicState["pendingIncompatibleConnection"]>,
+  flip = false,
+): { record: Partial<ConnectionData>; keptEnd: "source" | "target" } {
+  const old = pending.replaceEdgeId ? edges.find((e) => e.id === pending.replaceEdgeId) : undefined;
+  if (!old?.data) return { record: {}, keptEnd: "source" };
+  const { source, sourceHandle, target, targetHandle } = pending.connection;
+  const wasSource = (node: string, handle: string | null) => old.source === node && (old.sourceHandle ?? null) === handle;
+  const wasTarget = (node: string, handle: string | null) => old.target === node && (old.targetHandle ?? null) === handle;
+  const sameWay = wasSource(source, sourceHandle) || wasTarget(target, targetHandle);
+  const reversed = !sameWay && (wasTarget(source, sourceHandle) || wasSource(target, targetHandle));
+  const record: Partial<ConnectionData> = {};
+  for (const k of CABLE_RECORD_FIELDS) {
+    const from = reversed === flip ? k : k === "sourceLabel" ? "targetLabel" : k === "targetLabel" ? "sourceLabel" : k;
+    if (old.data[from] !== undefined) (record as Record<string, unknown>)[k] = old.data[from];
+  }
+  return { record, keptEnd: wasSource(source, sourceHandle) || wasTarget(source, sourceHandle) ? "source" : "target" };
 }
 
 /** After a device's ports are edited, find connections on that device that the new
  *  port properties make invalid — connector/signal types, but also direction,
  *  multi-connect, and multicore — using the same rules as connect time (#306).
  *  Connections the user already accepted as mismatched (connectorMismatch /
- *  allowIncompatible) are skipped. Pure so it can be unit-tested. */
+ *  allowIncompatible) are skipped, and so is anything that was already wrong before the
+ *  edit: only what the edit itself broke is listed. `before` is the schematic it was made
+ *  in; left out, only this device's ports are taken to have changed. Pure so it can be
+ *  unit-tested. */
 export function findInvalidatedConnections(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
   nodeId: string,
   oldPorts: Port[],
+  before: SchematicNode[] = nodes.map((n) =>
+    n.id === nodeId && n.type === "device" ? { ...n, data: { ...n.data, ports: oldPorts } } as DeviceNode : n),
 ): PortEditConflict[] {
   const node = nodes.find((n) => n.id === nodeId && n.type === "device");
   if (!node) return [];
@@ -2459,16 +2535,24 @@ export function findInvalidatedConnections(
 
     // Classify (and later adapt) by what the cable actually plugs into: the face
     // connector on passthrough ports and the effective (possibly inherited) signal.
-    const sourceConnector = faceConnector(sourcePort, e.sourceHandle);
-    const targetConnector = faceConnector(targetPort, e.targetHandle);
-    const sourceSignal = effectiveSignalType(
-      sourcePort, e.source, edges,
-      sourcePort.direction === "passthrough" ? handleFace(e.sourceHandle) : undefined,
-    );
-    const targetSignal = effectiveSignalType(
-      targetPort, e.target, edges,
-      targetPort.direction === "passthrough" ? handleFace(e.targetHandle) : undefined,
-    );
+    const cableAt = (source: Port, target: Port) => ({
+      sourceConnector: faceConnector(source, e.sourceHandle),
+      targetConnector: faceConnector(target, e.targetHandle),
+      sourceSignal: effectiveSignalType(source, e.source, edges, source.direction === "passthrough" ? handleFace(e.sourceHandle) : undefined),
+      targetSignal: effectiveSignalType(target, e.target, edges, target.direction === "passthrough" ? handleFace(e.targetHandle) : undefined),
+    });
+    const { sourceConnector, targetConnector, sourceSignal, targetSignal } = cableAt(sourcePort, targetPort);
+
+    // The same connection as it stood before the edit.
+    const oldSource = getPortFromHandle(before, e.source, e.sourceHandle ?? null);
+    const oldTarget = getPortFromHandle(before, e.target, e.targetHandle ?? null);
+    const was = oldSource && oldTarget ? {
+      ...cableAt(oldSource, oldTarget),
+      code: connectionRefusal(before, edges, connection, e.id)?.code,
+      taken: takenEnds(before, edges, connection, oldSource, oldTarget, e.id).map((t) => t.end),
+    } : null;
+    const sameConnectors = was?.sourceConnector === sourceConnector && was?.targetConnector === targetConnector;
+    const sameSignals = was?.sourceSignal === sourceSignal && was?.targetSignal === targetSignal;
 
     const push = (reason: PortEditConflict["reason"]) =>
       conflicts.push({
@@ -2486,7 +2570,14 @@ export function findInvalidatedConnections(
         reason,
       });
 
-    if (!validateConnection(nodes, edges, connection, e.id)) {
+    // Both ends already sit where they are, so connectionRefusal leaves occupancy out; a
+    // port counts as newly taken only when the edit made it so (Multi-connect turned off).
+    const code = connectionRefusal(nodes, edges, connection, e.id)?.code;
+    const refusedBefore = !!code && was?.code === code &&
+      (code === "signal" ? sameSignals : code === "connector" ? sameConnectors : true);
+    const newlyTaken = takenEnds(nodes, edges, connection, sourcePort, targetPort, e.id)
+      .some((t) => !was?.taken.includes(t.end));
+    if ((code && !refusedBefore) || newlyTaken) {
       const connectorsBad =
         !!sourceConnector && !!targetConnector &&
         !areConnectorsCompatible(sourceConnector, targetConnector);
@@ -2503,7 +2594,7 @@ export function findInvalidatedConnections(
     // Connector mismatches don't fail isValidConnection — onConnect handles them
     // with the adapter flow — so apply the same connector checks here.
     if (
-      sourceConnector && targetConnector &&
+      sourceConnector && targetConnector && !sameConnectors &&
       ((sourceConnector !== targetConnector &&
         !areConnectorsCompatible(sourceConnector, targetConnector)) ||
         needsAdapter(sourceConnector, targetConnector))
@@ -2535,7 +2626,7 @@ function revalidateRestoredState(
     if (n.type !== "device") continue;
     const oldPorts = portsBefore.get(n.id);
     if (!oldPorts) continue;
-    for (const c of findInvalidatedConnections(toNodes, toEdges, n.id, oldPorts)) {
+    for (const c of findInvalidatedConnections(toNodes, toEdges, n.id, oldPorts, fromNodes)) {
       if (seen.has(c.edgeId)) continue;
       seen.add(c.edgeId);
       conflicts.push(c);
@@ -2849,140 +2940,98 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   onConnect: (connection) => {
     const state = get();
+    // A device input can't be the drawn source of a connection (it renders as a target
+    // only, #310), so one passed as the source into a jack is turned round (#468).
+    if (
+      getPortFromHandle(state.nodes, connection.source, connection.sourceHandle)?.direction === "input" &&
+      getPortFromHandle(state.nodes, connection.target, connection.targetHandle)?.direction === "passthrough"
+    ) {
+      connection = turnRound(connection);
+    }
+
+    // Exactly one matching adapter auto-inserts (insertAdapterBetween handles its own
+    // undo); zero or several show the dialog for the user to choose (or connect anyway).
+    const startAdapterFlow = (
+      pendingConn: NonNullable<SchematicState["pendingIncompatibleConnection"]>,
+      adapterMatches: DeviceTemplate[],
+    ) => {
+      set({ pendingIncompatibleConnection: pendingConn });
+      if (adapterMatches.length === 1 && !get().insertAdapterBetween(adapterMatches[0])) {
+        // A refused insert (e.g. a preset reshaped the adapter's ports) clears the pending
+        // state — restore it so the dialog reports instead of the drop ending silently (#310).
+        set({ pendingIncompatibleConnection: pendingConn });
+      }
+    };
+    const allTemplates = () => [...DEVICE_TEMPLATES, ...state.customTemplates];
+    const startConnectorFlow = (ends: { sourcePort: Port; targetPort: Port }) => {
+      // A drag that starts at a jack and ends on a device output runs against the signal:
+      // turn it round so the adapter is matched and placed output → adapter → jack, on the
+      // device side of the panel.
+      const turn = ends.targetPort.direction === "output" && ends.sourcePort.direction === "passthrough";
+      const { sourcePort, targetPort } = turn ? { sourcePort: ends.targetPort, targetPort: ends.sourcePort } : ends;
+      startAdapterFlow(
+        { connection: turn ? turnRound(connection) : connection, sourcePort, targetPort, reason: "connector-mismatch" },
+        findAdaptersForConnectorBridge(
+          sourcePort.connectorType!, targetPort.connectorType!, sourcePort.signalType, allTemplates(),
+          { sourcePort, targetPort },
+        ),
+      );
+    };
+
     if (!state.isValidConnection(connection)) {
       // A pass-through jack whose face won't mate takes the same adapter flow as any
-      // other port (#449): one match auto-inserts, otherwise the dialog opens — with
-      // Connect Anyway when nothing matches. The adapter's legs run device → adapter →
-      // jack, so it sits on the device side of the panel.
-      const found = jackAdapterFlowPorts(state.nodes, state.edges, connection);
-      // A drag that starts at the jack and ends on a device output runs against the
-      // signal: turn it round so the adapter is matched and placed output → adapter → jack.
-      const turn = found?.targetPort.direction === "output" && found.sourcePort.direction === "passthrough";
-      const jack = found && turn ? { sourcePort: found.targetPort, targetPort: found.sourcePort } : found;
-      if (turn) connection = { source: connection.target, sourceHandle: connection.targetHandle, target: connection.source, targetHandle: connection.sourceHandle };
+      // other port (#449).
+      const jack = jackAdapterFlowPorts(state.nodes, state.edges, connection);
       if (jack) {
-        const adapterMatches = findAdaptersForConnectorBridge(
-          jack.sourcePort.connectorType!,
-          jack.targetPort.connectorType!,
-          jack.sourcePort.signalType,
-          [...DEVICE_TEMPLATES, ...state.customTemplates],
-          jack,
-        );
-        const pendingConn = { connection, ...jack, reason: "connector-mismatch" as const };
-        set({ pendingIncompatibleConnection: pendingConn });
-        if (adapterMatches.length === 1 && !get().insertAdapterBetween(adapterMatches[0])) {
-          set({ pendingIncompatibleConnection: pendingConn });
-        }
+        startConnectorFlow(jack);
         return;
       }
-      // Check if the failure is specifically a signal-type mismatch
+      // Check if the failure is specifically a signal-type mismatch — a signal-mismatch
+      // drop must never end silently (#310).
       const srcPort = getPortFromHandle(state.nodes, connection.source, connection.sourceHandle);
       const tgtPort = getPortFromHandle(state.nodes, connection.target, connection.targetHandle);
-      if (srcPort && tgtPort) {
-        // Port directions mostly no longer gate this branch: a reversed adapter
-        // legitimately bridges into a strict output (the device hosts the adapter's
-        // plug — #310), and canWireAdapterBridge inside the matcher judges direction
-        // fit per orientation. Two pairs stay out: passthroughs keep their own
-        // validation path (except network-to-network, which this branch always
-        // admitted), and input-to-input has no drawable outcome at all — no adapter
-        // leg, nor a forced connection, can ever be drawn from a strict input.
-        const networkBypass = NETWORK_SIGNAL_TYPES.has(srcPort.signalType) && NETWORK_SIGNAL_TYPES.has(tgtPort.signalType);
-        const bridgeable =
-          ((srcPort.direction !== "passthrough" && tgtPort.direction !== "passthrough") || networkBypass) &&
-          !(srcPort.direction === "input" && tgtPort.direction === "input");
-        if (bridgeable && srcPort.signalType !== tgtPort.signalType && !areSignalPairsCompatible(srcPort.signalType, tgtPort.signalType)) {
-          // Auto-insert if exactly one adapter matches; otherwise (zero or many) the
-          // dialog opens — a signal-mismatch drop must never end silently (#310).
-          const allTemplates = [...DEVICE_TEMPLATES, ...state.customTemplates];
-          const adapterMatches = findAdaptersForSignalBridge(
-            srcPort.signalType, tgtPort.signalType, allTemplates,
+      if (
+        srcPort && tgtPort && takesSignalAdapterFlow(srcPort, tgtPort) &&
+        state.explainConnectionRefusal(connection)?.code !== "occupied"
+      ) {
+        startAdapterFlow(
+          {
+            connection, sourcePort: srcPort, targetPort: tgtPort, reason: "signal-mismatch",
+            // A re-route keeps its cable until the adapter (or Connect Anyway) replaces it,
+            // so backing out of the dialog loses nothing.
+            ...(_reconnectingEdgeId !== null ? { replaceEdgeId: _reconnectingEdgeId } : {}),
+          },
+          findAdaptersForSignalBridge(
+            srcPort.signalType, tgtPort.signalType, allTemplates(),
             { sourcePort: srcPort, targetPort: tgtPort },
-          );
-          const pendingConn = { connection, sourcePort: srcPort, targetPort: tgtPort, reason: "signal-mismatch" as const };
-          set({ pendingIncompatibleConnection: pendingConn });
-          if (adapterMatches.length === 1) {
-            // A refused insert (e.g. a preset reshaped the adapter's ports) clears the
-            // pending state — restore it so the dialog reports instead of silence.
-            if (!get().insertAdapterBetween(adapterMatches[0])) {
-              set({ pendingIncompatibleConnection: pendingConn });
-            }
-          }
-        }
+          ),
+        );
       }
       return;
     }
 
-    const sourcePort = getPortFromHandle(
-      state.nodes,
-      connection.source,
-      connection.sourceHandle,
-    );
-    const targetPort = getPortFromHandle(
-      state.nodes,
-      connection.target,
-      connection.targetHandle,
-    );
-
-    // Check if connector types are mismatched (any mismatch, not just CONNECTOR_ACCEPTS pairs)
-    const connectorsDiffer = sourcePort && targetPort &&
-      sourcePort.connectorType && targetPort.connectorType &&
-      sourcePort.connectorType !== targetPort.connectorType &&
-      !areConnectorsCompatible(sourcePort.connectorType, targetPort.connectorType);
-
-    if (connectorsDiffer) {
-      const allTemplates = [...DEVICE_TEMPLATES, ...state.customTemplates];
-      const adapterMatches = findAdaptersForConnectorBridge(
-        sourcePort.connectorType!,
-        targetPort.connectorType!,
-        sourcePort.signalType,
-        allTemplates,
-        { sourcePort, targetPort },
-      );
-
-      // Exactly one match auto-inserts (insertAdapterBetween handles its own undo);
-      // zero or multiple show the dialog for the user to choose (or connect anyway).
-      const pendingConn = { connection, sourcePort, targetPort, reason: "connector-mismatch" as const };
-      set({ pendingIncompatibleConnection: pendingConn });
-      if (adapterMatches.length === 1 && !get().insertAdapterBetween(adapterMatches[0])) {
-        // A refused insert clears the pending state — restore it so the dialog
-        // reports instead of the drop ending silently (#310).
-        set({ pendingIncompatibleConnection: pendingConn });
+    // A jack end is judged by the connector on the face being connected to (#468).
+    const ends = connectionEnds(state.nodes, state.edges, connection);
+    if (ends) {
+      // Any mismatch, plus the CONNECTOR_ACCEPTS pairs that mate only through an adapter
+      // cable (XLR ↔ TRS).
+      const { sourcePort: { connectorType: a }, targetPort: { connectorType: b } } = ends;
+      if (!areConnectorsCompatible(a, b) || needsAdapter(a, b)) {
+        startConnectorFlow(ends);
+        return;
       }
-      return;
     }
 
-    // Also handle CONNECTOR_ACCEPTS adapter pairs (compatible but needs adapter cable)
-    if (sourcePort && targetPort && needsAdapter(sourcePort.connectorType, targetPort.connectorType)) {
-      const allTemplates = [...DEVICE_TEMPLATES, ...state.customTemplates];
-      const adapterMatches = findAdaptersForConnectorBridge(
-        sourcePort.connectorType!,
-        targetPort.connectorType!,
-        sourcePort.signalType,
-        allTemplates,
-        { sourcePort, targetPort },
-      );
-
-      const pendingConn = { connection, sourcePort, targetPort, reason: "connector-mismatch" as const };
-      set({ pendingIncompatibleConnection: pendingConn });
-      if (adapterMatches.length === 1 && !get().insertAdapterBetween(adapterMatches[0])) {
-        set({ pendingIncompatibleConnection: pendingConn });
-      }
-      return;
-    }
+    const sourcePort = getPortFromHandle(state.nodes, connection.source, connection.sourceHandle);
+    const targetPort = getPortFromHandle(state.nodes, connection.target, connection.targetHandle);
 
     pushUndo({ nodes: state.nodes, edges: state.edges });
-
-    const connectorMismatch = !areConnectorsCompatible(
-      sourcePort?.connectorType,
-      targetPort?.connectorType,
-    );
 
     // Check if either port is direct-attach (adapter plugs directly into device)
     const isDirectAttach = sourcePort?.directAttach || targetPort?.directAttach;
 
     const newEdgeData: ConnectionData = {
       signalType: sourcePort?.signalType ?? "custom",
-      ...(connectorMismatch ? { connectorMismatch: true } : {}),
       ...(isDirectAttach ? { directAttach: true } : {}),
     };
     const existingEdges = ensureUniqueEdgeIds(state.edges);
@@ -3358,15 +3407,14 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const state = get();
     // reconnectEdge is a no-op for an edge that is already gone — bail before the
     // snapshot rather than leave a dead undo step behind.
-    if (!state.edges.some((e) => e.id === oldEdge.id)) return "none";
+    // The same goes for an end put back where it was.
+    if (!state.edges.some((e) => e.id === oldEdge.id) || sameEnds(oldEdge, newConnection)) return "none";
     // A stub tag is not a port: dropping the TAG end on one would leave the tag with no
     // leg and render "?" at both ends of the link (#318). The device end of a stub leg
     // is a true end and re-routes like any other — the pair keeps its linkedConnectionId,
     // so both tags stay whole and re-derive their text from the new endpoint.
+    if (dragsStubTag(state.nodes, oldEdge, newConnection)) return "stub-label-end";
     const tagId = stubTagEndOf(oldEdge, state.nodes);
-    if (tagId && newConnection.source !== tagId && newConnection.target !== tagId) {
-      return "stub-label-end";
-    }
     pushUndo({ nodes: state.nodes, edges: state.edges });
     // Keep the existing connection id (shouldReplaceId: false). Cable IDs, path handles
     // and patch hops are all keyed by it, and React Flow's default regenerates the id
@@ -3854,12 +3902,12 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   isValidConnection: (connection) => {
     const state = get();
-    return validateConnection(state.nodes, state.edges, connection, _reconnectingEdgeId);
+    return gestureRefusal(state.nodes, state.edges, connection) === null;
   },
 
   explainConnectionRefusal: (connection) => {
     const state = get();
-    return connectionRefusal(state.nodes, state.edges, connection, _reconnectingEdgeId);
+    return gestureRefusal(state.nodes, state.edges, connection);
   },
 
   opensJackAdapterFlow: (connection) => {
@@ -3869,12 +3917,22 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   connectOrExplain: (connection, opts) => {
     const before = get();
-    if (before.needsSelfConnectionConfirm(connection)) {
-      set({ pendingSelfConnection: { connection } });
+    const moving = opts?.rerouting ? before.edges.find((e) => e.id === _reconnectingEdgeId) : undefined;
+    if (moving && dragsStubTag(before.nodes, moving, connection)) {
+      before.addToast(STUB_TAG_END_MSG, "info");
       return;
     }
     const refusal = before.explainConnectionRefusal(connection);
-    before.onConnect(connection);
+    if (before.needsSelfConnectionConfirm(connection)) {
+      if (!opts?.rerouting || !refusal) {
+        set({ pendingSelfConnection: { connection } });
+        return;
+      }
+      // A re-route that would loop back and need an adapter too is only explained, and the
+      // cable stays where it was.
+    } else {
+      before.onConnect(connection);
+    }
     if (!refusal) return;
     // onConnect still acts on some refusals: a signal mismatch auto-inserts an adapter
     // or opens the adapter dialog. Only a drop that changed nothing needs explaining.
@@ -3885,9 +3943,28 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // A jack that won't mate takes the adapter flow only for a new connection, so the
     // re-route toast says how to get one rather than promising it.
     const message = opts?.rerouting
-      ? `Can't re-route to that port. ${refusal.message}${refusal.code === "connector" ? " Re-routing can't add an adapter: draw a new connection to that port instead." : ""}`
+      ? `Can't re-route to that port. ${refusal.message}${refusal.code === "connector" || (connection.source === connection.target && refusal.code === "signal") ? " That needs an adapter: draw a new connection to that port instead." : ""}`
       : refusal.message;
     after.addToast(message, "error");
+  },
+
+  connectToFirstPort: (nodeId, connections) => {
+    const state = get();
+    const fits = connections.find((c) => state.isValidConnection(c));
+    if (fits) {
+      state.connectOrExplain(fits);
+      return;
+    }
+    for (const c of connections) {
+      state.onConnect(c);
+      // One click, one connection: an auto-inserted adapter ends the search just as an
+      // open dialog does, or a multi-connect source would go on to the next port (#467).
+      if (get().pendingIncompatibleConnection || get().edges !== state.edges) return;
+    }
+    // Nothing on the device took it and no adapter was offered: say so rather than
+    // let the click end in silence (#439).
+    const label = (get().nodes.find((n) => n.id === nodeId)?.data as DeviceData | undefined)?.label;
+    get().addToast(`No free port on ${label ?? "that device"} accepts this connection.`, "error");
   },
 
   needsSelfConnectionConfirm: (connection) => {
@@ -3899,7 +3976,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const state = get();
     // Moving one end of a connection that already loops back to its own device keeps it
     // a loop the user has accepted, so only a re-route that creates one asks.
-    if (oldEdge.source !== oldEdge.target && isUnconfirmedSelfLoop(state.nodes, state.edges, connection, oldEdge.id)) {
+    if (
+      oldEdge.source !== oldEdge.target && !dragsStubTag(state.nodes, oldEdge, connection) &&
+      isUnconfirmedSelfLoop(state.nodes, state.edges, connection, oldEdge.id)
+    ) {
       set({ pendingSelfConnection: { connection, reconnectEdge: oldEdge } });
       return "pending";
     }
@@ -4294,7 +4374,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // the edited instance's conflicts, and one dialog should cover them all (#306).
     const propagated: PortEditConflict[] = [];
     for (const [id, oldPorts] of oldPortsByNodeId) {
-      propagated.push(...findInvalidatedConnections(get().nodes, get().edges, id, oldPorts));
+      propagated.push(...findInvalidatedConnections(get().nodes, get().edges, id, oldPorts, state.nodes));
     }
     if (propagated.length > 0) {
       // A cable between two updated instances is found once from each end — dedupe
@@ -5587,11 +5667,13 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     pushUndo({ nodes: state.nodes, edges: state.edges });
 
     const incompatibleData: ConnectionData = {
+      ...replacedCableRecord(state.edges, pending, flip).record,
       signalType: (flip ? pending.targetPort : pending.sourcePort).signalType,
       connectorMismatch: true,
       allowIncompatible: true,
     };
-    const existingEdges = ensureUniqueEdgeIds(state.edges);
+    const kept = withoutReplaced(state.edges, state.bundles, pending.replaceEdgeId);
+    const existingEdges = ensureUniqueEdgeIds(kept.edges);
     const newEdge: ConnectionEdge = {
       id: nextEdgeId(existingEdges),
       source: flip ? pending.connection.target : pending.connection.source,
@@ -5606,8 +5688,11 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     };
 
     set({
-      nodes: existingEdges === state.edges ? state.nodes : reconcileWaypointNodes(state.nodes, existingEdges),
+      nodes: existingEdges === state.edges
+        ? state.nodes
+        : reconcileBundleNodes(reconcileWaypointNodes(state.nodes, existingEdges), existingEdges, kept.bundles),
       edges: [...existingEdges, newEdge],
+      bundles: kept.bundles,
       pendingIncompatibleConnection: null,
     });
     // "Connect anyway" is the same drawn connection the user started, so it obeys the
@@ -5890,10 +5975,15 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     }
 
     // Replacing an existing connection (#306): the invalid cable makes way for the adapter legs
-    const existingEdges = ensureUniqueEdgeIds(
-      pending.replaceEdgeId ? state.edges.filter((e) => e.id !== pending.replaceEdgeId) : state.edges,
-    );
+    const kept = withoutReplaced(state.edges, state.bundles, pending.replaceEdgeId);
+    const existingEdges = ensureUniqueEdgeIds(kept.edges);
     const newEdges: ConnectionEdge[] = [];
+    // The replaced cable's details go on the leg at the end that stayed put, unless the
+    // adapter plugs straight in there and only the other leg is a cable.
+    const { record, keptEnd } = replacedCableRecord(state.edges, pending);
+    const recordOnInput = keptEnd === "source"
+      ? !adapterInput?.directAttach || !!adapterOutput?.directAttach
+      : !!adapterOutput?.directAttach && !adapterInput?.directAttach;
 
     if (adapterInput) {
       // A strict `input` port renders as a target-only handle, but ConnectionMode.Loose
@@ -5901,6 +5991,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       // safe whichever direction the adapter was matched in.
       const inputHandle = adapterInput.direction === "bidirectional" ? `${adapterInput.id}-in` : adapterInput.id;
       const inputData: ConnectionData = {
+        ...(recordOnInput ? record : {}),
         signalType: pending.sourcePort.signalType,
         ...(!areConnectorsCompatible(pending.sourcePort.connectorType, adapterInput.connectorType) ? { connectorMismatch: true } : {}),
         ...(adapterInput.directAttach ? { directAttach: true } : {}),
@@ -5922,6 +6013,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     if (adapterOutput) {
       const outputHandle = adapterOutput.direction === "bidirectional" ? `${adapterOutput.id}-out` : adapterOutput.id;
       const outputData: ConnectionData = {
+        ...(recordOnInput ? {} : record),
         signalType: pending.targetPort.signalType,
         ...(!areConnectorsCompatible(adapterOutput.connectorType, pending.targetPort.connectorType) ? { connectorMismatch: true } : {}),
         ...(adapterOutput.directAttach ? { directAttach: true } : {}),
@@ -5949,8 +6041,13 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     set({
       nodes: existingEdges === state.edges
         ? updatedNodes
-        : reconcileWaypointNodes(updatedNodes, [...existingEdges, ...newEdges]),
+        : reconcileBundleNodes(
+            reconcileWaypointNodes(updatedNodes, [...existingEdges, ...newEdges]),
+            [...existingEdges, ...newEdges],
+            kept.bundles,
+          ),
       edges: [...existingEdges, ...newEdges],
+      bundles: kept.bundles,
       pendingIncompatibleConnection: null,
     });
     get().saveToLocalStorage();

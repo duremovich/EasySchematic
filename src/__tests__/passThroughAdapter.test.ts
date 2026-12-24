@@ -447,10 +447,9 @@ describe("the drag preview agrees with what release does", () => {
 
 /** The App's re-route gesture, emulated at store level: onReconnectStart sets the
  *  reconnecting id; release onto a port React Flow refuses goes through completeConnectAt
- *  → connectOrExplain({ rerouting }); then onReconnectEnd clears the id and, because
- *  onReconnect never fired, disconnects the dragged end. The jack adapter flow (#449) is
- *  for new connections only: a re-route onto a jack that won't mate is refused with a
- *  toast and then disconnects, one undo step — the same outcome as before #449. */
+ *  → connectOrExplain({ rerouting }); then onReconnectEnd clears the id. The jack adapter
+ *  flow (#449) is for new connections only: a re-route onto a jack that won't mate is
+ *  refused with a toast and leaves the cable where it was (#462). */
 describe("re-routing an existing cable onto a jack that won't mate", () => {
   const RUN = {
     id: "e-run", source: COMBO, sourceHandle: "combo-xlr-out", target: DECK, targetHandle: "deck-xlr-in-1",
@@ -462,29 +461,23 @@ describe("re-routing an existing cable onto a jack that won't mate", () => {
     ["one matching adapter", [xlrToRj45("XLR-RJ45 Balun")]],
     ["two matching adapters", [xlrToRj45("Balun A"), xlrToRj45("Balun B")]],
   ] as const) {
-    it(`${name}: refused with a toast, no adapter, one undo step, no port double-cabled after undo`, () => {
+    it(`${name}: refused with a toast, no adapter, the cable untouched, nothing to undo`, () => {
       load([...templates]);
       useSchematicStore.setState({ edges: [...st().edges, structuredClone(RUN) as never] });
       const undoBefore = st().undoSize;
+      const edgesBefore = st().edges;
 
       // Drag the Deck end of the run onto PP-02's Cat6 rear jack.
       setReconnectingEdgeId(RUN.id);
       st().connectOrExplain(conn(COMBO, "combo-xlr-out", PP02, "pp2-1-rear"), { rerouting: true });
       setReconnectingEdgeId(null);
-      st().disconnectConnectionEnd(RUN.id, DECK);
 
       expect(adapters()).toHaveLength(0);
       expect(st().pendingIncompatibleConnection).toBeNull();
       expect(st().edges.some((e) => e.target === PP02 && e.targetHandle === "pp2-1-rear")).toBe(false);
       const toasts = st().toasts.map((t) => t.message);
-      expect(toasts).toEqual(["Can't re-route to that port. Connector mismatch: XLR-3 won't mate with RJ45. Re-routing can't add an adapter: draw a new connection to that port instead."]);
-      expect(st().undoSize).toBe(undoBefore + 1);
-
-      st().undo();
-      const back = st().edges.find((e) => e.id === RUN.id);
-      expect(back?.data).toMatchObject(RUN.data);
-      expect(st().edges.filter((e) => e.source === COMBO && e.sourceHandle === "combo-xlr-out")).toHaveLength(1);
-      expect(adapters()).toHaveLength(0);
+      expect(toasts).toEqual(["Can't re-route to that port. Connector mismatch: XLR-3 won't mate with RJ45. That needs an adapter: draw a new connection to that port instead."]);
+      expect(st().edges).toBe(edgesBefore);
       expect(st().undoSize).toBe(undoBefore);
     });
   }

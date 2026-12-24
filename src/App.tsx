@@ -20,7 +20,7 @@ import {
   type Connection,
   type HandleType,
 } from "@xyflow/react";
-import { useSchematicStore, GRID_SIZE, setReconnectingEdgeId } from "./store";
+import { useSchematicStore, GRID_SIZE, STUB_TAG_END_MSG, setReconnectingEdgeId } from "./store";
 import { useShallow } from "zustand/react/shallow";
 import { normalizeShortcutKey } from "./keyUtils";
 import { warmupRoutingWorker } from "./routing/routingClient";
@@ -77,6 +77,7 @@ import {
   isConnectableDevice,
   resolveClickRelease,
   resolveConnectTarget,
+  isPointerOnPort,
   resolveRelease,
   type SnapHandle,
 } from "./connectSnap";
@@ -317,7 +318,6 @@ const PRO_OPTIONS = { hideAttribution: true };
 const CONNECTION_LINE_STYLE = { opacity: 0 };
 
 /** A stub tag isn't a connection end — both re-route paths refuse a drag holding one. */
-const STUB_TAG_END_MSG = "A stub label isn't a connection end — re-route the device end instead";
 
 function SchematicCanvas() {
   // Select only the fields this component uses (shallow-compared) so it re-renders on changes to
@@ -909,6 +909,15 @@ function SchematicCanvas() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Control") { ctrlHeldRef.current = true; }
 
+      // Escape while dragging a connection's end puts it back. React Flow has no cancel of
+      // its own, so clear what the release acts on and end its drag with a release here.
+      if (e.key === "Escape" && reconnectDragRef.current) {
+        reconnectingRef.current = false;
+        clearClickConnect();
+        document.dispatchEvent(new MouseEvent("mouseup"));
+        return;
+      }
+
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement).isContentEditable) return;
 
@@ -1060,6 +1069,7 @@ function SchematicCanvas() {
 
   const onReconnect = useCallback(
     (oldEdge: Edge, newConnection: Connection) => {
+      if (!reconnectingRef.current) return; // cancelled with Escape
       reconnectingRef.current = false;
       const state = useSchematicStore.getState();
       // A re-route that would loop the device back to itself asks first (#380).
@@ -1075,7 +1085,7 @@ function SchematicCanvas() {
       setReconnectingEdgeId(null);
       // The drag is over — React Flow calls this last, after onConnectEnd.
       reconnectDragRef.current = false;
-      // If the edge wasn't reconnected, delete it (disconnect)
+      // Released over empty space: delete it (disconnect)
       if (reconnectingRef.current) {
         reconnectingRef.current = false;
         // React Flow reports the handle that stayed PUT (the anchor opposite the one
@@ -1214,15 +1224,17 @@ function SchematicCanvas() {
         const state2 = useSchematicStore.getState();
         const accepted = state2.isValidConnection(connection as Connection);
 
-        // Two ports the release won't act on, so the ghost mustn't colour them (#366):
-        //  - a port on the drag's own device. React Flow connects a valid one itself
-        //    (patch-panel front-to-front), but nothing acts on an invalid one, and
-        //    without this the ghost lit up the port 16 units below the one being dragged.
-        //  - during a re-route, a port the cursor isn't actually on. React Flow re-wires
-        //    a valid one from anywhere in the radius, but the release backstop stays out
-        //    of that gesture unless the cursor is on the port — see resolveRelease.
-        if (!accepted && best.nodeId === sourceNodeId) return null;
-        if (!accepted && reconnectDragRef.current && !handleUnderCursor) return null;
+        // A refused port the cursor isn't actually on, in the two cases where the release
+        // won't act on it, so the ghost mustn't colour it (#366) — see resolveRelease:
+        //  - a port on the drag's own device. Without this the ghost lit up the port 16
+        //    units below the one being dragged.
+        //  - any port during a re-route. React Flow re-wires a valid one from anywhere in
+        //    the radius, but the release backstop stays out of that gesture.
+        const ownDevice = best.nodeId === sourceNodeId;
+        if (
+          !accepted && (ownDevice || reconnectDragRef.current) &&
+          !isPointerOnPort(flow.x, flow.y, handleUnderCursor, best)
+        ) return null;
 
         // A pass-through jack whose face won't mate still reaches the adapter flow on
         // release (#449), so it previews green like a connector mismatch anywhere else.
@@ -1232,7 +1244,10 @@ function SchematicCanvas() {
 
         // Check if an adapter exists for this mismatch (yellow indicator)
         let adaptable = false;
-        if (!valid) {
+        // Not for a re-route that would loop back to its own device: that one is refused.
+        const refusal = valid ? null : state2.explainConnectionRefusal(connection as Connection);
+        // Nor for a port that's already taken: no adapter makes room there.
+        if (!valid && refusal?.code !== "occupied" && !(ownDevice && reconnectDragRef.current)) {
           const srcNodeId = fromSource ? sourceNodeId : best.nodeId;
           const srcHandleId = fromSource ? sourceHandleId : best.handleId;
           const tgtNodeId = fromSource ? best.nodeId : sourceNodeId;
@@ -1242,7 +1257,9 @@ function SchematicCanvas() {
           if (srcNode?.type === "device" && tgtNode?.type === "device") {
             const srcPort = srcHandleId ? findPortByHandle(srcNode.data as DeviceData, srcHandleId) : undefined;
             const tgtPort = tgtHandleId ? findPortByHandle(tgtNode.data as DeviceData, tgtHandleId) : undefined;
-            if (srcPort && tgtPort) {
+            // A jack's adapter flow is already covered by `valid`; every other refusal there
+            // is final, so it never previews yellow.
+            if (srcPort && tgtPort && srcPort.direction !== "passthrough" && tgtPort.direction !== "passthrough") {
               const allTemplates = [...DEVICE_TEMPLATES, ...state2.customTemplates];
               // Same endpoint filter onConnect's auto-insert uses, so the yellow
               // preview and the drop outcome can't disagree (#310): an adapter that
@@ -1254,7 +1271,7 @@ function SchematicCanvas() {
                 srcPort.connectorType && tgtPort.connectorType && srcPort.connectorType !== tgtPort.connectorType
                 // Same signal, both outputs or both inputs: the drop is refused on direction
                 // whatever adapter exists, so the ghost must not promise one (#439).
-                && state2.explainConnectionRefusal(connection as Connection)?.code !== "direction"
+                && refusal?.code !== "direction"
               ) {
                 adaptable = findAdaptersForConnectorBridge(srcPort.connectorType, tgtPort.connectorType, srcPort.signalType, allTemplates, endpoints).length > 0
                   || !areConnectorsCompatible(srcPort.connectorType, tgtPort.connectorType);
@@ -1265,9 +1282,7 @@ function SchematicCanvas() {
 
         // A red ghost says why (#439). Yellow means an adapter will bridge it, so
         // there is nothing to explain there.
-        const reason = !valid && !adaptable
-          ? state2.explainConnectionRefusal(connection as Connection)?.message
-          : undefined;
+        const reason = adaptable ? undefined : refusal?.message;
         return { x: best.x, y: best.y, valid, adaptable, reason };
       };
 
@@ -1361,6 +1376,10 @@ function SchematicCanvas() {
       (t) => useSchematicStore.getState().isValidConnection(connectionFor(t)),
     );
     if (!target) return;
+    // A re-route that lands on a port is never a disconnect: refused, it leaves the cable
+    // as it was, and an adapter (or Connect Anyway) replaces it. Only a release over empty
+    // space disconnects, in onReconnectEnd.
+    reconnectingRef.current = false;
     useSchematicStore.getState().connectOrExplain(connectionFor(target), { rerouting: reconnectDragRef.current });
   }, [connectableHandles, connectionBetween, pointerConnectContext]);
 
@@ -1372,29 +1391,11 @@ function SchematicCanvas() {
    *  bidirectional ports register both of their faces as type="source" for React Flow. */
   const connectToDeviceBody = useCallback(
     (from: { nodeId: string; handleId: string | null; fromSource: boolean }, nodeId: string) => {
-      const state = useSchematicStore.getState();
       const hBounds = rfInstance.getInternalNode(nodeId)?.internals.handleBounds;
-      const handles = [...(hBounds?.source ?? []), ...(hBounds?.target ?? [])];
-      for (const h of handles) {
-        if (!h.id) continue;
-        const connection = connectionBetween(from, { nodeId, handleId: h.id });
-        if (state.isValidConnection(connection)) {
-          state.connectOrExplain(connection);
-          return;
-        }
-      }
-      for (const h of handles) {
-        if (!h.id) continue;
-        state.onConnect(connectionBetween(from, { nodeId, handleId: h.id }));
-        if (useSchematicStore.getState().pendingIncompatibleConnection) return;
-      }
-      // Nothing on the device took it and no adapter was offered: say so rather than
-      // let the click end in silence (#439).
-      const after = useSchematicStore.getState();
-      if (after.edges === state.edges) {
-        const label = (after.nodes.find((n) => n.id === nodeId)?.data as DeviceData | undefined)?.label;
-        after.addToast(`No free port on ${label ?? "that device"} accepts this connection.`, "error");
-      }
+      const connections = [...(hBounds?.source ?? []), ...(hBounds?.target ?? [])]
+        .filter((h) => h.id)
+        .map((h) => connectionBetween(from, { nodeId, handleId: h.id! }));
+      useSchematicStore.getState().connectToFirstPort(nodeId, connections);
     },
     [connectionBetween, rfInstance],
   );

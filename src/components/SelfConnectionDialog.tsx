@@ -1,5 +1,6 @@
 import { useSchematicStore } from "../store";
 import type { DeviceData } from "../types";
+import { useDisplayLabel } from "../labelCaseUtils";
 import ConfirmDialog from "./ConfirmDialog";
 
 /** "Connect <device> to itself?" — asked before a drawn or re-routed connection loops a
@@ -13,9 +14,10 @@ export default function SelfConnectionDialog() {
   });
   const confirm = useSchematicStore((s) => s.confirmSelfConnection);
   const dismiss = useSchematicStore((s) => s.dismissSelfConnection);
+  const displayLabel = useDisplayLabel();
 
   if (!pending) return null;
-  const device = label || "this device";
+  const device = displayLabel(label) || "this device";
   return (
     <ConfirmDialog
       title={`Connect ${device} to itself?`}

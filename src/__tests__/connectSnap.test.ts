@@ -170,14 +170,35 @@ describe("resolveRelease", () => {
     expect(resolveRelease(gesture({ origin: null }), invalid)).toBeNull();
   });
 
-  it("leaves a port on the drag's own device alone when the store would refuse it", () => {
+  it("hands a refused port on the drag's own device to the store when the cursor is on it (#468)", () => {
+    // So the store can say why, or ask about the self-connection first.
     const sameDevice = gesture({
       origin: { nodeId: "device-proj", handleId: "proj-hdmi-in" },
       pointerX: 400,
       pointerY: 216,
       handleUnderCursor: { nodeId: "device-proj", handleId: "proj-sdi-in" },
     });
-    expect(resolveRelease(sameDevice, invalid)).toBeNull();
+    expect(resolveRelease(sameDevice, invalid)?.handleId).toBe("proj-sdi-in");
+  });
+
+  it("counts a port hidden under its own cable as pointed at", () => {
+    // The hit test finds the cable drawn over the port, not the handle.
+    const covered = gesture({
+      origin: { nodeId: "device-proj", handleId: "proj-hdmi-in" },
+      pointerX: 401,
+      pointerY: 215,
+    });
+    expect(resolveRelease(covered, invalid)?.handleId).toBe("proj-sdi-in");
+  });
+
+  it("leaves a refused port on the drag's own device alone when the release is only near it", () => {
+    // Letting go just off the starting port, 16 units from its neighbour.
+    const nearby = gesture({
+      origin: { nodeId: "device-proj", handleId: "proj-hdmi-in" },
+      pointerX: 390,
+      pointerY: 210,
+    });
+    expect(resolveRelease(nearby, invalid)).toBeNull();
   });
 
   it("takes a port on the drag's own device when the store allows it — the patch cable", () => {
@@ -222,6 +243,11 @@ describe("resolveRelease", () => {
       // undo to unpick one gesture.
       expect(resolveRelease(reroute(), invalid)).toBeNull();
       expect(resolveRelease(reroute(), valid)).toBeNull();
+    });
+
+    it("still explains a refused port that its own cable covers", () => {
+      expect(resolveRelease(reroute({ pointerX: 398 }), invalid)?.handleId).toBe("proj-hdmi-in");
+      expect(resolveRelease(reroute({ pointerX: 398 }), valid)).toBeNull();
     });
 
     it("still raises the adapter prompt for a re-route onto a mismatched port", () => {
@@ -343,13 +369,11 @@ describe("resolveClickRelease", () => {
       });
     });
 
-    it("still cancels the same-device pairings the store refuses", () => {
-      // Two ports of one ordinary device: handing this to onConnect would offer an
-      // adapter between two ports of a single device.
+    it("still cancels a click that is only near a same-device port the store refuses", () => {
       const sibling = click({
         origin: { nodeId: "device-proj", handleId: "proj-hdmi-in" },
         pointerX: 400,
-        pointerY: 216 - 4,
+        pointerY: 216 + 12,
         candidates: PROJECTOR,
       });
       expect(resolveClickRelease(sibling, invalid, "device-proj")).toEqual({ kind: "cancel" });

@@ -126,6 +126,21 @@ export function resolveConnectTarget(
   return closestHandleWithinRadius(pointerX, pointerY, candidates, origin, radius);
 }
 
+/** Half a port row: closer than this to a port's centre and the pointer is on that port. */
+const ON_PORT_RADIUS = 8;
+
+/** Is the pointer squarely on the port it snapped to, rather than just near it? Judged by
+ *  distance as well as by the handle under the cursor, because a cable that ends on a port
+ *  is drawn over it and hides the handle from the hit test (#468). */
+export function isPointerOnPort(
+  pointerX: number,
+  pointerY: number,
+  handleUnderCursor: { nodeId: string; handleId: string } | null,
+  target: SnapHandle,
+): boolean {
+  return !!handleUnderCursor || Math.hypot(target.x - pointerX, target.y - pointerY) <= ON_PORT_RADIUS;
+}
+
 /** Everything the release backstop needs to know about how a drag ended. */
 export type ReleaseGesture = {
   /** The handle the drag started from, or null when no drag is in flight. */
@@ -153,11 +168,11 @@ export type ReleaseGesture = {
  * backstop that acted on every release would double every successful re-route and turn
  * a deliberate disconnect over open canvas into a connection to whatever port happened
  * to be within the radius. So a re-route keeps the narrower rule: the cursor has to be
- * literally on a port, and the connection has to be one React Flow refused — which is
+ * squarely on a port, and the connection has to be one React Flow refused — which is
  * exactly the adapter case the backstop exists for.
  *
- * `isValidConnection` is consulted only for a target on the gesture's own device and on
- * the re-route path, so callers can build the connection lazily.
+ * `isValidConnection` is consulted only for a target on the gesture's own device that the
+ * cursor isn't squarely on, and on the re-route path, so callers can build the connection lazily.
  */
 export function resolveRelease(
   gesture: ReleaseGesture,
@@ -165,7 +180,6 @@ export function resolveRelease(
 ): SnapHandle | null {
   const { origin, flowHandledConnect, reconnecting, handleUnderCursor, candidates } = gesture;
   if (!origin || flowHandledConnect) return null;
-  if (reconnecting && !handleUnderCursor) return null;
   const target = resolveConnectTarget(
     gesture.pointerX,
     gesture.pointerY,
@@ -175,15 +189,15 @@ export function resolveRelease(
     gesture.radius,
   );
   if (!target) return null;
-  // A port on the gesture's own device. The store refuses nearly all of those, and
-  // handing one to onConnect would offer an adapter between two ports of a single
-  // device — so an invalid one stops here. It refuses them only *nearly* all, though:
-  // a patch cable between two front jacks of one patch panel is a real connection the
-  // store allows, and the ghost paints it green. React Flow makes that one itself on a
-  // drag, but on the click path it only connects when the click is squarely on the
-  // handle, so nothing stands behind this rule there — hence a valid same-device target
-  // goes through rather than cancelling the gesture (#366).
-  if (target.nodeId === origin.nodeId && !isValidConnection(target)) return null;
+  const onPort = isPointerOnPort(gesture.pointerX, gesture.pointerY, handleUnderCursor, target);
+  if (reconnecting && !onPort) return null;
+  // A refused port on the gesture's own device. Its neighbours are always within the
+  // radius, so letting go just off the port the drag started from would otherwise raise a
+  // refusal or a prompt nobody asked for. With the cursor squarely on the port it was
+  // aimed at, though, and the store then says why not, or asks first (#468). A pairing the
+  // store allows — a patch cable between two front jacks of one patch panel — goes through
+  // from anywhere in the radius, like any other port (#366).
+  if (target.nodeId === origin.nodeId && !onPort && !isValidConnection(target)) return null;
   if (reconnecting && isValidConnection(target)) return null;
   return target;
 }

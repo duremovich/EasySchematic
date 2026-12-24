@@ -201,3 +201,33 @@ describe("stub_connections", () => {
     expect(leg.cableId).toBe("D001");
   });
 });
+
+describe("connecting to patch-panel jacks follows the same rules as the canvas (#462, #468)", () => {
+  const connect = (sourceNodeId: string, sourcePortId: string, targetNodeId: string, targetPortId: string, faces: Res = {}) =>
+    handlers.connect_devices({ sourceNodeId, sourcePortId, targetNodeId, targetPortId, ...faces }) as Res;
+
+  it("refuses a jack face that already has a cable, whichever way it was drawn", () => {
+    connect("device-26", "pp2-3", "device-17", "deck-xlr-in-1", { sourceFace: "front" });
+    expect(() => connect("device-16", "combo-xlr-out", "device-26", "pp2-3", { targetFace: "front" }))
+      .toThrow(/already has a connection/);
+  });
+
+  it("picks the adapter by the face connected to, not by the port's own connector", () => {
+    // TRS rear on a jack whose port connector is RJ45: judged by RJ45 there is no adapter.
+    useSchematicStore.setState({
+      nodes: st().nodes.map((n) => n.id !== "device-8" ? n : ({
+        ...n, data: { ...n.data, ports: (n.data as { ports: { id: string }[] }).ports.map((p) =>
+          p.id === "pp-7" ? { ...p, connectorType: "rj45", frontConnectorType: "rj45" } : p) },
+      } as SchematicNode)),
+    });
+    const before = st().edges.length;
+    connect("device-16", "combo-xlr-out", "device-8", "pp-7", { targetFace: "rear" });
+    expect(st().edges).toHaveLength(before + 2);
+    expect(st().pendingIncompatibleConnection).toBeNull();
+  });
+
+  it("turns round a device input given as the source", () => {
+    const { edgeId } = connect("device-17", "deck-xlr-in-1", "device-26", "pp2-3", { targetFace: "front" });
+    expect(edge(edgeId as string)).toMatchObject({ source: "device-26", target: "device-17" });
+  });
+});
