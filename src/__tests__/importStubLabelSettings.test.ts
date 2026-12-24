@@ -2,10 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CURRENT_SCHEMA_VERSION } from "../migrations";
 import type { SchematicFile } from "../types";
 
-// Loading the whole store takes about 2 s on an idle machine, so the default
-// 5 s limit fails when the machine is busy.
-vi.setConfig({ testTimeout: 30_000 });
-
 /**
  * Regression test for the stub-label display settings across File ▸ Open.
  *
