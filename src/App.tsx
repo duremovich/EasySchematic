@@ -255,6 +255,66 @@ function AutoRouteConfirmDialog() {
   );
 }
 
+interface ConnectPreview {
+  fromX: number; fromY: number; toX: number; toY: number; fromSource: boolean;
+  snapped: boolean; valid: boolean; adaptable: boolean;
+  /** Why the snapped port refuses the connection — shown beside a red ghost (#439). */
+  reason?: string;
+}
+
+/** The ghost line of a connection being drawn. Reads the viewport itself: subscribing in
+ *  SchematicCanvas re-rendered the whole canvas on every pan and zoom step (#437). */
+function ConnectPreviewLine({ preview }: { preview: ConnectPreview }) {
+  const { x: vx, y: vy, zoom } = useViewport();
+  const { fromX, fromY, toX, toY, fromSource, snapped, valid, adaptable, reason } = preview;
+  const dx = Math.abs(toX - fromX);
+  const ctrl = Math.max(dx * 0.5, 50);
+  const c1x = fromSource ? fromX + ctrl : fromX - ctrl;
+  const c2x = fromSource ? toX - ctrl : toX + ctrl;
+  const d = `M ${fromX} ${fromY} C ${c1x} ${fromY}, ${c2x} ${toY}, ${toX} ${toY}`;
+  const color = snapped ? (valid ? "#22c55e" : adaptable ? "#eab308" : "#ef4444") : "#b1b1b7";
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1000 }}>
+      <svg style={{
+        position: "absolute", overflow: "visible", width: 1, height: 1,
+        transform: `translate(${vx}px, ${vy}px) scale(${zoom})`,
+        transformOrigin: "0 0",
+      }}>
+        <path d={d} stroke={color} strokeWidth={2 / zoom} fill="none" />
+        {snapped && (
+          <circle cx={toX} cy={toY} r={4 / zoom} fill={color} opacity={0.6} />
+        )}
+      </svg>
+      {snapped && !valid && reason && (
+        <div
+          role="status"
+          style={{
+            position: "absolute",
+            left: toX * zoom + vx + 12,
+            top: toY * zoom + vy + 12,
+            maxWidth: 280,
+            padding: "4px 8px",
+            borderRadius: 6,
+            fontSize: 12,
+            lineHeight: 1.35,
+            color: "var(--color-text)",
+            background: "var(--color-surface)",
+            border: "1px solid rgba(220, 38, 38, 0.5)",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
+          }}
+        >
+          {reason}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Constant <ReactFlow> props, out here so they keep one identity between renders (#437).
+const SNAP_GRID: [number, number] = [GRID_SIZE, GRID_SIZE];
+const PRO_OPTIONS = { hideAttribution: true };
+const CONNECTION_LINE_STYLE = { opacity: 0 };
+
 /** A stub tag isn't a connection end — both re-route paths refuse a drag holding one. */
 const STUB_TAG_END_MSG = "A stub label isn't a connection end — re-route the device end instead";
 
@@ -575,21 +635,13 @@ function SchematicCanvas() {
   // Set when React Flow accepted the connection itself, so the drag/click end
   // handlers don't hand the same connection to onConnect a second time.
   const connectHandledRef = useRef(false);
-  const [connectPreview, setConnectPreview] = useState<{
-    fromX: number; fromY: number; toX: number; toY: number; fromSource: boolean;
-    snapped: boolean; valid: boolean; adaptable: boolean;
-    /** Why the snapped port refuses the connection — shown beside a red ghost (#439). */
-    reason?: string;
-  } | null>(null);
+  const [connectPreview, setConnectPreview] = useState<ConnectPreview | null>(null);
 
   // Quick-add device dialog state
   const [quickAddPos, setQuickAddPos] = useState<{ x: number; y: number } | null>(null);
   const [showDeviceCreator, setShowDeviceCreator] = useState(false);
   const deviceCreatorPosRef = useRef<{ x: number; y: number } | undefined>(undefined);
   const lastPaneClickRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
-
-  // Viewport transform for rendering flow-space overlays
-  const { x: vx, y: vy, zoom } = useViewport();
 
   // Snap guide lines shown during drag
   const [snapGuides, setSnapGuides] = useState<GuideLine[]>([]);
@@ -1752,6 +1804,91 @@ function SchematicCanvas() {
     [reparentNode, reparentAllDevices, flushPendingSnapshot],
   );
 
+  // These go to <ReactFlow> as props, so they must keep one identity between renders: a new
+  // function or object makes React Flow re-render every device and cable (#437).
+  const onFlowConnect = useCallback((connection: Connection) => {
+    // React Flow validated and accepted this one; the end handlers must not
+    // re-check it once the port is occupied and re-enter the mismatch branch.
+    // connectOrExplain rather than onConnect so a loop back to the same device asks
+    // first (#380).
+    connectHandledRef.current = true;
+    connectOrExplain(connection);
+    clearClickConnect();
+  }, [connectOrExplain, clearClickConnect]);
+
+  const onNodeClick = useCallback((event: React.MouseEvent, node: Node) => {
+    if (!isClickConnectMode.current) return;
+    // A click on a port is React Flow's own — onClickConnectEnd finishes that one.
+    const target = event.target as HTMLElement;
+    if (target.closest('.react-flow__handle')) return;
+
+    // Anything else — a device body, a room, a note — goes through the one snap
+    // rule: the port the ghost is showing wins, and only a click with no port in
+    // range falls back to scanning the clicked device (#366).
+    completeClickConnectAt(event.clientX, event.clientY, node.type === "device" ? node.id : null);
+    clearClickConnect();
+    rfStore.setState({ connectionClickStartHandle: null });
+  }, [completeClickConnectAt, clearClickConnect, rfStore]);
+
+  const onNodeDoubleClick = useCallback((event: React.MouseEvent, node: Node) => {
+    if (node.type !== "room") return;
+    // If double-click landed on the label, let the label's own handler deal with it
+    const target = event.target as HTMLElement;
+    if (target.closest("span, input")) return;
+    const pos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    setQuickAddPos(pos);
+  }, [screenToFlowPosition]);
+
+  const onNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
+    if (node.type === "room") {
+      event.preventDefault();
+      useSchematicStore.setState({
+        roomContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+      });
+    } else if (node.type === "device") {
+      event.preventDefault();
+      useSchematicStore.setState({
+        deviceContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+      });
+    } else if (node.type === "stub-label") {
+      event.preventDefault();
+      useSchematicStore.setState({
+        stubLabelContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+      });
+    } else if (node.type === "text-stub") {
+      event.preventDefault();
+      useSchematicStore.setState({
+        textStubContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+      });
+    } else if (node.type === "note") {
+      // While the note's text is being edited, leave the browser's own menu (spelling, paste).
+      if ((event.target as HTMLElement).closest('[contenteditable="true"]')) return;
+      event.preventDefault();
+      useSchematicStore.setState({
+        noteContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+      });
+    }
+  }, []);
+
+  const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: Edge) => {
+    event.preventDefault();
+    const flowPos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    useSchematicStore.setState({
+      edgeContextMenu: {
+        edgeId: edge.id,
+        screenX: event.clientX,
+        screenY: event.clientY,
+        flowX: flowPos.x,
+        flowY: flowPos.y,
+      },
+    });
+  }, [screenToFlowPosition]);
+
+  const defaultEdgeOptions = useMemo(
+    () => ({ type: "smoothstep", interactionWidth: edgeHitboxSize }),
+    [edgeHitboxSize],
+  );
+
   // Dynamic minZoom: allow zooming out just enough to see all nodes, with padding
   const canvasWidth = useStore((s) => s.width);
   const canvasHeight = useStore((s) => s.height);
@@ -1775,15 +1912,7 @@ function SchematicCanvas() {
       onNodeDrag={onNodeDrag}
       onNodeDragStop={onNodeDragStop}
       onEdgesChange={onEdgesChange}
-      onConnect={(connection) => {
-        // React Flow validated and accepted this one; the end handlers must not
-        // re-check it once the port is occupied and re-enter the mismatch branch.
-        // connectOrExplain rather than onConnect so a loop back to the same device asks
-        // first (#380).
-        connectHandledRef.current = true;
-        connectOrExplain(connection);
-        clearClickConnect();
-      }}
+      onConnect={onFlowConnect}
       onConnectStart={onConnectStart}
       onConnectEnd={onConnectEnd}
       onClickConnectStart={onClickConnectStart}
@@ -1791,57 +1920,9 @@ function SchematicCanvas() {
       onPaneClick={onPaneClick}
       // Locked room context menu is handled by capture-phase listener on rfContainerRef
 
-      onNodeClick={(event, node) => {
-        if (!isClickConnectMode.current) return;
-        // A click on a port is React Flow's own — onClickConnectEnd finishes that one.
-        const target = event.target as HTMLElement;
-        if (target.closest('.react-flow__handle')) return;
-
-        // Anything else — a device body, a room, a note — goes through the one snap
-        // rule: the port the ghost is showing wins, and only a click with no port in
-        // range falls back to scanning the clicked device (#366).
-        completeClickConnectAt(event.clientX, event.clientY, node.type === "device" ? node.id : null);
-        clearClickConnect();
-        rfStore.setState({ connectionClickStartHandle: null });
-      }}
-      onNodeDoubleClick={(event, node) => {
-        if (node.type !== "room") return;
-        // If double-click landed on the label, let the label's own handler deal with it
-        const target = event.target as HTMLElement;
-        if (target.closest("span, input")) return;
-        const pos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-        setQuickAddPos(pos);
-      }}
-      onNodeContextMenu={(event, node) => {
-        if (node.type === "room") {
-          event.preventDefault();
-          useSchematicStore.setState({
-            roomContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
-          });
-        } else if (node.type === "device") {
-          event.preventDefault();
-          useSchematicStore.setState({
-            deviceContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
-          });
-        } else if (node.type === "stub-label") {
-          event.preventDefault();
-          useSchematicStore.setState({
-            stubLabelContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
-          });
-        } else if (node.type === "text-stub") {
-          event.preventDefault();
-          useSchematicStore.setState({
-            textStubContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
-          });
-        } else if (node.type === "note") {
-          // While the note's text is being edited, leave the browser's own menu (spelling, paste).
-          if ((event.target as HTMLElement).closest('[contenteditable="true"]')) return;
-          event.preventDefault();
-          useSchematicStore.setState({
-            noteContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
-          });
-        }
-      }}
+      onNodeClick={onNodeClick}
+      onNodeDoubleClick={onNodeDoubleClick}
+      onNodeContextMenu={onNodeContextMenu}
       onReconnectStart={onReconnectStart}
       onReconnect={onReconnect}
       onReconnectEnd={onReconnectEnd}
@@ -1860,7 +1941,7 @@ function SchematicCanvas() {
       deleteKeyCode={null}
       selectionKeyCode={null}
       multiSelectionKeyCode={null}
-      proOptions={{ hideAttribution: true }}
+      proOptions={PRO_OPTIONS}
       panOnScroll={false}
       zoomOnScroll={false}
       zoomOnDoubleClick={false}
@@ -1870,72 +1951,17 @@ function SchematicCanvas() {
       reconnectRadius={12}
       // Same number the ghost preview snaps at — see connectSnap.ts (#366).
       connectionRadius={CONNECT_SNAP_RADIUS}
-      defaultEdgeOptions={{ type: "smoothstep", interactionWidth: edgeHitboxSize }}
+      defaultEdgeOptions={defaultEdgeOptions}
       connectionLineType={ConnectionLineType.SmoothStep}
-      connectionLineStyle={{ opacity: 0 }}
+      connectionLineStyle={CONNECTION_LINE_STYLE}
       snapToGrid
-      snapGrid={[GRID_SIZE, GRID_SIZE]}
+      snapGrid={SNAP_GRID}
       nodeExtent={undefined}
-      onEdgeContextMenu={(event, edge) => {
-        event.preventDefault();
-        const flowPos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-        useSchematicStore.setState({
-          edgeContextMenu: {
-            edgeId: edge.id,
-            screenX: event.clientX,
-            screenY: event.clientY,
-            flowX: flowPos.x,
-            flowY: flowPos.y,
-          },
-        });
-      }}
+      onEdgeContextMenu={onEdgeContextMenu}
     >
       <ResizeSnapGuides dragGuides={snapGuides} />
       {printView && <PageBoundaryOverlay />}
-      {connectPreview && (() => {
-        const { fromX, fromY, toX, toY, fromSource, snapped, valid, adaptable, reason } = connectPreview;
-        const dx = Math.abs(toX - fromX);
-        const ctrl = Math.max(dx * 0.5, 50);
-        const c1x = fromSource ? fromX + ctrl : fromX - ctrl;
-        const c2x = fromSource ? toX - ctrl : toX + ctrl;
-        const d = `M ${fromX} ${fromY} C ${c1x} ${fromY}, ${c2x} ${toY}, ${toX} ${toY}`;
-        const color = snapped ? (valid ? "#22c55e" : adaptable ? "#eab308" : "#ef4444") : "#b1b1b7";
-        return (
-          <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1000 }}>
-            <svg style={{
-              position: "absolute", overflow: "visible", width: 1, height: 1,
-              transform: `translate(${vx}px, ${vy}px) scale(${zoom})`,
-              transformOrigin: "0 0",
-            }}>
-              <path d={d} stroke={color} strokeWidth={2 / zoom} fill="none" />
-              {snapped && (
-                <circle cx={toX} cy={toY} r={4 / zoom} fill={color} opacity={0.6} />
-              )}
-            </svg>
-            {snapped && !valid && reason && (
-              <div
-                role="status"
-                style={{
-                  position: "absolute",
-                  left: toX * zoom + vx + 12,
-                  top: toY * zoom + vy + 12,
-                  maxWidth: 280,
-                  padding: "4px 8px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                  lineHeight: 1.35,
-                  color: "var(--color-text)",
-                  background: "var(--color-surface)",
-                  border: "1px solid rgba(220, 38, 38, 0.5)",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
-                }}
-              >
-                {reason}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+      {connectPreview && <ConnectPreviewLine preview={connectPreview} />}
       {debugEdges && (
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 flex gap-2">
           <button

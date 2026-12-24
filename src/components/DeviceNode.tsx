@@ -3,6 +3,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { DeviceNode as DeviceNodeType, Port } from "../types";
 import { portSide } from "../types";
 import { useSchematicStore } from "../store";
+import { deviceHandleUse } from "../storeLookups";
 import {
   resolveAuxiliaryLine,
   auxRowHeight,
@@ -102,14 +103,7 @@ function DeviceNodeComponent({ id, data, selected }: NodeProps<DeviceNodeType>) 
     return arr ? arr.sort().join(",") : "";
   });
 
-  const connectedHandleStr = useSchematicStore((s) => {
-    const ids: string[] = [];
-    for (const e of s.edges) {
-      if (e.source === id && e.sourceHandle) ids.push(e.sourceHandle);
-      if (e.target === id && e.targetHandle) ids.push(e.targetHandle);
-    }
-    return ids.sort().join(",");
-  });
+  const connectedHandleStr = useSchematicStore((s) => deviceHandleUse(s.edges, id).handles);
   const connectedHandles = useMemo(
     () => new Set(connectedHandleStr ? connectedHandleStr.split(",") : []),
     [connectedHandleStr],
@@ -129,15 +123,7 @@ function DeviceNodeComponent({ id, data, selected }: NodeProps<DeviceNodeType>) 
   // Reactive signal-type map for edges connected to this node — drives passthrough port
   // color/label when the port inherits its signal type from the connected edge. Serialized
   // as "handleId:signalType" pairs so Zustand's shallow equality catches signal-type edits.
-  const connectedEdgeSignalsStr = useSchematicStore((s) => {
-    const parts: string[] = [];
-    for (const e of s.edges) {
-      if (!e.data?.signalType) continue;
-      if (e.source === id && e.sourceHandle) parts.push(`${e.sourceHandle}:${e.data.signalType}`);
-      if (e.target === id && e.targetHandle) parts.push(`${e.targetHandle}:${e.data.signalType}`);
-    }
-    return parts.sort().join(",");
-  });
+  const connectedEdgeSignalsStr = useSchematicStore((s) => deviceHandleUse(s.edges, id).signals);
   const signalByHandle = useMemo<Map<string, string>>(() => {
     const m = new Map<string, string>();
     if (!connectedEdgeSignalsStr) return m;

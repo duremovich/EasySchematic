@@ -1,10 +1,12 @@
 import { memo, useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   BaseEdge,
-  EdgeLabelRenderer,
+  useStore,
   type EdgeProps,
 } from "@xyflow/react";
 import { useSchematicStore } from "../store";
+import { edgesById, nodesById } from "../storeLookups";
 import { LINE_STYLE_DASHARRAY, type ConnectionEdge, type LineStyle } from "../types";
 import { usbcPowerShortfallW } from "../connectorTypes";
 import { resolvePort } from "../packList";
@@ -15,6 +17,24 @@ import { isBuiltinSignal, isKnownSignal, signalCssColor } from "../typeRegistry"
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
 import { DEFAULT_LINE_WIDTH, effectiveLineWidth } from "../lineWidth";
 import { enterStubLink, leaveStubLink, useStubHover } from "../stubHover";
+
+let labelLayer: { flow: HTMLElement; el: Element } | null = null;
+
+/** The div React Flow puts cable labels in, found once and shared (#437). */
+function labelLayerOf(flow: HTMLElement | null): Element | null {
+  if (!flow) return null;
+  if (labelLayer?.flow === flow && labelLayer.el.isConnected) return labelLayer.el;
+  const el = flow.querySelector(".react-flow__edgelabel-renderer");
+  labelLayer = el && { flow, el };
+  return el;
+}
+
+/** React Flow's EdgeLabelRenderer, minus its querySelector per cable on every React Flow
+ *  store update: that walks the whole cable layer each time (#437). */
+function EdgeLabelLayer({ children }: { children: React.ReactNode }) {
+  const layer = useStore((s) => labelLayerOf(s.domNode));
+  return layer ? createPortal(children, layer) : null;
+}
 
 function OffsetEdgeComponent({
   id,
@@ -35,7 +55,7 @@ function OffsetEdgeComponent({
   const registryVersion = useTypeRegistryVersion();
   const liveStroke = useSchematicStore((s) => {
     void registryVersion;
-    const d = s.edges.find((e) => e.id === id)?.data;
+    const d = edgesById(s.edges).get(id)?.data;
     const sig = d?.signalType;
     if (!sig || d.directAttach || d.color || isBuiltinSignal(sig) || !isKnownSignal(sig)) return undefined;
     return signalCssColor(sig);
@@ -98,7 +118,7 @@ function OffsetEdgeComponent({
 
   // Read connector mismatch flag (stable primitive selector)
   const connectorMismatch = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.connectorMismatch === true;
   });
 
@@ -106,10 +126,10 @@ function OffsetEdgeComponent({
   // edited after the connection exists, so it can't be a flag frozen at creation time).
   // Returns the deficit in watts, or null when adequately supplied / not applicable.
   const usbcShortfall = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     if (!edge) return null;
     const portFor = (nodeId: string, handle: string | null | undefined) =>
-      resolvePort(s.nodes.find((n) => n.id === nodeId), handle);
+      resolvePort(nodesById(s.nodes).get(nodeId), handle);
     return usbcPowerShortfallW(
       portFor(edge.source, edge.sourceHandle),
       portFor(edge.target, edge.targetHandle),
@@ -121,7 +141,7 @@ function OffsetEdgeComponent({
 
   // Check if this edge is the primary half of a virtual pair (target is a hidden adapter)
   const isVirtualPrimary = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge ? s.hiddenAdapterNodeIds.has(edge.target) : false;
   });
 
@@ -134,28 +154,28 @@ function OffsetEdgeComponent({
 
   // Read allow incompatible override (stable primitive selector)
   const allowIncompatible = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.allowIncompatible === true;
   });
 
   // Read direct-attach flag (edge represents physical plug-in, not a cable)
   const directAttach = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.directAttach === true;
   });
 
   // Read user-defined connection label (stable primitive selector)
   const edgeLabel = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return (edge?.data?.label as string) ?? "";
   });
   // Per-end label overrides (#114)
   const edgeSourceLabel = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return (edge?.data?.sourceLabel as string) ?? "";
   });
   const edgeTargetLabel = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return (edge?.data?.targetLabel as string) ?? "";
   });
 
@@ -167,19 +187,19 @@ function OffsetEdgeComponent({
   const globalCableIdLabelMode = useSchematicStore((s) => s.cableIdLabelMode);
   const cableId = useSchematicStore((s) => s.cableIdMap[id] ?? "");
   const hideCableId = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.hideCableId === true || edge?.data?.hideLabel === true;
   });
   const edgeCableIdGap = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.cableIdGap as number | undefined;
   });
   const edgeCableIdMidOffset = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.cableIdMidOffset as number | undefined;
   });
   const edgeCableIdLabelMode = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return edge?.data?.cableIdLabelMode as "endpoint" | "midpoint" | undefined;
   });
 
@@ -188,10 +208,10 @@ function OffsetEdgeComponent({
   // Empty when the toggle is off, on direct-attach edges, or when nothing is known.
   const cableLengthLabel = useSchematicStore((s) => {
     if (!s.showCableLengthLabels) return "";
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     if (!edge || edge.data?.directAttach) return "";
-    const srcNode = s.nodes.find((n) => n.id === edge.source);
-    const tgtNode = s.nodes.find((n) => n.id === edge.target);
+    const srcNode = nodesById(s.nodes).get(edge.source);
+    const tgtNode = nodesById(s.nodes).get(edge.target);
     const computed = computeEdgeLengthEstimate(
       srcNode?.parentId,
       tgtNode?.parentId,
@@ -206,14 +226,14 @@ function OffsetEdgeComponent({
   // itself already identifies the connection there; printing the cable ID at both the
   // device port AND the stub label would yield 4 IDs per logical cable instead of 2.
   const sourceIsStub = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     if (!edge) return false;
-    return s.nodes.find((n) => n.id === edge.source)?.type === "stub-label";
+    return nodesById(s.nodes).get(edge.source)?.type === "stub-label";
   });
   const targetIsStub = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     if (!edge) return false;
-    return s.nodes.find((n) => n.id === edge.target)?.type === "stub-label";
+    return nodesById(s.nodes).get(edge.target)?.type === "stub-label";
   });
 
   // Effective line style: per-connection override > per-signal-type default > solid.
@@ -240,7 +260,7 @@ function OffsetEdgeComponent({
 
   // Read manual waypoints directly (serialized for stable selector)
   const manualWpStr = useSchematicStore((s) => {
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     if (!edge?.data?.manualWaypoints?.length) return "";
     return edge.data.manualWaypoints.map((p) => `${p.x},${p.y}`).join("|");
   });
@@ -259,7 +279,7 @@ function OffsetEdgeComponent({
   // one hint-eligible cable pays for the lookup.
   const hintCableHasOwnWaypoints = useSchematicStore((s) => {
     if (soleSelectedCableId(s.nodes, s.edges) !== id) return false;
-    const edge = s.edges.find((e) => e.id === id);
+    const edge = edgesById(s.edges).get(id);
     return !!(
       edge?.data?.manualWaypoints?.length ||
       edge?.data?.stubSourceWaypoints?.length ||
@@ -746,17 +766,17 @@ function OffsetEdgeComponent({
     </div>
   ) : null;
 
-  // All labels + reconnect visuals rendered via EdgeLabelRenderer (HTML layer above all SVG edges)
+  // All labels + reconnect visuals rendered via EdgeLabelLayer (HTML layer above all SVG edges)
   const hasPortalContent = customLabels || cableIdLabels || reconnectVisuals || usbcWarningBadge || cableLengthBadge || pathEditHint;
   const edgeLabelsPortal = hasPortalContent ? (
-    <EdgeLabelRenderer>
+    <EdgeLabelLayer>
       {cableIdLabels}
       {customLabels}
       {cableLengthBadge}
       {usbcWarningBadge}
       {reconnectVisuals}
       {pathEditHint}
-    </EdgeLabelRenderer>
+    </EdgeLabelLayer>
   ) : null;
 
   // Log routing data when debug mode is active
