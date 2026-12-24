@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { useSchematicStore } from "../store";
+import { GRID_SIZE, useSchematicStore } from "../store";
 import type { AnnotationData, AnnotationNode } from "../types";
+import { annotationSize, parseShapeSize } from "../annotationSize";
 
 const SHAPES: Array<{ value: AnnotationData["shape"]; label: string }> = [
   { value: "rectangle", label: "Rectangle" },
@@ -67,6 +68,8 @@ export default function AnnotationEditor() {
   const [fillHex, setFillHex] = useState("#3b82f6");
   const [fillOpacity, setFillOpacity] = useState(15);
   const [borderColor, setBorderColor] = useState("#3b82f6");
+  const [width, setWidth] = useState("");
+  const [height, setHeight] = useState("");
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -79,13 +82,23 @@ export default function AnnotationEditor() {
     setFillHex(parsed.hex);
     setFillOpacity(parsed.opacity);
     setBorderColor(d.borderColor ?? "#3b82f6");
+    const size = annotationSize(node);
+    setWidth(String(size.width));
+    setHeight(String(size.height));
   }, [node]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const close = useCallback(() => setEditingNodeId(null), [setEditingNodeId]);
 
+  const size = parseShapeSize(width, height);
+
   const handleSave = useCallback(() => {
-    if (!editingNodeId) return;
+    if (!editingNodeId || !node) return;
+    const size = parseShapeSize(width, height);
+    if ("error" in size) return;
+    // Untouched numbers leave the size alone: what the fields show is rounded.
+    const shown = annotationSize(node);
+    const resized = size.width !== shown.width || size.height !== shown.height;
     const color = fillOpacity === 0 ? undefined : buildRgba(fillHex, fillOpacity);
     updateAnnotation(editingNodeId, {
       label: label.trim() || undefined,
@@ -93,9 +106,9 @@ export default function AnnotationEditor() {
       fontSize,
       color,
       borderColor,
-    });
+    }, resized ? size : undefined);
     close();
-  }, [editingNodeId, label, shape, fontSize, fillHex, fillOpacity, borderColor, updateAnnotation, close]);
+  }, [editingNodeId, node, width, height, label, shape, fontSize, fillHex, fillOpacity, borderColor, updateAnnotation, close]);
 
   if (!editingNodeId || !node) return null;
 
@@ -167,6 +180,37 @@ export default function AnnotationEditor() {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Size */}
+          <div>
+            <label className="block text-[10px] uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
+              Size (px)
+            </label>
+            <div className="flex items-center gap-2">
+              {([["Width", width, setWidth], ["Height", height, setHeight]] as const).map(([name, value, setValue]) => (
+                <label key={name} className="flex items-center gap-1.5 text-xs text-[var(--color-text)]">
+                  {name}
+                  <input
+                    type="number"
+                    step="any"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") handleSave(); }}
+                    aria-label={`${name} in pixels`}
+                    aria-invalid={"error" in size}
+                    className="w-20 bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-2 py-1.5 text-xs text-right text-[var(--color-text-heading)] outline-none focus:border-blue-500"
+                  />
+                </label>
+              ))}
+            </div>
+            {"error" in size ? (
+              <p role="alert" className="mt-1 text-[10px] text-red-600">{size.error}</p>
+            ) : (
+              <p className="mt-1 text-[10px] text-[var(--color-text-muted)]">
+                Canvas pixels: one grid square is {GRID_SIZE} px, and 96 px prints as 1 inch at 100%.
+              </p>
+            )}
           </div>
 
           {/* Fill Color */}
@@ -256,7 +300,8 @@ export default function AnnotationEditor() {
           </button>
           <button
             onClick={handleSave}
-            className="px-3 py-1.5 text-xs rounded border border-blue-400 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer transition-colors"
+            disabled={"error" in size}
+            className="px-3 py-1.5 text-xs rounded border border-blue-400 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-default"
           >
             Save
           </button>

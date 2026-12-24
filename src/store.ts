@@ -66,6 +66,7 @@ import {
 import { pairKey } from "./roomDistance";
 import type { Orientation } from "./printConfig";
 import { computeAlignment, resolveAlignmentOverlaps, type AlignOperation } from "./alignUtils";
+import { moveNoteLayers, noteLayerCables, type NoteLayerMove } from "./noteLayers";
 import { CURRENT_SCHEMA_VERSION, STUB_LABEL_Z_INDEX, migrateSchematic } from "./migrations";
 import { healStaleWaypoints } from "./waypointHealing";
 import { newBundleId, gcBundles, reconcileBundleJunctions, bundleJunctionsFor, splitMemberWaypoints } from "./bundles";
@@ -556,11 +557,14 @@ interface SchematicState {
   addRoom: (label: string, position: { x: number; y: number }, size?: { width: number; height: number }, options?: { hold?: HoldInRoom }) => void;
   updateRoomLabel: (nodeId: string, label: string) => void;
   updateRoom: (nodeId: string, data: import("./types").RoomData) => void;
-  updateAnnotation: (nodeId: string, data: Partial<import("./types").AnnotationData>) => void;
+  /** `size` (px) resizes the shape from its top-left corner in the same undo step (#496). */
+  updateAnnotation: (nodeId: string, data: Partial<import("./types").AnnotationData>, size?: { width: number; height: number }) => void;
   toggleRoomLock: (nodeId: string) => void;
   toggleEquipmentRack: (nodeId: string) => void;
   addNote: (position: { x: number; y: number }) => void;
   updateNoteHtml: (nodeId: string, html: string) => void;
+  /** Move notes in the layer order (#495), as one undo step; a move that changes nothing adds none. */
+  moveNotesInLayers: (nodeIds: string[], move: NoteLayerMove) => void;
   reparentNode: (nodeId: string, absolutePosition: { x: number; y: number }, options?: { skipUndo?: boolean }) => void;
   /** Place a device inside a specific room (set parentId) by routing through
    *  reparentNode, so parentId stays consistent with geometry. Atomic: if the
@@ -661,6 +665,7 @@ interface SchematicState {
   roomContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   stubLabelContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   textStubContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
+  noteContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   portContextMenu: { nodeId: string; portId: string; screenX: number; screenY: number } | null;
 
   // Centralized edge routing
@@ -2647,6 +2652,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   roomContextMenu: null,
   stubLabelContextMenu: null,
   textStubContextMenu: null,
+  noteContextMenu: null,
   portContextMenu: null,
   autoRoute: true,
   _edgeWaypointStash: null,
@@ -4914,13 +4920,15 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     get().saveToLocalStorage();
   },
 
-  updateAnnotation: (nodeId, data) => {
+  updateAnnotation: (nodeId, data, size) => {
     const state = get();
     pushUndo({ nodes: state.nodes, edges: state.edges });
     set({
       nodes: state.nodes.map((n) => {
         if (n.id !== nodeId || n.type !== "annotation") return n;
-        return { ...n, data: { ...n.data, ...data } } as SchematicNode;
+        // width/height are what a drag-resize writes, and they win over the style the shape
+        // was created with.
+        return { ...n, ...(size ? { ...size, measured: size } : {}), data: { ...n.data, ...data } } as SchematicNode;
       }),
     });
     get().saveToLocalStorage();
@@ -4990,6 +4998,15 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
           : n,
       ),
     });
+    get().saveToLocalStorage();
+  },
+
+  moveNotesInLayers: (nodeIds, move) => {
+    const state = get();
+    const nodes = moveNoteLayers(state.nodes, new Set(nodeIds), move, noteLayerCables(state));
+    if (!nodes) return;
+    pushUndo({ nodes: state.nodes, edges: state.edges });
+    set({ nodes });
     get().saveToLocalStorage();
   },
 

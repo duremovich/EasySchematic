@@ -389,6 +389,8 @@ export interface RoomData {
   isEquipmentRack?: boolean;
   linkedRackPageId?: string;
   linkedRackId?: string;
+  /** Fill opacity in percent, 0 to 100 (#497). Unset keeps the standard tint (see roomFill.ts). */
+  fillOpacity?: number;
 }
 
 export type RoomNode = Node<RoomData, "room">;
@@ -399,6 +401,8 @@ export interface NoteData {
   html: string;
   /** Background color for the note card (#P3-013). Defaults to the standard yellow note style. */
   color?: string;
+  /** Layer order (#495): behind cables, or in front of everything. Unset is level with devices. */
+  layer?: "back" | "front";
 }
 
 export type NoteNode = Node<NoteData, "note">;

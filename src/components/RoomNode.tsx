@@ -4,6 +4,8 @@ import type { RoomNode as RoomNodeType, SchematicNode } from "../types";
 import { useSchematicStore } from "../store";
 import { computeResizeSnap } from "../snapUtils";
 import { useDisplayLabel } from "../labelCaseUtils";
+import { roomNameBackdrop, roomFillCss, roomLabelColor } from "../roomFill";
+import { useCanvasBackdrop } from "../hooks/useCanvasBackdrop";
 
 function RackIcon() {
   return (
@@ -88,10 +90,11 @@ function RoomNodeComponent({ id, data, selected }: NodeProps<RoomNodeType>) {
   const isRack = data.isEquipmentRack ?? false;
   const borderStyleVal = isRack ? "solid" : (data.borderStyle ?? (isSubroom ? "solid" : "dashed"));
   const borderColorVal = selected ? undefined : data.borderColor;
-  const bgColor = data.color;
-  // Subrooms use a slightly more opaque background so they read as distinct zones
-  const bgAlpha = isSubroom ? "33" : "1a"; // 20% vs 10% opacity
   const fontSize = data.labelSize ?? 12;
+  const canvas = useCanvasBackdrop();
+  // What shows through the fill. Only needed to judge the name against an opacity
+  // chosen for this room or one around it.
+  const backdrop = useSchematicStore((s) => data.fillOpacity === undefined && !isSubroom ? null : roomNameBackdrop(id, s.nodes, canvas));
 
   return (
     <>
@@ -112,13 +115,7 @@ function RoomNodeComponent({ id, data, selected }: NodeProps<RoomNodeType>) {
           pointerEvents: "none",
           borderStyle: borderStyleVal,
           ...(!selected ? { borderColor: borderColorVal || (isRack ? "#6b7280" : "var(--color-border)") } : {}),
-          backgroundColor: bgColor
-            ? `${bgColor}${bgAlpha}`
-            : isRack
-            ? "rgba(55,65,81,0.12)"
-            : selected
-            ? "rgba(239,246,255,0.3)"
-            : "rgba(var(--color-surface-rgb, 245,245,245),0.3)",
+          backgroundColor: roomFillCss(data, isSubroom, !!selected),
         }}
       >
         <div
@@ -151,7 +148,7 @@ function RoomNodeComponent({ id, data, selected }: NodeProps<RoomNodeType>) {
           ) : (
             <span
               className="font-semibold tracking-wide cursor-text select-none flex items-center gap-1"
-              style={{ fontSize, color: borderColorVal || (isRack ? "#374151" : "var(--color-text-muted)") }}
+              style={{ fontSize, color: borderColorVal || roomLabelColor(data, isSubroom, isRack ? "#374151" : "var(--color-text-muted)", backdrop, canvas) }}
               onDoubleClick={() => { setValue(data.label); setEditing(true); }}
             >
               {isRack && <RackIcon />}

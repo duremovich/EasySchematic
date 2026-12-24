@@ -196,14 +196,14 @@ export default function PageTabs() {
             {isPrintSheet ? "📄 " : isPatchBay ? "🔌 " : ""}{menuPage.label}
           </div>
           <button
-            className="w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+            className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
             onClick={handleRename}
           >
             Rename
           </button>
           {!isPatchBay && (
             <button
-              className="w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+              className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
               onClick={handleDuplicate}
             >
               Duplicate
@@ -211,7 +211,7 @@ export default function PageTabs() {
           )}
           <div className="border-t border-gray-100 my-1" />
           <button
-            className="w-full text-left px-3 py-1.5 text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+            className="block w-full text-left px-3 py-1.5 text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer"
             onClick={handleDelete}
           >
             Delete

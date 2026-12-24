@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { NodeResizer, useReactFlow, type NodeProps } from "@xyflow/react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { EdgeLabelRenderer, NodeResizer, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { NoteNode as NoteNodeType } from "../types";
 import { useSchematicStore } from "../store";
 import { sanitizeNoteHtml } from "../sanitizeHtml";
@@ -30,7 +30,20 @@ const COLOR_PRESETS: Array<{ value: string; label: string }> = [
   { value: "#e5e7eb", label: "Gray" },
 ];
 
-function NoteNodeComponent({ id, data, selected }: NodeProps<NoteNodeType>) {
+/** Puts the controls of a note that sits behind the cables (#495) in the layer above them,
+ *  over the same spot, so they can still be reached. */
+function AboveCables({ active, x, y, width, children }: { active: boolean; x: number; y: number; width?: number; children: ReactNode }) {
+  if (!active) return children;
+  return (
+    <EdgeLabelRenderer>
+      <div className="nopan absolute top-0 left-0 h-0 pointer-events-none" style={{ width, transform: `translate(${x}px, ${y}px)` }}>
+        <div className="pointer-events-auto">{children}</div>
+      </div>
+    </EdgeLabelRenderer>
+  );
+}
+
+function NoteNodeComponent({ id, data, selected, positionAbsoluteX, positionAbsoluteY, width }: NodeProps<NoteNodeType>) {
   const updateNoteHtml = useSchematicStore((s) => s.updateNoteHtml);
   const pushSnapshot = useSchematicStore((s) => s.pushSnapshot);
   const { updateNodeData } = useReactFlow();
@@ -198,6 +211,7 @@ function NoteNodeComponent({ id, data, selected }: NodeProps<NoteNodeType>) {
             AnnotationEditor's fill-color control: preset swatches plus a free
             color input. Rendered as a small popover anchored to the note. */}
         {selected && !editing && (
+          <AboveCables active={data.layer === "back"} x={positionAbsoluteX} y={positionAbsoluteY} width={width}>
           <div className="nodrag absolute -top-2 right-1 z-10">
             <button
               onMouseDown={(e) => {
@@ -250,6 +264,7 @@ function NoteNodeComponent({ id, data, selected }: NodeProps<NoteNodeType>) {
               </div>
             )}
           </div>
+          </AboveCables>
         )}
         {/* Editable content area */}
         <div

@@ -24,6 +24,7 @@ import {
   rowsInSlot,
 } from "../auxiliaryData";
 import { transformLabelNow } from "../labelCaseUtils";
+import { roomDxfFill, roomDxfLabelColor } from "../roomFill";
 import { estimateDeviceWidth } from "../deviceWidth";
 import {
   DEVICE_LABEL_LINE_PX,
@@ -142,8 +143,9 @@ export function emitRoom(
   const rect = toDxfRect(ax, ay, w, h);
 
   // Fill (tinted)
-  if (data.color) {
-    const tinted = tintToWhite(data.color, 0.85);
+  const fill = roomDxfFill(data, !!node.parentId);
+  if (fill) {
+    const tinted = tintToWhite(fill.color, 1 - fill.strength);
     const tc = hexToTrueColor(tinted);
     writer.addSolidFillRect(CANONICAL_LAYERS.ROOMS_FILL, rect.x, rect.y, rect.w, rect.h, {
       trueColor: tc,
@@ -169,6 +171,14 @@ export function emitRoom(
   // made "As-typed" a lie for rooms and left them looking unlike every other label.
   if (data.label) {
     const labelSize = data.labelSize ?? 14;
+    const rooms = [data];
+    for (let id = node.parentId; id;) {
+      const around = rfInstance.getInternalNode(id);
+      if (around?.type !== "room") break;
+      rooms.push(around.data as RoomData);
+      id = around.parentId;
+    }
+    const labelHex = roomDxfLabelColor(rooms, borderHex);
     const heightIn = cssFontPxToDxfHeight(labelSize);
     writer.addText(
       CANONICAL_LAYERS.LABELS,
@@ -178,7 +188,7 @@ export function emitRoom(
       {
         height: heightIn,
         align: "left",
-        style: borderHex ? { trueColor: hexToTrueColor(borderHex) } : { ...INK },
+        style: labelHex ? { trueColor: hexToTrueColor(labelHex) } : { ...INK },
       },
     );
   }

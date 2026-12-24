@@ -1584,7 +1584,7 @@ function HeaderPreviewGrid({
 function ContextMenuItem({ label, onClick, disabled }: { label: string; onClick?: () => void; disabled?: boolean }) {
   return (
     <button
-      className={`w-full text-left px-3 py-1 text-xs cursor-pointer ${
+      className={`block w-full text-left px-3 py-1 text-xs cursor-pointer ${
         disabled ? "text-gray-300 cursor-default" : "text-gray-700 hover:bg-gray-100"
       }`}
       onClick={disabled ? undefined : onClick}

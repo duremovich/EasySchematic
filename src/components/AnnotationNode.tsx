@@ -3,6 +3,7 @@ import { NodeResizer, type NodeProps } from "@xyflow/react";
 import type { AnnotationData } from "../types";
 import { useSchematicStore } from "../store";
 import { contrastingTextColor } from "../colorContrast";
+import { MIN_SHAPE_HEIGHT, MIN_SHAPE_WIDTH } from "../annotationSize";
 import { useCanvasBackdrop } from "../hooks/useCanvasBackdrop";
 
 function AnnotationNode({ id, data, selected }: NodeProps) {
@@ -51,7 +52,7 @@ function AnnotationNode({ id, data, selected }: NodeProps) {
   if (shape === "diamond" || shape === "triangle") {
     return (
       <>
-        <NodeResizer isVisible={!!selected} minWidth={60} minHeight={40} />
+        <NodeResizer isVisible={!!selected} minWidth={MIN_SHAPE_WIDTH} minHeight={MIN_SHAPE_HEIGHT} />
         <div
           style={{ position: "relative", width: "100%", height: "100%" }}
           onDoubleClick={handleDoubleClick}
@@ -81,7 +82,7 @@ function AnnotationNode({ id, data, selected }: NodeProps) {
 
   return (
     <>
-      <NodeResizer isVisible={!!selected} minWidth={60} minHeight={40} />
+      <NodeResizer isVisible={!!selected} minWidth={MIN_SHAPE_WIDTH} minHeight={MIN_SHAPE_HEIGHT} />
       <div
         style={{
           width: "100%",

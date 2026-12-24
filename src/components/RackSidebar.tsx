@@ -149,7 +149,7 @@ export default function RackSidebar({ page }: RackSidebarProps) {
                           {otherElevationPages.map((p) => (
                             <button
                               key={p.id}
-                              className="w-full text-left px-3 py-1 text-xs text-neutral-700 hover:bg-blue-50 hover:text-blue-700"
+                              className="block w-full text-left px-3 py-1 text-xs text-neutral-700 hover:bg-blue-50 hover:text-blue-700"
                               onClick={() => { moveRackToPage(page.id, rack.id, p.id); setMoveMenuRackId(null); }}
                             >
                               {p.label}

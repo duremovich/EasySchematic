@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo } from "react";
 import { useSchematicStore } from "../store";
 import { DEFAULT_DISTANCE_SETTINGS } from "../types";
 import type { DistanceSettings, RackElevationPage, RoomData, RoomNode, SchematicNode } from "../types";
+import { defaultRoomFillOpacity } from "../roomFill";
 import { getTopLevelRoomId, isTopLevelRoom, listTopLevelRooms, pairKey } from "../roomDistance";
 
 const BORDER_STYLES: { value: RoomData["borderStyle"]; label: string }[] = [
@@ -33,6 +34,7 @@ export default function RoomEditor() {
 
   const [label, setLabel] = useState("");
   const [color, setColor] = useState("");
+  const [fillOpacity, setFillOpacity] = useState<number | undefined>(undefined);
   const [borderColor, setBorderColor] = useState("");
   const [borderStyle, setBorderStyle] = useState<RoomData["borderStyle"]>("dashed");
   const [labelSize, setLabelSize] = useState(12);
@@ -50,6 +52,7 @@ export default function RoomEditor() {
     if (!node) return;
     setLabel(node.data.label);
     setColor(node.data.color ?? "");
+    setFillOpacity(node.data.fillOpacity);
     setBorderColor(node.data.borderColor ?? "");
     setBorderStyle(node.data.borderStyle ?? "dashed");
     setLabelSize(node.data.labelSize ?? 12);
@@ -69,6 +72,7 @@ export default function RoomEditor() {
     const data: RoomData = {
       label: label.trim() || "Room",
       ...(color ? { color } : {}),
+      ...(fillOpacity !== undefined ? { fillOpacity } : {}),
       ...(borderColor ? { borderColor } : {}),
       ...(borderStyle && borderStyle !== "dashed" ? { borderStyle } : {}),
       ...(labelSize !== 12 ? { labelSize } : {}),
@@ -77,9 +81,11 @@ export default function RoomEditor() {
     };
     updateRoom(editingNodeId, data);
     close();
-  }, [editingNodeId, label, color, borderColor, borderStyle, labelSize, isEquipmentRack, linkedRackPageId, linkedRackId, updateRoom, close]);
+  }, [editingNodeId, label, color, fillOpacity, borderColor, borderStyle, labelSize, isEquipmentRack, linkedRackPageId, linkedRackId, updateRoom, close]);
 
   if (!editingNodeId || !node) return null;
+
+  const shownOpacity = fillOpacity ?? defaultRoomFillOpacity({ color, isEquipmentRack }, !!node.parentId);
 
   return (
     <div
@@ -229,6 +235,27 @@ export default function RoomEditor() {
                 className="w-5 h-5 cursor-pointer border-0 p-0"
                 title="Custom color"
               />
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-[10px] text-[var(--color-text-muted)]">Opacity</span>
+              <input
+                type="range"
+                min={0} max={100} step={1}
+                value={shownOpacity}
+                onChange={(e) => setFillOpacity(Number(e.target.value))}
+                aria-label="Background opacity"
+                title={node.parentId ? "A strong fill on a room inside another room hides cables that pass behind it" : undefined}
+                className="flex-1 h-1.5 cursor-pointer accent-blue-500"
+              />
+              <span className="text-[10px] text-[var(--color-text-muted)] w-8 text-right">{shownOpacity}%</span>
+              <button
+                onClick={() => setFillOpacity(undefined)}
+                disabled={fillOpacity === undefined}
+                className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text-heading)] cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                title="Use the standard opacity"
+              >
+                Default
+              </button>
             </div>
           </div>
 

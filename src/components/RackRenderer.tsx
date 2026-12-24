@@ -1283,7 +1283,7 @@ function SlotMenu({
         </button>
         <div className="border-t border-neutral-100 my-0.5" />
         <button
-          className="w-full text-left px-3 hover:bg-neutral-100"
+          className="block w-full text-left px-3 hover:bg-neutral-100"
           style={{ height: ITEM_H }}
           onMouseEnter={() => { setExpandedTop(null); setExpandedType(null); }}
           onClick={() => { onEditRack(menu.rackId); onClose(); }}
@@ -1291,7 +1291,7 @@ function SlotMenu({
           Edit Rack…
         </button>
         <button
-          className="w-full text-left px-3 hover:bg-neutral-100 text-red-600"
+          className="block w-full text-left px-3 hover:bg-neutral-100 text-red-600"
           style={{ height: ITEM_H }}
           onMouseEnter={() => { setExpandedTop(null); setExpandedType(null); }}
           onClick={() => { onDeleteRack(menu.rackId); onClose(); }}
@@ -1334,7 +1334,7 @@ function SlotMenu({
             {ACCESSORY_HEIGHTS.map((h) => (
               <button
                 key={h}
-                className="w-full text-left px-3 hover:bg-neutral-100"
+                className="block w-full text-left px-3 hover:bg-neutral-100"
                 style={{ height: ITEM_H }}
                 onClick={() => { onAdd(menu.rackId, menu.uPosition, expandedType, h); onClose(); }}
               >
@@ -2346,7 +2346,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
           />
           {showFacePlateDetail && (
             <button
-              className="w-full text-left px-3 py-1.5 hover:bg-neutral-100"
+              className="block w-full text-left px-3 py-1.5 hover:bg-neutral-100"
               onClick={() => {
                 setFacePlateTarget({ nodeId: rackContextMenu.placement.deviceNodeId, deviceData: rackContextMenu.deviceData });
                 setRackContextMenu(null);
@@ -2356,7 +2356,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
             </button>
           )}
           <button
-            className="w-full text-left px-3 py-1.5 hover:bg-neutral-100"
+            className="block w-full text-left px-3 py-1.5 hover:bg-neutral-100"
             onClick={() => {
               setEditingNodeId(rackContextMenu.placement.deviceNodeId);
               setRackContextMenu(null);
@@ -2366,7 +2366,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
           </button>
           <div className="border-t border-neutral-100 my-0.5" />
           <button
-            className="w-full text-left px-3 py-1.5 hover:bg-neutral-100 text-red-600"
+            className="block w-full text-left px-3 py-1.5 hover:bg-neutral-100 text-red-600"
             onClick={() => {
               removeRackPlacement(page.id, rackContextMenu.placement.id);
               setRackContextMenu(null);
@@ -2480,7 +2480,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
             {shelfOccupantMenu.deviceData.label}
           </div>
           <button
-            className="w-full text-left px-3 py-1.5 hover:bg-neutral-100"
+            className="block w-full text-left px-3 py-1.5 hover:bg-neutral-100"
             onClick={() => {
               const cur = !!shelfOccupantMenu.placement.rotated;
               updateRackPlacement(page.id, shelfOccupantMenu.placement.id, { rotated: !cur });
@@ -2490,7 +2490,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
             {shelfOccupantMenu.placement.rotated ? "Lay flat" : "Rotate (lay on side)"}
           </button>
           <button
-            className="w-full text-left px-3 py-1.5 hover:bg-neutral-100"
+            className="block w-full text-left px-3 py-1.5 hover:bg-neutral-100"
             onClick={() => {
               setEditingNodeId(shelfOccupantMenu.placement.deviceNodeId);
               setShelfOccupantMenu(null);
@@ -2500,7 +2500,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
           </button>
           <div className="border-t border-neutral-100 my-0.5" />
           <button
-            className="w-full text-left px-3 py-1.5 hover:bg-neutral-100 text-red-600"
+            className="block w-full text-left px-3 py-1.5 hover:bg-neutral-100 text-red-600"
             onClick={() => {
               removeRackPlacement(page.id, shelfOccupantMenu.placement.id);
               setShelfOccupantMenu(null);

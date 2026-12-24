@@ -11,6 +11,7 @@ import {
   SelectionMode,
   useNodesInitialized,
   useReactFlow,
+  useStore,
   useStoreApi,
   useUpdateNodeInternals,
   useViewport,
@@ -54,6 +55,7 @@ import RoomContextMenu from "./components/RoomContextMenu";
 import DeviceContextMenu from "./components/DeviceContextMenu";
 import StubLabelContextMenu from "./components/StubLabelContextMenu";
 import TextStubContextMenu from "./components/TextStubContextMenu";
+import NoteContextMenu from "./components/NoteContextMenu";
 import RoomEditor from "./components/RoomEditor";
 import AnnotationEditor from "./components/AnnotationEditor";
 import QuickAddDevice from "./components/QuickAddDevice";
@@ -66,6 +68,8 @@ import PrintSheetPage from "./components/PrintSheetPage";
 import { computeSnap, enforceMinSpacing, detectOverlap, speculativeReparent, parentOffsetFromMap, snapParentedRestPosition, snapGroupRestPositions, settleTagsAfterMove, type GuideLine } from "./snapUtils";
 import type { ConnectionEdge, DeviceData, DeviceTemplate, SchematicFile, SchematicNode, StubLabelData, TextStubData } from "./types";
 import { findAdaptersForSignalBridge, findAdaptersForConnectorBridge, areConnectorsCompatible } from "./connectorTypes";
+import { minZoomToFit } from "./fitZoom";
+import { withNoteLayers } from "./noteLayers";
 import { findPortByHandle } from "./portHandles";
 import {
   CONNECT_SNAP_RADIUS,
@@ -782,7 +786,7 @@ function SchematicCanvas() {
       // If ctrlKey is set but the physical key isn't held, it's a pinch — always zoom.
       if (cfg.trackpadEnabled && e.ctrlKey && !ctrlHeldRef.current) {
         const factor = 1 - e.deltaY * 0.01 * cfg.zoomSpeed;
-        const newZoom = Math.min(8, Math.max(0.05, vp.zoom * factor));
+        const newZoom = Math.min(8, Math.max(Math.min(0.05, vp.zoom), vp.zoom * factor));
         const rect = el.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
@@ -812,7 +816,7 @@ function SchematicCanvas() {
 
       if (action === "zoom") {
         const factor = 1 - delta * 0.001 * cfg.zoomSpeed;
-        const newZoom = Math.min(8, Math.max(0.05, vp.zoom * factor));
+        const newZoom = Math.min(8, Math.max(Math.min(0.05, vp.zoom), vp.zoom * factor));
         const rect = el.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
@@ -1749,27 +1753,10 @@ function SchematicCanvas() {
   );
 
   // Dynamic minZoom: allow zooming out just enough to see all nodes, with padding
-  const minZoom = useMemo(() => {
-    if (nodes.length === 0) return 0.1;
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const n of nodes) {
-      if (n.hidden) continue; // off-canvas devices (virtual patch panels) don't count toward content bounds
-      const w = n.measured?.width ?? 144;
-      const h = n.measured?.height ?? 48;
-      left = Math.min(left, n.position.x);
-      top = Math.min(top, n.position.y);
-      right = Math.max(right, n.position.x + w);
-      bottom = Math.max(bottom, n.position.y + h);
-    }
-    if (left === Infinity) return 0.1; // every node hidden (e.g. only virtual panels)
-    const pad = 100;
-    const contentW = right - left + pad * 2;
-    const contentH = bottom - top + pad * 2;
-    // Use window size as viewport approximation
-    const zoomX = window.innerWidth / contentW;
-    const zoomY = window.innerHeight / contentH;
-    return Math.max(0.05, Math.min(zoomX, zoomY) * 0.9);
-  }, [nodes]);
+  const canvasWidth = useStore((s) => s.width);
+  const canvasHeight = useStore((s) => s.height);
+  const minZoom = useMemo(() => minZoomToFit(nodes, canvasWidth, canvasHeight), [nodes, canvasWidth, canvasHeight]);
+  const paintedNodes = useMemo(() => withNoteLayers(nodes), [nodes]);
 
   return (
     <>
@@ -1781,7 +1768,7 @@ function SchematicCanvas() {
         selectionDirection ? `selection-${selectionDirection}` : "",
         panMode === "pan-first" && !shiftHeld && !isMobile ? "pan-mode" : "",
       ].filter(Boolean).join(" ") || undefined}
-      nodes={nodes}
+      nodes={paintedNodes}
       edges={visibleEdges}
       onNodesChange={onNodesChange}
       onNodeDragStart={onNodeDragStart}
@@ -1845,6 +1832,13 @@ function SchematicCanvas() {
           event.preventDefault();
           useSchematicStore.setState({
             textStubContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+          });
+        } else if (node.type === "note") {
+          // While the note's text is being edited, leave the browser's own menu (spelling, paste).
+          if ((event.target as HTMLElement).closest('[contenteditable="true"]')) return;
+          event.preventDefault();
+          useSchematicStore.setState({
+            noteContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
           });
         }
       }}
@@ -2212,6 +2206,7 @@ export default function App() {
       <DeviceContextMenu />
       <StubLabelContextMenu />
       <TextStubContextMenu />
+      <NoteContextMenu />
       <PortContextMenu />
       <IncompatibleConnectionDialog />
       <SelfConnectionDialog />
