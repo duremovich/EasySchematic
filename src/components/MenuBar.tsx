@@ -157,9 +157,9 @@ export default function MenuBar() {
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showSchematicBrowser, setShowSchematicBrowser] = useState(false);
   const [showCloudLogin, setShowCloudLogin] = useState(false);
-  // Which schematic (by loadSeq) a Save to Cloud is running for.
-  const [cloudSavingSeq, setCloudSavingSeq] = useState<number | null>(null);
-  const cloudSaving = useSchematicStore((s) => s.loadSeq === cloudSavingSeq);
+  // Which schematic (by docSeq) a Save to Cloud is running for.
+  const [cloudSavingDoc, setCloudSavingDoc] = useState<number | null>(null);
+  const cloudSaving = useSchematicStore((s) => s.docSeq === cloudSavingDoc);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   // Check login state on mount
@@ -336,10 +336,16 @@ export default function MenuBar() {
         alert("Invalid schematic file.");
         return;
       }
+      const { docSeq, addToast } = useSchematicStore.getState();
       try {
         importFromJSON(data);
       } catch (err) {
         console.error("Schematic import error (file parsed OK):", err);
+      }
+      if (useSchematicStore.getState().docSeq === docSeq) {
+        // Damaged file: the old schematic is still open, and must not be tied to this one.
+        addToast(`${handle.name} is damaged and couldn't be opened. Your current schematic is unchanged.`, "error");
+        return;
       }
       // Switch the session to the opened file so future saves and the window
       // title follow it (importFromJSON already reset the handle/cloud state). (#174)
@@ -429,14 +435,14 @@ export default function MenuBar() {
     }
 
     // Tied to this schematic, so one opened meanwhile can still be saved.
-    const saving = store.loadSeq;
-    setCloudSavingSeq(saving);
+    const saving = store.docSeq;
+    setCloudSavingDoc(saving);
     try {
       const result = await saveToCloud();
       if (result === "saved") setIsLoggedIn(true);
       if (result === "signed-out") setShowCloudLogin(true);
     } finally {
-      setCloudSavingSeq((seq) => (seq === saving ? null : seq));
+      setCloudSavingDoc((doc) => (doc === saving ? null : doc));
     }
   }, []);
 

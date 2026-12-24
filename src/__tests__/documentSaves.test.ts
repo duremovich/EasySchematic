@@ -641,6 +641,21 @@ describe("the first save to the cloud", () => {
     expect(api.updateSchematicInCloud.mock.calls.map((c) => c[0])).not.toContain("a1");
   });
 
+  it("still links it after a trip to the Racks tab reloads the schematic", async () => {
+    useSchematicStore.getState().saveToLocalStorage();
+    const save = saves.saveToCloud();
+    await tick();
+    const { loadSeq } = useSchematicStore.getState();
+    expect(useSchematicStore.getState().loadFromLocalStorage()).toBe(true); // what coming back does
+    expect(useSchematicStore.getState().loadSeq).toBe(loadSeq + 1);
+    create[0]({ id: "a1", updated_at: "now" });
+    await save;
+    expect(cloudId()).toBe("a1");
+    expect(useSchematicStore.getState().cloudSavedAt).toBe("now");
+    await saves.saveToCloud();
+    expect(create).toHaveLength(1);
+  });
+
   it("still links it when its file was only forgotten after a failed save", async () => {
     remember(new FakeFile("A.json").handle());
     const save = saves.saveToCloud();

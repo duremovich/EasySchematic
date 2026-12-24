@@ -95,15 +95,15 @@ export async function saveToFile(handle: FileSystemFileHandle): Promise<boolean>
 
 /** Identifies the schematic on screen, to tell later whether it is still the one open. */
 function currentDocument() {
-  const { loadSeq, fileHandle } = useSchematicStore.getState();
-  return { loadSeq, fileHandle };
+  const { docSeq, fileHandle } = useSchematicStore.getState();
+  return { docSeq, fileHandle };
 }
 
-/** Open, New and the like bump loadSeq. Picking a new file (Save As) detaches from the cloud,
+/** Open, New and the like raise docSeq. Picking a new file (Save As) detaches from the cloud,
  *  so that counts as moving on too; merely forgetting a file after a failed save doesn't. */
 function isStillOpen(doc: ReturnType<typeof currentDocument>): boolean {
   const now = currentDocument();
-  return now.loadSeq === doc.loadSeq && (now.fileHandle === null || now.fileHandle === doc.fileHandle);
+  return now.docSeq === doc.docSeq && (now.fileHandle === null || now.fileHandle === doc.fileHandle);
 }
 
 interface CloudCopy {
@@ -203,7 +203,7 @@ export function prepareOpen() {
     stillSaving: string,
     load: () => Promise<R>,
   ): Promise<R | null> {
-    const { loadSeq } = useSchematicStore.getState();
+    const { docSeq } = useSchematicStore.getState();
     const before = currentJson();
     const waiting = `Finishing the save to ${name} before opening…`;
     let waited = false;
@@ -214,7 +214,7 @@ export function prepareOpen() {
     clearNotice(waiting);
 
     const store = useSchematicStore.getState();
-    if (store.loadSeq !== loadSeq) return null; // something else was opened while we waited
+    if (store.docSeq !== docSeq) return null; // something else was opened while we waited
     if (saves === "stuck") {
       clearNotice(stillSaving);
       store.addToast(`${name} is still being saved, so it wasn't opened. Your current schematic is unchanged. If the save doesn't finish, keep your work with Save As, then reload the page to open ${name}.`, "info", 12000);

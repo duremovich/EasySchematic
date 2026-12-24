@@ -77,6 +77,11 @@ export default function ImportExportPage() {
         Choose <strong>File → Open...</strong> (Ctrl+O) to open a previously saved file. Schema migrations run automatically if
         the file was saved with an older version.
       </p>
+      <p>
+        Undo starts fresh when you open or create a schematic, so save first if you want to go back to the one on
+        screen. Switching between pages keeps your undo history. If a file is damaged and can{"'"}t be read, a message
+        says so and the schematic on screen stays as it was.
+      </p>
 
       <h2>Device templates</h2>
       <p>
