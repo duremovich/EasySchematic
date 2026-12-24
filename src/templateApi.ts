@@ -1,3 +1,4 @@
+import { loginErrorMessage } from "./loginError";
 import type { DeviceTemplate } from "./types";
 import fallbackData from "./deviceLibrary.fallback.json";
 import communityTypesFallback from "./communityTypes.fallback.json";
@@ -72,8 +73,7 @@ export async function requestLogin(email: string, returnTo?: string): Promise<vo
     body: JSON.stringify({ email, ...(returnTo ? { returnTo } : {}) }),
   });
   if (!res.ok) {
-    const data = (await res.json()) as { error: string };
-    throw new Error(data.error || "Failed to send login link");
+    throw new Error(loginErrorMessage((await res.json()) as { error?: string; retryAt?: string }));
   }
 }
 

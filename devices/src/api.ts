@@ -1,3 +1,4 @@
+import { loginErrorMessage } from "../../src/loginError";
 import type { DeviceTemplate, SignalType } from "../../src/types";
 import type { CustomTypeKind, CustomTypeRecord } from "../../src/customTypes";
 import { typeDefsFromRecords } from "../../src/customTypes/model";
@@ -303,13 +304,8 @@ export async function requestMagicLink(email: string, returnTo?: string): Promis
     credentials: "include",
     body: JSON.stringify({ email, ...(returnTo ? { returnTo } : {}) }),
   });
-  if (res.status === 429) {
-    const data = await res.json() as { error: string };
-    throw new Error(data.error);
-  }
   if (!res.ok) {
-    const data = await res.json() as { error: string };
-    throw new Error(data.error || "Failed to send login link");
+    throw new Error(loginErrorMessage(await res.json() as { error?: string; retryAt?: string }));
   }
 }
 
