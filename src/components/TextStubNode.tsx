@@ -178,13 +178,13 @@ function TextStubNodeComponent({ id, data, selected }: NodeProps<TextStubNodeTyp
 
   return (
     <>
-      {/* Leader line to the anchor port. Zero-size SVG with overflow visible so it can
+      {/* Leader line to the anchor port. 1x1 SVG (Chrome skips a zero-size one) with overflow visible so it can
           draw outside the box toward the device. pointer-events none so it never blocks
           selecting/dragging the label. */}
       {leaderPts && (
         <svg
-          width={0}
-          height={0}
+          width={1}
+          height={1}
           style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}
         >
           <polyline points={leaderPts} fill="none" stroke={color} strokeWidth={1.5} />
