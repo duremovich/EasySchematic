@@ -39,7 +39,7 @@ export default function GettingStartedPage() {
           <tr><td><strong>Toggle selection</strong></td><td>Shift+click to add/remove items from the current selection</td></tr>
           <tr><td><strong>Box select</strong></td><td>Click and drag on empty canvas (default mode). In "Drag to pan" mode, hold Shift and drag instead.</td></tr>
           <tr><td><strong>Directional select</strong></td><td>Drag right to enclose (only items fully inside), drag left to crossing-select (anything the box touches) — AutoCAD-style. Crossing mode also picks up connections whose routed paths cross the box.</td></tr>
-          <tr><td><strong>Selection bar</strong></td><td>Appears at the bottom of the canvas when 2+ items are selected. Shows a chip per entity kind — click to solo that kind, Ctrl/⌘+click to deselect it. When connections are selected, an <strong>Edit N connections…</strong> button opens the bulk edit panel.</td></tr>
+          <tr><td><strong>Selection bar</strong></td><td>Appears at the bottom of the canvas when 2+ items are selected. Shows a chip per entity kind — click to solo that kind, Ctrl/⌘+click to deselect it. When connections are selected, an <strong>Edit N…</strong> button opens the bulk edit panel.</td></tr>
           <tr><td><strong>Delete</strong></td><td>Select items, then press Delete or Backspace</td></tr>
           <tr><td><strong>Connect</strong></td><td>Click an output port, then click a compatible input</td></tr>
           <tr><td><strong>Reconnect</strong></td><td>Drag from a connected port to move the connection</td></tr>
@@ -81,7 +81,7 @@ export default function GettingStartedPage() {
 
       <h2>Pages</h2>
       <p>
-        A schematic file can hold multiple pages, shown as tabs at the bottom of the canvas:
+        A schematic file can hold multiple pages, shown as tabs at the top of the window, under the menu bar:
       </p>
       <ul>
         <li>
@@ -117,7 +117,7 @@ export default function GettingStartedPage() {
 
       <h2>Preferences</h2>
       <p>
-        Open <strong>Edit → Preferences</strong> to customize application behavior.
+        Open <strong>File → Preferences...</strong> to customize application behavior.
       </p>
 
       <h3>Navigation (left-drag behavior)</h3>
@@ -181,7 +181,7 @@ export default function GettingStartedPage() {
       <p>
         Adjusts how close your cursor needs to be to a connection to select it. Increase the hitbox
         size if you find connections hard to click on. Available in{" "}
-        <strong>Edit → Preferences</strong>.
+        <strong>File → Preferences...</strong>.
       </p>
 
       <h3>Label case</h3>
@@ -205,38 +205,59 @@ export default function GettingStartedPage() {
         preference is saved with the schematic, so shared files arrive with the same setting.
       </p>
 
+      <h3>Project status</h3>
+      <p>
+        Mark where a project stands with <strong>Status</strong>, under <strong>Project</strong> on the{" "}
+        <strong>Display</strong> tab: <strong>Active</strong> (the default), <strong>Dormant</strong>,{" "}
+        <strong>Cancelled</strong> or <strong>Pending</strong>. It is saved in the schematic file.
+      </p>
+
       <h2>View options</h2>
       <p>
-        Open the <strong>View Options</strong> panel from the right sidebar (or via the{" "}
-        <strong>View</strong> menu) to control what's visible on the canvas:
+        Open the <strong>View Options</strong> panel by clicking <strong>View</strong> in the right sidebar to
+        control what's visible on the canvas:
       </p>
       <ul>
         <li>
-          <strong>Signal type visibility</strong> — toggle individual signal types on/off to focus on
-          specific signal flows. "Show All" button resets.
+          <strong>Signal types</strong> — hide the wires or the pins of any signal type to focus on specific
+          signal flows. The <strong>Video</strong>, <strong>Audio</strong>, <strong>Network</strong> and other
+          group buttons hide or show a whole group at once. <strong>Show all signal types</strong> at the
+          bottom of the panel brings everything back
         </li>
         <li>
           <strong>Hide unconnected ports</strong> — hides ports with no connections for a cleaner look
         </li>
         <li>
-          <strong>Show device types</strong> — toggle device type labels under device names
+          <strong>Show IO counts</strong> — how many ports on each device are connected, out of the total
         </li>
         <li>
-          <strong>Show line jumps</strong> — arc markers at connection crossings for visual clarity
+          <strong>Show IP addresses</strong> — each port's IP address, or DHCP, beside the port. See{" "}
+          <a href="/devices-and-ports">Devices &amp; Ports</a>
         </li>
         <li>
-          <strong>Show cable labels</strong> — display cable ID labels on connections
+          <strong>Show line jumps at crossings</strong> — arc markers at connection crossings for visual clarity
         </li>
         <li>
-          <strong>Hide adapters</strong> — collapse adapter devices into single connection lines (see
+          <strong>Show cable IDs</strong>, <strong>Show custom labels</strong> and{" "}
+          <strong>Show cable lengths</strong> — choose what is printed on connections
+        </li>
+        <li>
+          <strong>Cable ID position</strong> — print each cable ID at both ends of the cable or once at its
+          midpoint. The slider below it moves the IDs along the cable
+        </li>
+        <li>
+          <strong>Hide all adapters</strong> — collapse adapter devices into single connection lines (see
           Connections guide for details)
         </li>
         <li>
-          <strong>Minimap</strong> — show or hide the canvas minimap. You can also dismiss it with the{" "}
-          <strong>✕</strong> in its corner and bring it back from the <strong>View</strong> menu; the
-          choice is remembered across sessions
+          <strong>Show face-plate detail (advanced)</strong> — draw connectors on devices in the{" "}
+          <a href="/racks">Rack Builder</a>
         </li>
       </ul>
+      <p>
+        The canvas <strong>minimap</strong> is switched on and off with <strong>View → Minimap</strong> in the
+        menu bar. The <strong>✕</strong> in its corner also hides it. The choice is remembered across sessions.
+      </p>
 
       <h2>Saving your work</h2>
       <ul>
@@ -251,7 +272,8 @@ export default function GettingStartedPage() {
           <strong>Share</strong> — toggle sharing on any cloud-saved schematic to generate a link anyone can open
         </li>
         <li>
-          <strong>Save as file</strong> — exports a <code>.json</code> file you can re-import later
+          <strong>Save as file</strong> — <strong>File → Save</strong> writes a <code>.json</code> file you can
+          open again later. See <a href="/import-export">Files &amp; Exports</a>
         </li>
         <li>
           <strong>Export → PNG/SVG</strong> — image export for documentation

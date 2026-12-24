@@ -104,13 +104,25 @@ export default function PatchPanelsPage() {
       <p>
         Each panel renders as a front face with one jack per port. Above each jack is its position
         number and the port{"'"}s own label (<code>DMX1</code>, <code>XLR3</code>…), so identical
-        connectors can be told apart; the connector type is printed inside the jack. Long labels are
+        connectors can be told apart; the connector type is printed inside the jack, as a short name if
+        the full one doesn{"'"}t fit. Long labels are
         shortened — hover a jack for the full label and both faces{"'"} connectors. Under every occupied port two
-        chips show the circuit: <strong>◀</strong> the cable arriving at the rear (field) side and
-        <strong> ▶</strong> the cable leaving the front (patch) side, each with its cable ID and
-        far-end device. Hovering any chip, jack, or sidebar cable row highlights the whole circuit
-        across every panel it passes through. Ports wired by drawing connections to an on-schematic
+        chips show the circuit: <strong>◀</strong> the cable coming in and <strong>▶</strong> the cable going
+        out, each with its cable ID and far-end device. Unless you flip the panel, signals come in at the
+        rear (field) side and go out at the front (patch) side. Hovering any chip, jack, or sidebar cable row highlights the whole circuit
+        across every panel it passes through. When a hidden adapter sits between the panel and the device, the
+        chip names the device; an adapter you can see on the schematic is named itself. Ports wired by drawing connections to an on-schematic
         panel appear too, read-only — manage those on the canvas.
+      </p>
+
+      <h2>Flipping in and out</h2>
+      <p>
+        Some panels run the other way: sources arrive on the front and leave from the rear. Click{" "}
+        <strong>⇄ Flip in/out</strong> beside the panel{"'"}s name to switch it from <em>rear in, front out</em>{" "}
+        to <em>front in, rear out</em>. The Patch Bay page, the printed strips and the Patch Panel Schedule all
+        follow. Your connections and patches stay as they are, but the cable type of a patch can change where a
+        jack has different connectors on its two sides. If a patch no longer fits its connectors after the flip,
+        a message lists the ports to check.
       </p>
 
       <h2>Printing</h2>
@@ -147,7 +159,7 @@ export default function PatchPanelsPage() {
           of the circuits is the top row, the second half the bottom row.
         </li>
         <li>
-          Normalled circuits are tagged on the Patch Panels page, and the schedule's Normalling
+          Normalled circuits are tagged on the Patch Bay page, and the schedule's Normalling
           column names the other end.
         </li>
         <li>
@@ -161,7 +173,7 @@ export default function PatchPanelsPage() {
       <h2>Wall plates</h2>
       <p>
         A wall plate with pass-through circuits behaves like a panel here: it is listed on the
-        Patch Panels page, offered by <strong>+ Add panel</strong>, printed on the strips PDF, and
+        Patch Bay page, offered by <strong>+ Add panel</strong>, printed on the strips PDF, and
         connections can be patched through it.
       </p>
 
@@ -176,7 +188,17 @@ export default function PatchPanelsPage() {
 
       <h2>Good to know</h2>
       <ul>
+        <li>
+          Swapping a panel for another model moves each patch to the jack with the same label, number or
+          position. Before you confirm, the dialog lists the patches that will be lost — see{" "}
+          <a href="/devices-and-ports">Devices &amp; Ports → Swapping devices</a>.
+        </li>
         <li>Copy/pasting a patched connection pastes it <em>unpatched</em> — two cables can't share one physical port.</li>
+        <li>
+          Each side of a jack takes one connection, unless the port is set to multi-connect. A jack that is
+          patched here counts as in use, so you can{"'"}t draw a connection to it on the schematic until you
+          unpatch it.
+        </li>
         <li>
           A connection can only be patched through a port whose connector actually mates with it —
           an SDI run on BNC won't land in an RJ45 panel. Signal type isn't checked, since a panel is
@@ -185,8 +207,9 @@ export default function PatchPanelsPage() {
         <li>
           Drawing a connection onto a jack on the schematic is less strict: a connector that won't mate
           the jack offers an adapter on the device side of the jack, or <strong>Connect Anyway</strong>,
-          like any other port (see <em>Connections → Adapters</em>). Dragging the end of an existing
-          connection onto such a jack is refused instead: draw a new connection to the jack to get the adapter.
+          like any other port (see <em>Connections → Adapters</em>). If the jack
+          refuses the end of a connection you are moving, a message says why and the connection stays where it
+          was.
         </li>
         <li>Estimated lengths (from room distances) apply to whole runs, not per-segment; enter segment lengths via the label override editor or the cable schedule.</li>
         <li>

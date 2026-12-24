@@ -25,6 +25,12 @@ export default function NotesPage() {
       </ul>
       <p>Click outside the note to exit edit mode.</p>
 
+      <h2>Note color</h2>
+      <p>
+        Select a note and click the <strong>Note color</strong> button at its top right corner. Pick one of the swatches
+        or choose a color of your own.
+      </p>
+
       <h2>Indentation</h2>
       <p>
         While editing, press <strong>Tab</strong> to indent a line and <strong>Shift+Tab</strong> to outdent. This works
@@ -37,6 +43,14 @@ export default function NotesPage() {
         the new dimensions.
       </p>
 
+      <h2>Layering</h2>
+      <p>
+        Right-click a note to change what it sits in front of: <strong>Bring to Front</strong>,{" "}
+        <strong>Bring Forward</strong>, <strong>Send Backward</strong> or <strong>Send to Back</strong>. A
+        note sent to the back sits behind the cables. With several notes selected, the choice applies to all
+        of them. An item is greyed out when it would change nothing.
+      </p>
+
       <h2>Deleting</h2>
       <p>
         Select the note and press <strong>Delete</strong> or <strong>Backspace</strong>.
@@ -44,13 +58,21 @@ export default function NotesPage() {
 
       <h2>Annotation shapes</h2>
       <p>
-        In addition to text notes, you can place <strong>rectangle</strong> and <strong>ellipse</strong> annotation
-        shapes on the canvas. Add them from the <strong>Insert</strong> menu
-        (Insert → Add Rectangle / Add Ellipse).
+        In addition to text notes, you can place shapes on the canvas. The <strong>Insert</strong> menu has
+        five: <strong>Add Rectangle</strong>, <strong>Add Ellipse</strong>, <strong>Add Circle</strong>,{" "}
+        <strong>Add Diamond</strong> and <strong>Add Triangle</strong>.
       </p>
       <ul>
-        <li>Customizable <strong>fill color</strong>, <strong>border color</strong>, and optional <strong>text label</strong></li>
-        <li>Resize by dragging the corner or edge handles</li>
+        <li>
+          <strong>Double-click</strong> a shape to open its properties: <strong>label</strong>,{" "}
+          <strong>font size</strong>, <strong>shape</strong>, <strong>size</strong>,{" "}
+          <strong>fill color</strong> with its opacity, and <strong>border color</strong>
+        </li>
+        <li>
+          Resize by dragging the corner or edge handles, or type an exact <strong>Width</strong> and{" "}
+          <strong>Height</strong> in the properties. Sizes are in canvas pixels: one grid square is 16 px,
+          and 96 px prints as 1 inch at 100% scale. The top left corner stays where it is
+        </li>
         <li>Delete with <strong>Delete</strong> or <strong>Backspace</strong></li>
       </ul>
     </>

@@ -52,7 +52,7 @@ working offline.
   the schedule and pack list.
 - **Rooms** — resizable containers for control rooms, racks, trucks, and stages,
   nestable and lockable, with room-to-room distances feeding estimated cable
-  lengths.
+  lengths. Any room can be exported as its own one-page PDF.
 
 ### Devices
 
@@ -65,10 +65,12 @@ working offline.
 - **Expansion slots** — chassis with swappable card bays, including cards with
   their own sub-slots for SFP/QSFP transceivers.
 - **Swap Device** — replace a device with a different model and a mapping dialog
-  proposes where every existing connection lands, carries installed cards across,
-  and auto-installs cards where the new chassis needs them. One undo step.
+  proposes where every existing connection and patch lands, carries installed
+  cards across, and auto-installs cards where the new chassis needs them. One
+  undo step.
 - **Real-world data on every device** — dimensions, weight, power draw, hostname
-  and IP, unit cost, venue-provided flag — all of which feed the reports.
+  and IP, unit cost, serial number, venue-provided flag — all of which feed the
+  reports. IP addresses can also be shown on the drawing, beside each port.
 
 ### Rack Builder
 
@@ -101,11 +103,13 @@ holes, occupancy stripes, and shelf occupants at full fidelity.
 
 ### Paperwork
 
-- **Pack list** — bill of materials for devices and cables, cross-referenced
-  against your **Owned Gear** inventory so it tells you what to pull from the shop
-  and what to rent
+- **Pack list** — bill of materials for devices, cables, and racks, with costs
+  and a project total
+- **Device list** — every device with its room, checked against your **Owned Gear**
+  inventory so it tells you what to pull from the shop and what to rent
 - **Cable schedule** — every connection with cable IDs, connectors, gender,
-  lengths (estimated from room distances), and bundle grouping
+  lengths (estimated from room distances), wire gauge, a tested date, and
+  bundle grouping
 - **Patch panel schedule**, **network report** (IP, VLAN, DHCP, PoE), and **power
   report** with load analysis
 - **WYSIWYG report editor** — column visibility, grouping, sorting, and a

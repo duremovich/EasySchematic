@@ -12,7 +12,7 @@ export default function RacksPage() {
 
       <h2>Pages and tabs</h2>
       <p>
-        A schematic file can hold multiple pages. The tab bar at the bottom of the canvas shows the
+        A schematic file can hold multiple pages. The tab bar at the top of the window, under the menu bar, shows the
         main schematic plus any rack pages and print sheets you&apos;ve added. Click a tab to switch
         views, drag tabs to reorder, and right-click for rename / duplicate / delete.
       </p>
@@ -44,7 +44,10 @@ export default function RacksPage() {
         multiple racks on a single page — useful for laying out an equipment room.
       </p>
       <p>
-        Double-click a rack&apos;s label to rename it, either on the rack itself or in the sidebar.
+        Double-click a rack&apos;s label to rename it, either on the rack itself or in the sidebar. To
+        change its type, height or depth later, or to enter a <strong>Rack cost</strong> for the{" "}
+        <a href="/pack-list">pack list</a>, right-click an empty slot and choose{" "}
+        <strong>Edit Rack…</strong>.
       </p>
 
       <h2>Placing devices</h2>
@@ -54,9 +57,9 @@ export default function RacksPage() {
         where the device will land — green for valid, red for blocked.
       </p>
       <p>
-        EasySchematic uses each device&apos;s physical dimensions (<strong>widthMm</strong>,{" "}
-        <strong>heightMm</strong>, <strong>depthMm</strong>, set in the device editor or on the
-        community template) to decide how it fits:
+        EasySchematic uses each device&apos;s physical dimensions (<strong>width</strong>,{" "}
+        <strong>height</strong> and <strong>depth</strong> in millimeters, set in the device editor or on
+        the community template) to decide how it fits:
       </p>
       <ul>
         <li>
@@ -64,9 +67,8 @@ export default function RacksPage() {
           slots, occupying the panel from rail to rail.
         </li>
         <li>
-          <strong>Half-rack devices</strong> (≈220 mm panel) snap to the left side by default; drop
-          a second half-rack on the same row and it lands on the right. Half-rack collisions are
-          detected automatically.
+          <strong>Half-rack devices</strong> (≈220 mm panel) take the left or right half of the row,
+          whichever side you drop them on. If that side is taken, the device goes on the other one.
         </li>
         <li>
           <strong>Shelf-only devices</strong> (small DI boxes, half-width DSPs, desktop gear that
@@ -78,20 +80,75 @@ export default function RacksPage() {
           consoles) are rejected with a toast. They won&apos;t fit.
         </li>
         <li>
-          <strong>Unknown</strong> (no dimensions on the template) falls through to standard
-          full-width placement, the same way racks worked before this feature.
+          <strong>Unknown</strong> (no dimensions) is placed full width.
         </li>
       </ul>
       <p>
-        You can override the heuristic per-device with the <strong>Rack Form</strong> dropdown in
-        the device editor&apos;s Physical Dimensions section (<strong>Auto</strong> /{' '}
-        <strong>Full width</strong> / <strong>Half width</strong> / <strong>Shelf only</strong>) —
-        useful for edge cases like desktop units with optional rack ears.
+        If that comes out wrong for a device, set its size yourself — see{" "}
+        <em>Setting a device&apos;s rack size</em> below.
       </p>
       <p>
-        Right-click a device on the schematic and choose <strong>Place in Rack</strong> to send it
-        straight to a target rack from the schematic side, or <strong>Show in Rack</strong> to jump
-        to its current placement.
+        You can also work from the schematic: right-click a device and pick a rack under{" "}
+        <strong>Place in Rack</strong> to put it in the lowest free space on the front of that rack, or
+        choose <strong>Show in Rack</strong> to jump to the rack page it is already on.
+      </p>
+
+      <h2>Setting a device&apos;s rack size</h2>
+      <p>
+        Each device has its own rack size. Set it by hand when a device lands on a shelf but should bolt
+        to the rails, comes out half width when it should be full, or takes up the wrong number of U:
+      </p>
+      <ol>
+        <li>
+          <strong>Double-click</strong> the device on the schematic, or right-click it in the rack and
+          choose <strong>Edit Device</strong>.
+        </li>
+        <li>
+          Scroll down and click <strong>Physical Dimensions</strong> to open that section.
+        </li>
+        <li>
+          Set <strong>Rack Form</strong>. This decides how the device mounts:{" "}
+          <strong>Full width (19&quot;)</strong> goes rail to rail, <strong>Half width (9.5&quot;)</strong>{" "}
+          takes half a row, and <strong>Shelf only</strong> always sits on a shelf.{" "}
+          <strong>Auto (from size)</strong>, the default, works it out from the width and height.
+        </li>
+        <li>
+          Set <strong>Height (mm)</strong>. This decides how many U the device takes: enter 44 for 1U, 89
+          for 2U, 133 for 3U (1U is 44.45 mm, and the height is rounded to the nearest U).
+        </li>
+        <li>
+          Click <strong>Apply</strong>, then drag the device from the rack page sidebar into the rack.
+        </li>
+      </ol>
+      <ul>
+        <li>
+          <strong>Already in a rack?</strong> A new height shows right away, but a new{" "}
+          <strong>Rack Form</strong> only takes effect the next time you place the device. Right-click it,
+          choose <strong>Remove from Rack</strong>, and drag it in again.
+        </li>
+        <li>
+          <strong>Rack Form is followed however you place the device</strong>: by dragging, with{" "}
+          <strong>Place in Rack</strong> or with <strong>Auto-Populate</strong>. The last two give each shelf
+          device its own new shelf.
+        </li>
+        <li>
+          <strong>Only the height?</strong> Right-click the device in the rack, type a number next to{" "}
+          <strong>Height</strong> and click <strong>Set</strong>. This changes the height saved on the
+          device. If the new height would overlap something or run past the top of the rack, a message
+          says so and nothing changes. Devices on a shelf don&apos;t have this field.
+        </li>
+        <li>
+          <strong>Placing the same device often?</strong> The rack size belongs to that one device. Click{" "}
+          <strong>Save as User Template</strong> in the device editor to keep it for the next one you
+          place.
+        </li>
+      </ul>
+      <h3>Devices with no height data</h3>
+      <p>
+        When a device has no height, EasySchematic guesses 1U to 4U from its type and number of ports. The
+        device carries an amber tag such as <strong>⚠ 2U?</strong> in the rack, and the line under the rack
+        counts it as <strong>unknown height</strong>, here and on rack PDFs and print sheets. Set the
+        height either way described above to clear it.
       </p>
 
       <h2>Front, rear, and side views</h2>
@@ -118,7 +175,7 @@ export default function RacksPage() {
 
       <h2>Accessories</h2>
       <p>
-        Right-click an empty slot to add a rack accessory:
+        Right-click an empty slot and choose <strong>Add Accessory</strong> to add a rack accessory:
       </p>
       <ul>
         <li><strong>Shelf</strong> — surface for non-rack devices (auto-created when you drop a shelf-only device)</li>
@@ -144,8 +201,10 @@ export default function RacksPage() {
       <h2>Linking rooms to racks</h2>
       <p>
         A schematic room can be linked to a rack so the rack page knows which devices belong in it.
-        Open the room editor (right-click → <strong>Edit Properties</strong>) and pick a rack from
-        the <strong>Linked Rack</strong> dropdown.
+        Right-click the room, choose <strong>Edit Properties...</strong>, click the
+        button under <strong>Equipment Rack</strong> so it reads <strong>Yes</strong>, then choose the rack page
+        and the rack under <strong>Linked Rack</strong>. The{" "}
+        <strong>Linked Rack</strong> choice appears once the schematic has a rack page.
       </p>
       <p>Once linked:</p>
       <ul>
@@ -154,38 +213,46 @@ export default function RacksPage() {
           back to the room on the schematic.
         </li>
         <li>
-          The rack sidebar groups unracked devices by linked room. An <strong>Auto-populate</strong>{" "}
-          button proposes placements for every device in the linked room — review and accept the
-          full set or pick individual devices to place.
+          The rack sidebar groups unracked devices by linked room.
         </li>
         <li>
-          Devices outside any linked room land in an <strong>Other</strong> group at the bottom of
+          An <strong>Auto-Populate</strong> button above the rack places every device from the linked room
+          that isn&apos;t in a rack yet. It works around devices and accessories already in the rack,
+          including devices from other rooms. A message says how many were placed and how many were
+          skipped because they have no height data, are too wide for a rack, or there was no space left for
+          them on the front.
+        </li>
+        <li>
+          Devices outside any linked room are listed under <strong>Other Unracked</strong> at the bottom of
           the sidebar.
         </li>
       </ul>
 
       <h2>Context menus</h2>
-      <p>Right-click anywhere on a rack for context-aware options:</p>
+      <p>What you get depends on what you right-click:</p>
       <ul>
         <li>
-          <strong>Empty slot</strong> — Add accessory, paste device (if one is in the clipboard).
+          <strong>Empty slot</strong> — Add Accessory, Edit Rack…, Delete Rack.
         </li>
         <li>
-          <strong>Device</strong> — Edit Face-Plate, Edit Device, Show on Schematic, Remove from Rack.
+          <strong>Device</strong> — Height, Edit Face-Plate Layout (when face-plate detail is on), Edit
+          Device, Remove from Rack.
         </li>
         <li>
-          <strong>Accessory</strong> — Resize, Remove.
+          <strong>Device on a shelf</strong> — Rotate (lay on side) or Lay flat, Edit Device, Remove from
+          shelf (unrack).
         </li>
         <li>
-          <strong>Rack frame</strong> — Rename, Delete, Duplicate, Move to Page.
+          <strong>Accessory</strong> — change its label, height and (for a shelf) depth, or remove it.
         </li>
       </ul>
 
       <h2>Face-plate editor</h2>
       <p>
-        Double-click a placed device or choose <strong>Edit Face-Plate</strong> from its context
-        menu to open the face-plate editor — a WYSIWYG layout tool for arranging connectors on the
-        device&apos;s front panel.
+        On the schematic page, open the <strong>View Options</strong> panel and turn on{" "}
+        <strong>Show face-plate detail (advanced)</strong>. Then right-click a device in a rack and choose{" "}
+        <strong>Edit Face-Plate Layout</strong> to open the face-plate editor — a WYSIWYG layout tool for
+        arranging connectors on the device&apos;s front panel.
       </p>
       <ul>
         <li>Drag ports to custom positions; snap-to-grid for clean alignment</li>

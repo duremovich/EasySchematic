@@ -64,7 +64,7 @@ export default function PrintSheetsPage() {
           stretch freely (useful for visual grouping).
         </li>
         <li>
-          Press <strong>R</strong> with one or more viewports selected to <strong>reset size</strong>
+          Press <strong>R</strong> with one or more viewports selected to <strong>reset size</strong>{" "}
           back to the natural width-for-height aspect.
         </li>
         <li>
@@ -94,8 +94,8 @@ export default function PrintSheetsPage() {
 
       <h2>Pan and zoom</h2>
       <p>
-        Print sheets respect your <strong>scroll preferences</strong> (Edit → Preferences →
-        Navigation Mode). Trackpad pinch-to-zoom, two-finger pan, middle-click drag, Space+drag —
+        Print sheets respect your <strong>scroll preferences</strong> (File → Preferences..., <strong>Canvas</strong>{" "}
+        tab). Trackpad pinch-to-zoom, two-finger pan, middle-click drag, Space+drag —
         all the same gestures as the schematic canvas.
       </p>
 

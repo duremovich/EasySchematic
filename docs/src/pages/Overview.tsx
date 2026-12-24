@@ -33,7 +33,7 @@ export default function OverviewPage() {
           <strong>Room grouping</strong> — drag devices into room containers to organize by physical location, with lock/unlock to prevent accidental moves
         </li>
         <li>
-          <strong>Notes &amp; annotations</strong> — rich text annotations with rectangle and ellipse shapes, plus formatting (bold, italic, bullets, font sizes)
+          <strong>Notes &amp; annotations</strong> — rich text annotations with note colors and layering, five shapes, plus formatting (bold, italic, bullets, font sizes)
         </li>
         <li>
           <strong>Cable ID labels</strong> — auto-assigned labels for connections, making it easy to reference specific cable runs
@@ -59,7 +59,7 @@ export default function OverviewPage() {
           <strong>Quick-add</strong> — double-click the canvas to search and place a device in one step
         </li>
         <li>
-          <strong>Room styling</strong> — customize background color, border style, and label size via right-click context menu
+          <strong>Room styling</strong> — customize background color and opacity, border style, and label size via right-click context menu
         </li>
         <li>
           <strong>Cloud storage</strong> — save up to 10 schematics to the cloud with a free account; access from any browser
@@ -101,7 +101,7 @@ export default function OverviewPage() {
           live in placed rooms
         </li>
         <li>
-          <strong>Owned Gear library</strong> — maintain an inventory of gear you own; the pack list reports used vs.
+          <strong>Owned Gear library</strong> — maintain an inventory of gear you own; the device list reports owned and
           needed counts so you know what to pull and what to rent
         </li>
         <li>
@@ -151,7 +151,7 @@ export default function OverviewPage() {
           <strong>Face-plate editor</strong> — drag connectors to custom positions on a device&apos;s front panel with snap-to-grid, multi-select align / distribute, custom labels, and undo / redo. 78 connector types rendered at mm-accurate dimensions with three zoom levels
         </li>
         <li>
-          <strong>Room ↔ rack linking</strong> — link a schematic room to a rack so &quot;Auto-populate&quot; can propose placements for every device in the room; rack header shows a click-to-jump link badge
+          <strong>Room ↔ rack linking</strong> — link a schematic room to a rack so <strong>Auto-Populate</strong> can place the room&apos;s devices in one click; rack header shows a click-to-jump link badge
         </li>
         <li>
           <strong>Print sheets</strong> — paper-sized layout pages (Letter, Tabloid, A3, A4, custom) for composing rack viewports into a printable drawing; multi-select group resize, alignment guides, vector PDF export — see the <a href="/print-sheets">Print Sheets guide</a>
@@ -160,7 +160,7 @@ export default function OverviewPage() {
           <strong>Equipment-rack rooms</strong> — mark a schematic room as an equipment rack for rack-style rendering directly on the schematic (separate from the dedicated Rack Builder pages above)
         </li>
         <li>
-          <strong>BOM cost tracking</strong> — unit cost fields on devices and cables for budgeting
+          <strong>BOM cost tracking</strong> — unit costs on devices, cables and racks, with a project total
         </li>
         <li>
           <strong>Mobile support</strong> — mobile detection with hamburger menu and touch-friendly controls
@@ -173,6 +173,9 @@ export default function OverviewPage() {
         </li>
         <li>
           <strong>Physical dimensions</strong> — device height, width, depth (mm) and weight (kg) drive rack auto-shelf classification, side-view depth conflicts, and per-rack stats (U used, total weight, power)
+        </li>
+        <li>
+          <strong>IP addresses on the drawing</strong> — show each port&apos;s IP address, or DHCP, beside the port on the canvas and in exports
         </li>
         <li>
           <strong>Hostname</strong> — per-device hostname field feeding into the network report

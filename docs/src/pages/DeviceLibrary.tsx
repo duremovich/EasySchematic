@@ -53,23 +53,35 @@ export default function DeviceLibraryPage() {
       <ul>
         <li>
           <strong>User templates</strong> — editing a device that came from one of your user
-          templates shows an <strong>Update User Template</strong> button. It overwrites the saved
+          templates offers <strong>Update User Template</strong> in the save menu (the arrow next to{" "}
+          <strong>Save as User Template</strong>). It overwrites the saved
           template with the current configuration. If the device is placed elsewhere on the
           schematic you're asked to confirm, then those other instances are reconciled to the new
           definition — new ports are added, and existing connections are preserved wherever the
           port still exists.
+          Renamed ports are renamed on the other devices too, except where you gave that port a name of your
+          own. The template keeps its name unless you also typed a new device name. Then you're asked to
+          confirm the rename, and <strong>Cancel</strong> stops the whole update. To keep the template's name, put
+          the device name back first. One undo puts the devices back, but not the saved template.
         </li>
         <li>
           <strong>Built-in devices</strong> — editing a built-in library device offers{" "}
           <strong>Update as Custom</strong> in the save menu (the arrow next to{" "}
           <strong>Save as User Template</strong>). It creates a user template named with{" "}
-          <em>(Custom)</em> appended (rename it later like any user template), re-points this device
+          <em>(Custom)</em> appended (to rename it later, type a new device name and click <strong>Update User Template</strong>), re-points this device
           at it, and applies the change to the other instances of that built-in on the schematic.
         </li>
       </ul>
       <p>
-        Removed ports whose connections are still in use are kept as orphaned ports so no cabling is
-        silently lost; you can clean them up manually.
+        Removed ports that are still connected, or still patched in the Patch Bay, are kept as orphaned ports so
+        no cabling is silently lost, and a message names them; you can clean them up manually.
+      </p>
+
+      <h3>When the library has a newer version</h3>
+      <p>
+        If a device{"'"}s template has changed since you placed it, the device editor shows{" "}
+        <strong>Template updated</strong>. Click <strong>Update</strong> to see what would change before you apply it: specs, added and
+        removed ports, and the values of your own that will be kept.
       </p>
 
       <h2>Favorites</h2>
@@ -170,7 +182,7 @@ export default function DeviceLibraryPage() {
           add a missing connector) and the same action appears in the device editor's save menu once you've made changes.
           For a device with expansion slots, the submission carries the chassis and its empty slots; the cards you've
           fitted aren't part of it, since cards are library entries of their own</li>
-        <li><strong>Clone from an existing device</strong> — on the devices site, the "Submit a device" form has a
+        <li><strong>Clone from an existing device</strong> — on the devices site, the "Submit a device" form has a{" "}
           <em>Clone existing device</em> option; pick any current template and the form prefills with its ports,
           connectors, and metadata. Tweak what's different (a sibling model, a regional variant) and submit — the
           moderation queue gets a much cleaner diff than a freshly typed-out form</li>

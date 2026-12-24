@@ -257,7 +257,7 @@ export default function DevicesAndPortsPage() {
         "Port1" instead of "Port 1". The preview line shows the names before you add them.
       </p>
       <p>
-        On a patch panel or wall plate, <strong>+ Bulk Add</strong> in <strong>Passthrough Circuits</strong>
+        On a patch panel or wall plate, <strong>+ Bulk Add</strong> in <strong>Passthrough Circuits</strong>{" "}
         asks for a <strong>Rear</strong> and a <strong>Front</strong> connector instead of one, and the
         signal starts on <em>(inherits from connection)</em>, so each circuit takes the signal of whatever
         is connected to it. Pick a signal instead to fix one, as most library panels do.
@@ -295,7 +295,7 @@ export default function DevicesAndPortsPage() {
         <li>Each card contributes its own ports to the parent device</li>
         <li>Slots show the currently installed card name (or "Empty" if unoccupied)</li>
         <li>Swapping a card removes the old card's ports and adds the new card's ports</li>
-        <li>In the device editor, <strong>+ Add Slot</strong> adds one bay; <strong>+ Bulk Add</strong>
+        <li>In the device editor, <strong>+ Add Slot</strong> adds one bay; <strong>+ Bulk Add</strong>{" "}
           creates a numbered range at once (e.g. Slot 1–16) for large modular frames</li>
       </ul>
       <p>
@@ -316,7 +316,13 @@ export default function DevicesAndPortsPage() {
       <h2>Connector types</h2>
       <p>
         Each port can have a <strong>connector type</strong> (XLR-3, HDMI, RJ45, etc.) that determines physical
-        cable compatibility. Some connectors are <strong>combo types</strong> — for example, an XLR/TRS Combo jack
+        cable compatibility. To set it, open the device editor, click the port{"'"}s connector and type in the
+        search box: names like "euroblock" work as well as "Phoenix". The usual connectors for the port{"'"}s
+        signal are listed first, and the rest follow in groups. The same list is used for patch panel jacks,{" "}
+        <strong>+ Bulk Add</strong> and custom cards.
+      </p>
+      <p>
+        Some connectors are <strong>combo types</strong> — for example, an XLR/TRS Combo jack
         accepts both XLR-3 and 1/4" TRS plugs. EasySchematic handles these automatically: connecting a TRS cable
         to a combo jack shows no mismatch and the cable schedule labels it correctly.
       </p>
@@ -578,6 +584,26 @@ export default function DevicesAndPortsPage() {
         <li>Toggle the <strong>venue-provided</strong> flag to mark devices supplied by the venue</li>
       </ul>
 
+      <h3>Cost &amp; procurement</h3>
+      <p>
+        Open the <strong>Cost &amp; Procurement</strong> section of the device editor to record how a device is
+        being bought and tracked:
+      </p>
+      <ul>
+        <li><strong>Unit Cost</strong> — counts toward the pack list{"'"}s project total</li>
+        <li><strong>Serial Number</strong></li>
+        <li>
+          <strong>Source</strong> — <strong>Own stock</strong>, <strong>Being procured</strong> or{" "}
+          <strong>Other contractor</strong>
+        </li>
+        <li><strong>Cold spare</strong> — a backup unit that is packed but not wired in</li>
+        <li><strong>Note</strong> — free text, such as an order number</li>
+      </ul>
+      <p>
+        Serial numbers, spares and notes are in the pack list CSV, and you can turn on their columns in the
+        pack list PDF layout. See <a href="/pack-list">Pack List &amp; Reports</a>.
+      </p>
+
       <h3>Default header color</h3>
       <p>
         If you would rather not set the header color device by device, pick a default under{" "}
@@ -707,9 +733,22 @@ export default function DevicesAndPortsPage() {
         custom hostname, short name, and label-wrap preference also survive the swap. The device keeps
         its identity, so rack placements and undo history continue to work.
       </p>
+      <h3>Swapping a patch panel</h3>
       <p>
-        The footer summarizes how many connections will be remapped and how many will be dropped
-        before you commit. The whole swap is a single undo step.
+        When you swap a panel that has connections patched through it in the{" "}
+        <a href="/patch-panels">Patch Bay</a>, each patch moves to the jack with the same label, number or
+        position on the new panel and keeps its cable labels and lengths. The dialog lists them all under{" "}
+        <strong>Patches</strong>.
+      </p>
+      <p>
+        <strong>Check that list before you confirm.</strong> It marks every patch that will be lost and says
+        why, for example because the new panel has fewer jacks or the connector doesn{"'"}t fit. To keep one,
+        pick another jack for it from the dropdown. When a patch is lost, its connection stays on the schematic
+        but no longer runs through the panel.
+      </p>
+      <p>
+        The footer summarizes how many connections will be remapped or dropped, and how many patches will be
+        kept or lost, before you commit. The whole swap is a single undo step.
       </p>
 
       <h2>Port flipping</h2>
@@ -728,8 +767,8 @@ export default function DevicesAndPortsPage() {
       <p>
         Devices can store physical size data — <strong>height</strong>, <strong>width</strong>,
         and <strong>depth</strong> in millimeters, plus <strong>weight</strong> in kilograms.
-        Set these in the device editor under the dimensions fields. This data is stored per
-        device and included in device templates.
+        Set these in the <strong>Physical Dimensions</strong> section of the device editor. This data is
+        stored per device and included in device templates.
       </p>
       <p>
         Dimensions drive several features in the <a href="/racks">Rack Builder</a>:
@@ -751,17 +790,19 @@ export default function DevicesAndPortsPage() {
         </li>
       </ul>
       <p>
-        For edge cases the size heuristic gets wrong (desktop unit with optional rack ears,
-        oddly-sized half-rack gear, etc.), set an explicit <strong>Rack Form</strong> in the device
-        editor&apos;s Physical Dimensions section — <strong>Auto</strong>,{" "}
-        <strong>Full width</strong>, <strong>Half width</strong>, or <strong>Shelf only</strong>.
+        To make one device a fixed rack size — a desktop unit with rack ears, say, or an oddly sized
+        half-rack box — set its <strong>Rack Form</strong> and <strong>Height (mm)</strong> in that section.
+        Rack Form decides whether it mounts full width, half width or on a shelf, and the height decides how
+        many U it takes. The steps are in{" "}
+        <a href="/racks">Rack Builder → Setting a device&apos;s rack size</a>.
       </p>
 
       <h2>Face-plate editor</h2>
       <p>
         EasySchematic renders each device&apos;s front panel with real connector icons in the
-        <a href="/racks"> rack view</a>. Right-click a device on a rack and choose{" "}
-        <strong>Edit Face-Plate</strong> to fine-tune the layout — drag ports to custom positions,
+        <a href="/racks"> rack view</a> once <strong>Show face-plate detail (advanced)</strong> is on in the{" "}
+        <strong>View Options</strong> panel. Right-click a device on a rack and choose{" "}
+        <strong>Edit Face-Plate Layout</strong> to fine-tune the layout — drag ports to custom positions,
         snap-to-grid, multi-select for align / distribute, add custom labels, and reset to
         auto-layout if you go off the rails.
       </p>
@@ -777,8 +818,9 @@ export default function DevicesAndPortsPage() {
       <h2>Auxiliary data</h2>
       <p>
         Each device can display up to 5 lines of <strong>auxiliary text</strong> at the bottom
-        of the device on the canvas. Use these for notes like serial numbers, firmware
-        versions, or any other per-device metadata. Set auxiliary lines in the device editor
+        of the device on the canvas. Use these for things like firmware
+        versions, or any other per-device metadata you want on the drawing. Serial numbers, costs and
+        purchasing notes have their own fields under <strong>Cost &amp; Procurement</strong>. Set auxiliary lines in the device editor
         under <strong>Auxiliary Data</strong>.
       </p>
       <p>Each line can be either free text, a bound device property, or a mix of both:</p>
@@ -848,9 +890,31 @@ export default function DevicesAndPortsPage() {
         Network config is entered in the device editor under each port's settings. This data feeds
         into the <a href="/pack-list">Network Report</a>.
       </p>
+
+      <h3>Showing IP addresses on the drawing</h3>
       <p>
-        <strong>USB-C Power Delivery.</strong> Ports with a USB-C connector get two per-port wattage
-        fields — how much the port <em>delivers</em> (a charger, dock, or laptop port) and how much it
+        Choose <strong>View → Show IP Addresses</strong>, or tick <strong>Show IP addresses</strong> in the{" "}
+        <strong>View Options</strong> panel, to print each port{"'"}s IP address beside it. A port set to DHCP
+        shows <strong>DHCP</strong>. It is off by default.
+      </p>
+      <ul>
+        <li>
+          When space is tight the start of the address is cut off, like <code>…20.15</code>, or the address is
+          left out. Move the devices further apart to see it in full. The{" "}
+          <a href="/pack-list">Network Report</a> always lists every address
+        </li>
+        <li>Addresses also appear in Print View and in PNG, SVG, PDF and DXF exports</li>
+        <li>
+          <strong>The setting travels with the file.</strong> If it is on when you share a schematic, whoever
+          opens it sees the addresses. Turning it off hides them on the drawing, but they are still in the
+          file: anyone who opens it can turn them back on
+        </li>
+      </ul>
+
+      <h3>USB-C Power Delivery</h3>
+      <p>
+        Ports with a USB-C connector get two per-port wattage
+        fields — how much the port <em>delivers</em> (a charger, dock, or laptop port) and how much it{" "}
         <em>draws</em> (a bus-powered device). Unlike PoE, USB-C doesn't share one budget across ports,
         so the rating lives on each port rather than the device. When a connection's source delivers
         less than the connected device draws, the cable is flagged with an amber undersupply warning.

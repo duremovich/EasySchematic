@@ -72,8 +72,12 @@ export default function EdgeRoutingPage() {
       <h3>Moving waypoints</h3>
       <p>
         Click the connection to select it, then <strong>drag any waypoint</strong> to reposition it.
-        Waypoints snap to the 20px grid (the same grid devices snap to), so connections align
+        Waypoints snap to the 16 px grid (the same grid devices snap to), so connections align
         cleanly with ports.
+      </p>
+      <p>
+        Handles stay where you put them. They are saved with the schematic, and they don{"'"}t follow when
+        you drag a device or a room on its own, so check hand-routed cables after moving things around.
       </p>
 
       <h3>Removing waypoints</h3>
@@ -86,8 +90,29 @@ export default function EdgeRoutingPage() {
       <h3>Resetting to auto-routing</h3>
       <p>
         Right-click a manually-routed connection and select <strong>Reset Route</strong> to remove
-        all waypoints and return the connection to fully automatic routing.
+        all waypoints and return the connection to fully automatic routing. To clear every hand-made
+        route on the schematic at once, use <strong>Edit → Reset All Routes</strong>.
       </p>
+
+      <h3>Handles on a bundle</h3>
+      <p>
+        Connections in a <a href="/connections">bundle</a> share one trunk, and handles on the trunk move all
+        of them together:
+      </p>
+      <ul>
+        <li>
+          Right-click the trunk and choose <strong>Add Handle to Bundle</strong>, then drag the handle to
+          shape the whole bundle
+        </li>
+        <li>
+          Right-click near a trunk handle and choose <strong>Remove Handle</strong> to delete it, or{" "}
+          <strong>Reset Bundle Route</strong> to clear them all
+        </li>
+        <li>
+          Right-click one connection where it has split away from the trunk and choose{" "}
+          <strong>Add Handle</strong> to shape that connection only
+        </li>
+      </ul>
 
       <h3>How manual routing interacts with auto-routing</h3>
       <ul>
@@ -124,7 +149,8 @@ export default function EdgeRoutingPage() {
       </ul>
       <p>
         The toggle state is saved with your schematic. When auto-route is off, you can still add
-        manual waypoints to individual connections.
+        manual waypoints to individual connections. Switching it off and on again keeps the handles you
+        placed.
       </p>
 
       <h2>Performance</h2>

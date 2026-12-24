@@ -63,12 +63,14 @@ export default function RoomsAndGroupingPage() {
 
       <h2>Room context menu</h2>
       <p>
-        <strong>Right-click</strong> a room to open a context menu with two options:
+        <strong>Right-click</strong> a room to open its menu:
       </p>
       <ul>
         <li><strong>Edit Properties...</strong> — opens the Room Properties editor (see below)</li>
         <li><strong>Lock Room / Unlock Room</strong> — toggles whether the room can be dragged</li>
         <li><strong>Mark as Equipment Rack / Remove Equipment Rack</strong> — toggles rack-style rendering</li>
+        <li><strong>Export Room as PDF</strong> — saves just this room as a one-page PDF (see <a href="/printing">Printing</a>)</li>
+        <li><strong>Delete Room</strong> and <strong>Delete Room &amp; Contents</strong> — see <em>Deleting rooms</em> below</li>
       </ul>
 
       <h2>Locking rooms</h2>
@@ -86,10 +88,20 @@ export default function RoomsAndGroupingPage() {
       <ul>
         <li><strong>Label</strong> — the room's display name</li>
         <li><strong>Label size</strong> — adjustable from 9px to 24px</li>
-        <li><strong>Background color</strong> — fill color for the room area</li>
+        <li><strong>Background color</strong> — fill color for the room area. The room name switches to black or white when the color would make it hard to read</li>
+        <li><strong>Opacity</strong> — how solid the background is, from 0% to 100%. <strong>Default</strong> puts back the standard value</li>
         <li><strong>Border style</strong> — solid, dashed, or dotted</li>
         <li><strong>Border color</strong> — outline color for the room boundary</li>
       </ul>
+      <p>
+        A strong opacity can hide cables. When one room sits inside another, cables passing behind the inner
+        room disappear behind its background as you turn the opacity up. Lower the opacity if a cable seems
+        to stop at the edge of a room.
+      </p>
+      <p>
+        PNG, SVG and PDF exports use the opacity you set. DXF has no transparency, so it only approximates
+        it: the background is drawn in a lighter solid color.
+      </p>
 
       <h2>Equipment racks</h2>
       <p>
@@ -108,8 +120,10 @@ export default function RoomsAndGroupingPage() {
       <h2>Linking a room to a rack</h2>
       <p>
         A room on the schematic can be linked to a rack on a rack page so the rack knows which
-        devices belong in it. Open the Room Properties editor (right-click → <strong>Edit
-        Properties</strong>) and pick a target rack from the <strong>Linked Rack</strong> dropdown.
+        devices belong in it. Open the Room Properties editor (right-click →{" "}
+        <strong>Edit Properties...</strong>), click the button under{" "}
+        <strong>Equipment Rack</strong> so it reads <strong>Yes</strong>, then choose the rack page and the rack
+        under <strong>Linked Rack</strong>. The choice appears once the schematic has a rack page.
       </p>
       <p>Once linked:</p>
       <ul>
@@ -118,13 +132,13 @@ export default function RoomsAndGroupingPage() {
           click it to jump back to the room on the schematic.
         </li>
         <li>
-          The rack page sidebar groups unracked devices by linked room. An{" "}
-          <strong>Auto-populate</strong> button proposes placements for every device in the linked
-          room in one go.
+          The rack page sidebar groups unracked devices by linked room, and an{" "}
+          <strong>Auto-Populate</strong> button above the rack places them in one go. See{" "}
+          <a href="/racks">Rack Builder</a>.
         </li>
         <li>
-          Devices that don&apos;t live in any linked room land in an <strong>Other</strong> group at
-          the bottom of the sidebar.
+          Devices that don&apos;t live in any linked room are listed under{" "}
+          <strong>Other Unracked</strong> at the bottom of the sidebar.
         </li>
       </ul>
 

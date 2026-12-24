@@ -50,9 +50,14 @@ export default function ConnectionsPage() {
       <p>To <strong>move</strong> an existing connection to a different port:</p>
       <ol>
         <li>Hover over the connected port until you see a blue glow</li>
-        <li><strong>Drag</strong> from the port — the old connection detaches</li>
+        <li><strong>Drag</strong> from the port to pick up that end of the connection</li>
         <li>Drop on a new compatible port</li>
       </ol>
+      <p>
+        If the port you drop on refuses the connection, a message says why and the connection stays where it was.
+        Press <strong>Escape</strong> while dragging to cancel the move. If the new port needs an adapter, the
+        connection that replaces the old one keeps its cable ID, length, labels, color and notes.
+      </p>
 
       <h2>Disconnecting</h2>
       <p>To <strong>remove</strong> a connection:</p>
@@ -69,6 +74,7 @@ export default function ConnectionsPage() {
       <ul>
         <li><strong>Right-click</strong> a connection and choose <strong>Add Handle</strong> — a handle appears where you clicked</li>
         <li><strong>Click</strong> the connection to select it, then <strong>drag</strong> a handle to reshape the run (handles snap to the grid)</li>
+        <li>Handles are saved with the schematic and stay in place when you move a device or room on its own</li>
         <li>Right-click <strong>near a handle</strong> and choose <strong>Remove Handle</strong> to delete it</li>
         <li>Right-click and choose <strong>Reset Route</strong> to drop all handles and return to auto-routing</li>
       </ul>
@@ -81,7 +87,8 @@ export default function ConnectionsPage() {
 
       <h2>Cable length</h2>
       <p>
-        Each connection has an optional <strong>cable length</strong> field. Set it in the cable schedule
+        Each connection has an optional <strong>cable length</strong> field. Right-click the connection and choose{" "}
+        <strong>Set Cable Length...</strong>, or type it in the cable schedule
         report — lengths are stored per-connection and appear in both the cable schedule and pack list.
         The pack list groups cables by length when summarizing.
       </p>
@@ -165,6 +172,10 @@ export default function ConnectionsPage() {
           trunk starts and ends.
         </li>
         <li>
+          Right-click the trunk and choose <strong>Add Handle to Bundle</strong> to shape the path of the whole
+          bundle — see <a href="/connection-routing">Connection Routing</a>.
+        </li>
+        <li>
           <strong>Right-click</strong> a bundled connection for <strong>Select Bundle Members</strong>,
           <strong> Remove from Bundle</strong>, and <strong>Dissolve Bundle</strong>.
         </li>
@@ -173,7 +184,7 @@ export default function ConnectionsPage() {
         Bundling never changes your <strong>cable counts</strong>: every connection in a bundle is still its own row in
         the cable schedule and its own cable in the pack list. Converting a bundled connection to a{" "}
         <strong>stub</strong> removes it from the bundle, and a bundle automatically dissolves back into normal
-        connections when fewer than two members remain. The cable schedule can also <strong>group by bundle</strong> if
+        connections when fewer than two members remain. The cable schedule PDF can also <strong>group by bundle</strong> if
         you want all of a bundle's cables listed together.
       </p>
       <p>
@@ -275,7 +286,9 @@ export default function ConnectionsPage() {
         <strong>Patch panel and wall plate jacks</strong> work the same way. Drop a 3.5 mm output on an XLR
         wall plate, or an RCA output on a 1/4-inch patchbay, and the jack's connector on the face you dropped on
         (front or rear) is matched like any other port: an adapter is inserted between the device and the
-        jack, or the dialog opens. The signal carried through the panel follows the adapter, so the jack's
+        jack, or the dialog opens. Each side of a jack takes one connection unless the port is set to{" "}
+        <strong>multi-connect</strong>, and a jack that is already patched in the{" "}
+        <a href="/patch-panels">Patch Bay</a> counts as in use. The signal carried through the panel follows the adapter, so the jack's
         other face still shows it.
       </p>
       <p>
@@ -426,7 +439,9 @@ export default function ConnectionsPage() {
         sharing one. Printed labels with the old IDs will no longer match. One undo reverses it.
       </p>
       <p>
-        Use the <strong>View</strong> menu to toggle cable labels on or off across the entire canvas. You can also
+        In the <strong>View Options</strong> panel, <strong>Show cable IDs</strong> turns them on or off across the
+        entire canvas, and <strong>Cable ID position</strong> prints them at both ends of each cable or once at its
+        midpoint. You can also
         hide the label on a single connection by right-clicking it and choosing <strong>Hide Cable ID</strong>.
       </p>
 
@@ -434,7 +449,8 @@ export default function ConnectionsPage() {
       <p>
         When connections cross over each other, EasySchematic can render small <strong>arc markers</strong> at each
         crossing point. This makes it much easier to trace individual paths through a dense schematic. Toggle line
-        jump arcs on or off from the <strong>View</strong> menu.
+        jump arcs on or off with <strong>Show line jumps at crossings</strong> in the{" "}
+        <strong>View Options</strong> panel.
       </p>
 
       <h2>Bulk editing connections</h2>
@@ -449,7 +465,7 @@ export default function ConnectionsPage() {
         kind (keep only those items selected). Ctrl/⌘+click to <strong>deselect</strong> that kind instead.
       </p>
       <p>
-        When connections are among the selected items, an <strong>Edit N connections…</strong> button appears in the
+        When connections are among the selected items, an <strong>Edit N…</strong> button appears in the
         selection bar. Click it to open the bulk edit panel, which lets you apply changes to all selected connections
         in one undo step:
       </p>
@@ -475,7 +491,8 @@ export default function ConnectionsPage() {
       <p>
         Each stub end displays a <strong>label</strong> showing where the connection goes — the destination device
         name, its far-end port (shown by default at both ends), room (if applicable), and page number (in print
-        view). Labels are <strong>draggable</strong> — grab and move them to reposition the stub endpoint.
+        view). Labels are <strong>draggable</strong> — grab and move them to reposition the stub endpoint. Dropped
+        close to its device, a label lines up level with its port. Dropping a label on a port doesn't connect it.
       </p>
       <p>
         Whole selections stub at once. Select several connections, then either right-click one of them and choose{" "}

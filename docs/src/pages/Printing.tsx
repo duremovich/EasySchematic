@@ -33,6 +33,11 @@ export default function PrintingPage() {
           height back to the drawing, so each page holds more of the schematic and the page count can drop.
           The setting is saved with the file, next to the <strong>Signal Key</strong> toggle.
         </li>
+        <li>
+          <strong>Off-page</strong> — which name to print in the boxes where a cable continues on another
+          page: <strong>Device name</strong> or <strong>Short name</strong>. A device without a short name
+          shows its device name. The setting is saved with the file.
+        </li>
       </ul>
 
       <h2>Show Info panel</h2>
@@ -72,7 +77,7 @@ export default function PrintingPage() {
 
       <h2>PDF export</h2>
       <p>
-        Open the <strong>Export</strong> menu in the menu bar, then choose <strong>Export PDF</strong> to generate a multi-page PDF
+        Open the <strong>Export</strong> menu in the menu bar, then choose <strong>Export as PDF</strong> to generate a multi-page PDF
         document matching your Print View settings. Each page includes the title block, unless it is
         hidden in Print View.
       </p>
@@ -80,6 +85,14 @@ export default function PrintingPage() {
         <strong>Export Rack PDF</strong> prints one landscape sheet per rack on the paper size chosen in
         Print View: the front and rear elevations side by side, the side view below them, and a stats
         line. Devices are labelled in all three views, using short names when the schematic is set to.
+      </p>
+
+      <h2>One room as a PDF</h2>
+      <p>
+        Right-click a room and choose <strong>Export Room as PDF</strong> to get that room on a single page,
+        with any rooms inside it. The paper size, orientation, title block and signal key come from Print
+        View, and the room is scaled to fit the page. Devices in other rooms are left out,
+        so a cable that leaves the room simply ends.
       </p>
     </>
   );

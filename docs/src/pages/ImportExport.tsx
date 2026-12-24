@@ -38,7 +38,7 @@ export default function ImportExportPage() {
 
       <h3>Export</h3>
       <p>
-        Click <strong>Save</strong> in the menu bar to export a <code>.json</code> file with:
+        Choose <strong>File → Save</strong> (Ctrl+S) to save a <code>.json</code> file with:
       </p>
       <ul>
         <li>Schema version (for forward compatibility)</li>
@@ -54,9 +54,27 @@ export default function ImportExportPage() {
         <li>Report layout preferences (pack list column visibility, sorting, header/footer layout)</li>
       </ul>
 
+      <p>
+        In browsers that support it, such as Chrome and Edge, the first save asks where to put the file and later
+        saves write to the same file. In other browsers every save downloads a new copy. If the schematic is saved
+        to the cloud, Ctrl+S updates the cloud copy, plus the file if you have picked one.{" "}
+        <strong>File → Save As...</strong> starts a new one. Two messages to know about:
+      </p>
+      <ul>
+        <li>
+          <strong>Your browser blocked the save window</strong> — a copy went to your downloads folder instead.
+          If you had already saved to a file, Ctrl+S still saves to that file
+        </li>
+        <li>
+          <strong>Still saving to…</strong> — the save is taking a long time, for example on a network drive
+          that has dropped out. If it doesn{"'"}t finish, use <strong>Save As...</strong> to save somewhere
+          else
+        </li>
+      </ul>
+
       <h3>Import</h3>
       <p>
-        Click <strong>Open...</strong> in the menu bar to import a previously exported file. Schema migrations run automatically if
+        Choose <strong>File → Open...</strong> (Ctrl+O) to open a previously saved file. Schema migrations run automatically if
         the file was saved with an older version.
       </p>
 
@@ -67,10 +85,10 @@ export default function ImportExportPage() {
       </p>
       <ul>
         <li>
-          <strong>Export templates</strong> — saves your user device templates as a <code>.json</code> file
+          <strong>File → Save Device Archive</strong> — saves your user device templates as a <code>.json</code> file
         </li>
         <li>
-          <strong>Import templates</strong> — loads templates from a file, merging them with your existing user templates
+          <strong>File → Import Device Archive...</strong> — loads templates from a file, merging them with your existing user templates
         </li>
       </ul>
       <p>
@@ -108,7 +126,8 @@ export default function ImportExportPage() {
       </ol>
       <p>
         After import, devices are placed on the canvas organized by room (if room columns are mapped) with all
-        connections drawn. This is useful for converting existing cable schedules from Excel, Google Sheets, or
+        connections drawn. If the schematic already has something in it, the imported devices go to the right of
+        everything else, selected and in view, so you can drag them where you want them. This is useful for converting existing cable schedules from Excel, Google Sheets, or
         any other tool that can export CSV into a visual schematic.
       </p>
 
@@ -139,17 +158,17 @@ export default function ImportExportPage() {
 
       <h2>PNG / SVG (image export)</h2>
       <ul>
-        <li><strong>Export PNG</strong> — high-resolution raster image rendered at 4× pixel density, suitable for documents and presentations</li>
-        <li><strong>Export SVG</strong> — vector image, scalable to any size without quality loss</li>
+        <li><strong>Export as PNG</strong> — high-resolution raster image rendered at 4× pixel density, suitable for documents and presentations</li>
+        <li><strong>Export as SVG</strong> — vector image, scalable to any size without quality loss</li>
       </ul>
       <p>
-        Both capture the entire schematic — every device on the canvas, framed to its bounds with a small
+        Both capture the entire schematic — every device, cable, label and stub tag, framed with a small
         margin — regardless of how the canvas is currently panned or zoomed.
       </p>
 
       <h2>DXF (CAD export)</h2>
       <p>
-        <strong>Export DXF</strong> generates an AutoCAD 2004 (AC1018) DXF file with canvas-faithful visuals —
+        <strong>Export as DXF</strong> generates an AutoCAD 2004 (AC1018) DXF file with canvas-faithful visuals —
         device shapes, port handles, signal-colored connections, line styles, and labels all carry over to your CAD
         tool with the geometry that was on screen. Compatible with:
       </p>
@@ -184,6 +203,11 @@ export default function ImportExportPage() {
         Each signal type maps to an AutoCAD Color Index (ACI) color that approximates the on-screen signal color.
       </p>
 
+      <p>
+        DXF has no transparency. A room{"'"}s background <a href="/rooms-and-grouping">opacity</a> is only
+        approximated, by drawing the background in a lighter solid color.
+      </p>
+
       <h3>DXF lineweights</h3>
       <p>
         Connections export at 0.25 mm. A connection given a heavier or lighter{" "}
@@ -192,10 +216,19 @@ export default function ImportExportPage() {
         the difference.
       </p>
 
+      <h2>IP addresses in shared files and exports</h2>
+      <p>
+        <strong>Show IP addresses</strong> is saved with the schematic. If it is on when you save or share a
+        file, whoever opens it sees the addresses on the drawing, and every image, PDF and DXF export shows them
+        too. Turning it off only hides them: the addresses stay in the file. See{" "}
+        <a href="/devices-and-ports">Devices &amp; Ports</a>.
+      </p>
+
       <h2>PDF</h2>
       <p>
-        <strong>Export PDF</strong> generates a multi-page document matching your Print View settings. Each page includes
-        the title block. See <a href="/printing">Printing &amp; Title Block</a> for page setup details.
+        <strong>Export as PDF</strong> generates a multi-page document matching your Print View settings. Each page includes
+        the title block, unless it is hidden in Print View. To export a single room, right-click it and choose{" "}
+        <strong>Export Room as PDF</strong>.
       </p>
 
       <p>
