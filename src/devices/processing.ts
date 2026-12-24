@@ -1453,6 +1453,42 @@ export const templates: DeviceTemplate[] = [
       port("XLR Out", "analog-audio", "output", "xlr-3"),
     ],
   },
+  // #465. Literal port ids: port() numbers ports in load order, so a new call here would
+  // renumber every bundled template after it. One 3.5 mm adapter per XLR end, each declared
+  // in the direction its XLR gender carries signal, so either drag finds exactly one.
+  {
+    id: "c0a80101-0340-4000-8000-000000000786",
+    deviceType: "adapter",
+    label: "TRS 1/8\" (M) → XLR-3 (M) Adapter",
+    searchTerms: ["trs", "eighth", "xlr", "adapter", "audio", "male", "3.5mm"],
+    powerDrawW: 0,
+    ports: [
+      { id: "port-trs18m-xlr3m-in", label: "TRS 1/8 In", signalType: "analog-audio", direction: "input", connectorType: "trs-eighth" },
+      { id: "port-trs18m-xlr3m-out", label: "XLR Out", signalType: "analog-audio", direction: "output", connectorType: "xlr-3" },
+    ],
+  },
+  {
+    id: "c0a80101-0341-4000-8000-000000000787",
+    deviceType: "adapter",
+    label: "XLR-3 (F) → TRS 1/8\" (M) Adapter",
+    searchTerms: ["xlr", "trs", "eighth", "adapter", "audio", "male", "female", "3.5mm"],
+    powerDrawW: 0,
+    ports: [
+      { id: "port-xlr3f-trs18m-in", label: "XLR In", signalType: "analog-audio", direction: "input", connectorType: "xlr-3" },
+      { id: "port-xlr3f-trs18m-out", label: "TRS 1/8 Out", signalType: "analog-audio", direction: "output", connectorType: "trs-eighth" },
+    ],
+  },
+  {
+    id: "c0a80101-0342-4000-8000-000000000788",
+    deviceType: "adapter",
+    label: "RCA (F) → TRS 1/4\" (M) Adapter",
+    searchTerms: ["rca", "trs", "quarter", "adapter", "audio", "male", "female"],
+    powerDrawW: 0,
+    ports: [
+      { id: "port-rcaf-trs14m-in", label: "RCA In", signalType: "analog-audio", direction: "input", connectorType: "rca" },
+      { id: "port-rcaf-trs14m-out", label: "TRS Out", signalType: "analog-audio", direction: "output", connectorType: "trs-quarter" },
+    ],
+  },
   // ── Video Adapters ─────────────────────────────────────────────────
   {
     id: "c0a80101-00f7-4000-8000-000000000247",

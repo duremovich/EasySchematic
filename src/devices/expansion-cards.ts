@@ -637,6 +637,27 @@ export const templates: DeviceTemplate[] = [
       ...ports("ADAT Out", "adat", "output", 2),
     ],
   },
+  // #500. Jacks per Yamaha's Dante-MY16-AUD2 data sheet and user guide (Primary and
+  // Secondary RJ45, plus the DB9 serial port for HA Remote). Literal port ids, so no
+  // other bundled port is renumbered.
+  {
+    id: "yamaha-dante-my16-aud2",
+    deviceType: "expansion-card",
+    slotFamily: "yamaha-my",
+    label: "Dante-MY16-AUD2",
+    manufacturer: "Yamaha",
+    modelNumber: "Dante-MY16-AUD2",
+    referenceUrl: "https://usa.yamaha.com/products/proaudio/interfaces/dante-my16-aud2/specs.html",
+    searchTerms: ["yamaha", "dante", "my16", "aud2", "my16-aud2", "network", "expansion", "card"],
+    heightMm: 40,
+    widthMm: 120,
+    depthMm: 176,
+    ports: [
+      { id: "port-dantemy16aud2-pri", label: "Dante Primary", signalType: "dante", direction: "bidirectional", connectorType: "rj45" },
+      { id: "port-dantemy16aud2-sec", label: "Dante Secondary", signalType: "dante", direction: "bidirectional", connectorType: "rj45" },
+      { id: "port-dantemy16aud2-serial", label: "Serial", signalType: "serial", direction: "bidirectional", connectorType: "db9" },
+    ],
+  },
   // Allen & Heath dLive I/O Cards
   {
     id: "ah-dlive-dante128",

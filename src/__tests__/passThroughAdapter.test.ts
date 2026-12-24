@@ -143,7 +143,10 @@ describe("every analog output → jack pair refused on the connector now reaches
       useSchematicStore.setState({ nodes, edges: [], toasts: [], pendingIncompatibleConnection: null, customTemplates: [] });
       expect(st().explainConnectionRefusal(c)?.code).toBe("connector");
       st().connectOrExplain(c);
-      expect(st().pendingIncompatibleConnection?.reason).toBe("connector-mismatch");
+      // The bundled library has these adapters since #465, so one goes in by itself.
+      expect(st().pendingIncompatibleConnection).toBeNull();
+      expect(st().nodes).toHaveLength(nodes.length + 1);
+      expect(st().edges).toHaveLength(2);
       expect(st().toasts).toEqual([]);
     }
   });
