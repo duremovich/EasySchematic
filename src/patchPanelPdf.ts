@@ -12,7 +12,7 @@
  */
 import { jsPDF } from "jspdf";
 import type { ConnectionEdge, DeviceData, SchematicNode } from "./types";
-import { getPanelOccupancy, isPatchPoint, resolvePortDisplay } from "./patchCircuits";
+import { getPanelOccupancy, isPatchPoint, panelFaces, resolvePortDisplay } from "./patchCircuits";
 import { getPageDimensions, REPORT_MARGIN_MM } from "./reportLayout";
 
 const { widthMm: PAGE_W, heightMm: PAGE_H } = getPageDimensions("letter", "landscape");
@@ -26,6 +26,7 @@ export function exportPatchPanelStripsPdf(
   edges: ConnectionEdge[],
   cableIdMap: Record<string, string>,
   schematicName: string,
+  hiddenAdapterIds?: ReadonlySet<string>,
 ): void {
   const panels = nodes
     .filter((n) => n.type === "device" && isPatchPoint(n.data as DeviceData))
@@ -64,6 +65,8 @@ export function exportPatchPanelStripsPdf(
     const ports = data.ports.filter((p) => p.direction === "passthrough" && !hiddenPorts.has(p.id));
     if (ports.length === 0) continue;
 
+    // The strip prints in over out, like the cards on the Patch Bay page.
+    const faces = panelFaces(data);
     const pitch = STRIP_OPENING_MM / ports.length;
     const perRow = Math.max(1, Math.floor(printableW / pitch));
 
@@ -76,7 +79,7 @@ export function exportPatchPanelStripsPdf(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9 * 0.95);
     doc.text(
-      `${data.label || "Unnamed Panel"}  ·  ${ports.length} ports  ·  pitch ${pitch.toFixed(1)} mm`,
+      `${data.label || "Unnamed Panel"}  ·  ${ports.length} ports  ·  pitch ${pitch.toFixed(1)} mm${data.patchFlipped ? "  ·  front in, rear out" : ""}`,
       MARGIN, y + 3,
     );
     y += 6;
@@ -95,7 +98,7 @@ export function exportPatchPanelStripsPdf(
         const x = MARGIN + i * pitch;
         if (i > 0) doc.line(x, y, x, y + CELL_H);
 
-        const display = resolvePortDisplay(panel.id, port.id, occupancy, nodes, edges, baseIdFor);
+        const display = resolvePortDisplay(panel.id, port.id, occupancy, nodes, edges, baseIdFor, hiddenAdapterIds);
         const portNo = String(start + i + 1).padStart(2, "0");
 
         doc.setFont("helvetica", "normal");
@@ -113,8 +116,8 @@ export function exportPatchPanelStripsPdf(
         };
 
         if (display) {
-          const top = display.rear?.farLabel ?? "—";
-          const bottom = display.front?.farLabel ?? "—";
+          const top = display[faces.in]?.farLabel ?? "—";
+          const bottom = display[faces.out]?.farLabel ?? "—";
           doc.setFont("helvetica", "bold");
           doc.setFontSize(6.5);
           doc.text(clip(top, 6.5), x + pitch / 2, y + 6.4, { align: "center" });

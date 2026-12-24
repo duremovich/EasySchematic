@@ -61,6 +61,7 @@ import DeviceCreatorPicker from "./components/DeviceCreatorPicker";
 import PageTabs from "./components/PageTabs";
 import RackPage from "./components/RackPage";
 import PatchPanelPage from "./components/PatchPanelPage";
+import CableIdSync from "./components/CableIdSync";
 import PrintSheetPage from "./components/PrintSheetPage";
 import { computeSnap, enforceMinSpacing, detectOverlap, speculativeReparent, parentOffsetFromMap, snapParentedRestPosition, snapGroupRestPositions, settleTagsAfterMove, type GuideLine } from "./snapUtils";
 import type { ConnectionEdge, DeviceData, DeviceTemplate, SchematicFile, SchematicNode, StubLabelData, TextStubData } from "./types";
@@ -748,18 +749,6 @@ function SchematicCanvas() {
     }, 200);
     return () => clearTimeout(timer);
   }, [routedEdgeCount, edgeCount, rfInstance]);
-
-  // Recompute cable ID map when edges/nodes/naming change
-  const cableNamingScheme = useSchematicStore((s) => s.cableNamingScheme);
-  const cableIdDigest = useSchematicStore((s) =>
-    s.edges.map((e) => `${e.id}:${e.data?.signalType ?? ""}:${e.data?.cableId ?? ""}:${e.data?.directAttach ? "da" : ""}`).join("|"),
-  );
-  const labelDigest = useSchematicStore((s) =>
-    s.nodes.filter((n) => n.type === "device").map((n) => `${n.id}:${(n.data as { label?: string }).label ?? ""}`).join("|"),
-  );
-  useEffect(() => {
-    useSchematicStore.getState().recomputeCableIds();
-  }, [cableIdDigest, labelDigest, cableNamingScheme, nodeCount, edgeCount]);
 
   // Custom wheel handler for configurable scroll/zoom/pan (#19)
   useEffect(() => {
@@ -2181,6 +2170,7 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-full">
+      <CableIdSync />
       <div data-print-hide>
         <MenuBar />
       </div>

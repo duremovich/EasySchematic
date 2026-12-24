@@ -2069,7 +2069,7 @@
           {
             "panel": "PP-01",
             "panelRoom": "Control Room",
-            "face": "Passthrough",
+            "face": "R>F",
             "position": "Port 1",
             "signalType": "HDMI",
             "portNotes": "—",
@@ -2099,7 +2099,7 @@
             {
               "panel": "PP-01",
               "panelRoom": "Control Room",
-              "face": "Passthrough",
+              "face": "R>F",
               "position": "Port 1",
               "signalType": "HDMI",
               "portNotes": "—",

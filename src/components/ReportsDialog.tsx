@@ -1,5 +1,6 @@
 import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useSchematicStore, cableNamingOptions } from "../store";
+import { useHiddenAdapterIds } from "../hooks/useHiddenAdapterIds";
 import { useShallow } from "zustand/react/shallow";
 import { computeNetworkReport, computeDhcpServerSummary, computePoeBudget, buildNetworkReportCsv, type NetworkReportRow } from "../networkReport";
 import { isValidIpv4, isValidSubnetMask, isValidVlan, findDuplicateIps, computeDhcpWarnings, computeSubnetConflicts, type DhcpWarning } from "../networkValidation";
@@ -105,6 +106,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
   const edges = useSchematicStore((s) => s.edges);
   const schematicName = useSchematicStore((s) => s.schematicName);
   const titleBlock = useSchematicStore((s) => s.titleBlock);
+  const hiddenAdapterIds = useHiddenAdapterIds();
 
   const tabClass = (t: ReportsTab) =>
     `px-3 py-1.5 text-xs rounded-t cursor-pointer border border-b-0 transition-colors ${
@@ -134,7 +136,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
       const rows = computePatchPanelSchedule(nodes, edges, cableNamingOptions(s), {
         roomDistances: s.roomDistances,
         distanceSettings: s.distanceSettings,
-      });
+      }, hiddenAdapterIds);
       exportPatchPanelScheduleCsv(rows, schematicName);
     } else if (tab === "power") {
       const data = computePowerReport(nodes, edges);
@@ -145,7 +147,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
       const cableCosts = useSchematicStore.getState().cableCosts;
       exportPackListCsv(data, schematicName, cableCosts, computeDocumentSummary(nodes, edges, pages));
     }
-  }, [tab, nodes, edges, schematicName]);
+  }, [tab, nodes, edges, schematicName, hiddenAdapterIds]);
 
   const defaultLayout = useMemo(() => createDefaultPackListLayout(), []);
   const networkDefaultLayout = useMemo(() => createDefaultNetworkReportLayout(), []);
@@ -312,7 +314,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
               computePatchPanelSchedule(nodes, edges, cableNamingOptions(s), {
                 roomDistances: s.roomDistances,
                 distanceSettings: s.distanceSettings,
-              }),
+              }, hiddenAdapterIds),
               layout,
               // The tab's filter box and "Hide empty" checkbox; the columns, sort and
               // grouping ride along in the layout above (#362).
@@ -2150,6 +2152,7 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
   const cableNamingScheme = useSchematicStore(useShallow((s) => cableNamingOptions(s)));
   const roomDistances = useSchematicStore((s) => s.roomDistances);
   const distanceSettings = useSchematicStore((s) => s.distanceSettings);
+  const hiddenAdapterIds = useHiddenAdapterIds();
 
   const [filter, setFilter] = useState("");
   const [sortKey, setSortKey] = useState<PatchPanelSortKey>("panel");
@@ -2158,8 +2161,8 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
   const [hideUnconnected, setHideUnconnected] = useState(false);
 
   const rows = useMemo(
-    () => computePatchPanelSchedule(nodes, edges, cableNamingScheme, { roomDistances, distanceSettings }),
-    [nodes, edges, cableNamingScheme, roomDistances, distanceSettings],
+    () => computePatchPanelSchedule(nodes, edges, cableNamingScheme, { roomDistances, distanceSettings }, hiddenAdapterIds),
+    [nodes, edges, cableNamingScheme, roomDistances, distanceSettings, hiddenAdapterIds],
   );
 
   const filtered = useMemo(

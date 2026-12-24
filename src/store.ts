@@ -4427,6 +4427,8 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       ...(oldData.wrapLabel !== undefined ? { wrapLabel: oldData.wrapLabel } : {}),
       // Width mode belongs to the instance, not the model: a swap neither opts in nor out (#418).
       ...(oldData.fitWidth ? { fitWidth: true } : {}),
+      // Which way signal runs through a panel is how it's installed, not which model it is (#238).
+      ...(oldData.patchFlipped && isPatchPoint(newTemplate) ? { patchFlipped: true } : {}),
       ...(swappedHeaderColor ? { headerColor: swappedHeaderColor } : {}),
     };
 

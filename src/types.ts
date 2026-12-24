@@ -271,6 +271,10 @@ export interface DeviceData {
    *  on the schematic canvas and is excluded from routing/overlap. v1: patch panels only,
    *  created from the Patch Panels page. Paired with node.hidden = true (React Flow). */
   offCanvas?: boolean;
+  /** Patch panels: signal goes in at the front and out at the rear, instead of the default
+   *  rear in / front out. Changes how the Patch Bay, strips and schedules read, never what
+   *  is connected (#238). */
+  patchFlipped?: boolean;
   color?: string;
   /** Custom header background color (#9) */
   headerColor?: string;

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { ConnectionEdge, DeviceData, DeviceTemplate } from "../types";
 import { useSchematicStore } from "../store";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
-import { getPanelOccupancy, isPatchPoint, patchPanelPickerTemplates, segmentsForEdge } from "../patchCircuits";
+import { connectionEndPoints, getPanelOccupancy, isPatchPoint, patchPanelPickerTemplates } from "../patchCircuits";
 import { scoreTemplate } from "../templateSearch";
 import { signalCssColor } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
+import { useHiddenAdapterIds } from "../hooks/useHiddenAdapterIds";
 
 type CableFilter = "all" | "patched" | "direct";
 
@@ -16,6 +17,7 @@ export default function PatchPanelSidebar() {
   const nodes = useSchematicStore((s) => s.nodes);
   const edges = useSchematicStore((s) => s.edges);
   const cableIdMap = useSchematicStore((s) => s.cableIdMap);
+  const hiddenAdapterIds = useHiddenAdapterIds();
   const customTemplates = useSchematicStore((s) => s.customTemplates);
   const patchAssignEdgeId = useSchematicStore((s) => s.patchAssignEdgeId);
   const patchTracedEdgeId = useSchematicStore((s) => s.patchTracedEdgeId);
@@ -237,9 +239,16 @@ export default function PatchPanelSidebar() {
       )}
       {filteredCables.map((e) => {
         const patched = (e.data?.patchHops?.length ?? 0) > 0;
-        const segs = segmentsForEdge(e, nodes, edges, baseIdFor(e));
-        const fromLabel = segs[0]?.from.label ?? "?";
-        const toLabel = segs[segs.length - 1]?.to.label ?? "?";
+        // A run through a hidden adapter is two cables, listed separately. Name each one's own
+        // ends, adapter included, or both would read the same; the note says what lies beyond.
+        const ends = connectionEndPoints(e, nodes, edges);
+        const beyond = connectionEndPoints(e, nodes, edges, hiddenAdapterIds);
+        const fromLabel = ends.src.label;
+        const toLabel = ends.tgt.label;
+        const adapterNotes = [
+          beyond.src.nodeId !== ends.src.nodeId && `from ${beyond.src.label} through hidden ${fromLabel}`,
+          beyond.tgt.nodeId !== ends.tgt.nodeId && `on to ${beyond.tgt.label} through hidden ${toLabel}`,
+        ].filter(Boolean).join(", ");
         const via = (e.data?.patchHops ?? [])
           .map((h) => panelLabelById.get(h.panelNodeId) ?? "?")
           .join(" → ");
@@ -269,6 +278,9 @@ export default function PatchPanelSidebar() {
                 {patched ? "Patched" : "Direct"}
               </span>
             </div>
+            {adapterNotes && (
+              <div className="pl-4 text-[10px] text-neutral-400 truncate" title={adapterNotes}>{adapterNotes}</div>
+            )}
             {patched && via && (
               <div className="pl-4 text-[10px] text-neutral-400 font-mono truncate">via {via}</div>
             )}

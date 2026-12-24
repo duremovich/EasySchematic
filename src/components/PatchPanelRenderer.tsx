@@ -6,15 +6,19 @@ import {
   isPatchPoint,
   resolvePortDisplay,
   checkHopConnectors,
-  devicePoint,
+  connectionEndPoints,
+  misfitJacks,
+  panelFaces,
   patchBayPortText,
   type PortDisplay,
+  type PanelFace,
   type PortFaceDisplay,
 } from "../patchCircuits";
 import { NORMALLING_LABELS, normalLinks } from "../normalling";
 import { exportPatchPanelStripsPdf } from "../patchPanelPdf";
 import { connectorLabel, signalCssColor } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
+import { useHiddenAdapterIds } from "../hooks/useHiddenAdapterIds";
 import { useDisplayLabel } from "../labelCaseUtils";
 
 // Face geometry (px) — tuned to fit two-line port cards under each jack. Above each jack:
@@ -37,12 +41,14 @@ export default function PatchPanelRenderer() {
   const nodes = useSchematicStore((s) => s.nodes);
   const edges = useSchematicStore((s) => s.edges);
   const cableIdMap = useSchematicStore((s) => s.cableIdMap);
+  const hiddenAdapterIds = useHiddenAdapterIds();
   const patchAssignEdgeId = useSchematicStore((s) => s.patchAssignEdgeId);
   const patchTracedEdgeId = useSchematicStore((s) => s.patchTracedEdgeId);
   const setPatchAssignEdge = useSchematicStore((s) => s.setPatchAssignEdge);
   const setPatchTracedEdge = useSchematicStore((s) => s.setPatchTracedEdge);
   const addEdgePatchHop = useSchematicStore((s) => s.addEdgePatchHop);
   const setPatchSegmentOverride = useSchematicStore((s) => s.setPatchSegmentOverride);
+  const patchDeviceData = useSchematicStore((s) => s.patchDeviceData);
   const addToast = useSchematicStore((s) => s.addToast);
   const displayLabel = useDisplayLabel();
 
@@ -74,11 +80,11 @@ export default function PatchPanelRenderer() {
       const hiddenPorts = new Set((data.hiddenPorts as string[] | undefined) ?? []);
       const visiblePorts = data.ports.filter((p) => p.direction === "passthrough" && !hiddenPorts.has(p.id));
       m.set(panel.id, visiblePorts.map((port) =>
-        resolvePortDisplay(panel.id, port.id, occupancy, nodes, edges, baseIdFor),
+        resolvePortDisplay(panel.id, port.id, occupancy, nodes, edges, baseIdFor, hiddenAdapterIds),
       ));
     }
     return m;
-  }, [panels, occupancy, nodes, edges, baseIdFor]);
+  }, [panels, occupancy, nodes, edges, baseIdFor, hiddenAdapterIds]);
 
   const assignEdge = patchAssignEdgeId ? edges.find((e) => e.id === patchAssignEdgeId) : undefined;
   const assigning = !!assignEdge;
@@ -97,17 +103,12 @@ export default function PatchPanelRenderer() {
   const tryAssign = (panelNodeId: string, portId: string) => {
     if (!patchAssignEdgeId || !assignEdge) return;
     const hop = { panelNodeId, portId };
-    const mismatch = checkHopConnectors(
-      assignEdge,
-      nodes,
-      hop,
-      devicePoint(nodes, assignEdge.source, assignEdge.sourceHandle),
-      devicePoint(nodes, assignEdge.target, assignEdge.targetHandle),
-    );
+    // What physically plugs in decides the fit, so a hidden adapter isn't read through here.
+    const { src, tgt } = connectionEndPoints(assignEdge, nodes, edges);
+    const mismatch = checkHopConnectors(assignEdge, nodes, hop, src, tgt);
     if (mismatch) {
-      const faceLabel = mismatch.face === "rear" ? "rear" : "front";
       addToast(
-        `Won't fit — this port's ${faceLabel} is ${connectorLabel(mismatch.panelConnector)}, ` +
+        `Won't fit — this port's ${mismatch.face} is ${connectorLabel(mismatch.panelConnector)}, ` +
           `but ${mismatch.otherLabel} is ${connectorLabel(mismatch.otherConnector)}.`,
         "error",
       );
@@ -117,6 +118,24 @@ export default function PatchPanelRenderer() {
     if (!ok) addToast("That port is already occupied", "info");
   };
 
+  // A flip is never refused: it says how the panel is really wired. It does change which
+  // connector each patched cable meets, so say when that leaves some that don't mate.
+  const flipPanel = (panelNodeId: string, data: DeviceData, positionOf: (portId: string) => string) => {
+    const before = new Set(misfitJacks(panelNodeId, nodes, edges));
+    patchDeviceData(panelNodeId, { patchFlipped: data.patchFlipped ? undefined : true });
+    const s = useSchematicStore.getState();
+    const misfits = misfitJacks(panelNodeId, s.nodes, s.edges).filter((id) => !before.has(id));
+    if (misfits.length === 0) return;
+    const jacks = misfits.slice(0, 8).map(positionOf).join(", ") + (misfits.length > 8 ? "…" : "");
+    addToast(
+      misfits.length === 1
+        ? `1 patch through ${data.label || "this panel"} no longer fits its connectors: port ${jacks}.`
+        : `${misfits.length} patches through ${data.label || "this panel"} no longer fit their connectors: ports ${jacks}.`,
+      "info",
+      8000,
+    );
+  };
+
   const commitEdit = () => {
     if (editing) setPatchSegmentOverride(editing.edgeId, editing.segIndex, { label: editing.value });
     setEditing(null);
@@ -124,12 +143,18 @@ export default function PatchPanelRenderer() {
 
   const renderChip = (
     display: PortDisplay,
-    face: PortFaceDisplay | undefined,
-    arrow: "◀" | "▶",
+    panelFace: PanelFace,
+    side: "in" | "out",
   ) => {
+    const face: PortFaceDisplay | undefined = display[panelFace];
+    const arrow = side === "in" ? "◀" : "▶";
+    const sideTitle = `${panelFace === "rear" ? "Rear" : "Front"} (${side})`;
     if (!face) {
       return (
-        <div className="border border-dashed border-neutral-300 rounded px-1 py-0.5 text-neutral-400 text-center text-[10px]">
+        <div
+          className="border border-dashed border-neutral-300 rounded px-1 py-0.5 text-neutral-400 text-center text-[10px]"
+          title={sideTitle}
+        >
           unwired
         </div>
       );
@@ -148,7 +173,7 @@ export default function PatchPanelRenderer() {
         onDoubleClick={() => {
           if (editable) setEditing({ edgeId: display.edgeId, segIndex: face.segIndex!, value: face.cableLabel });
         }}
-        title={editable ? "Double-click to override the cable label" : "Wired on the schematic — edit there"}
+        title={`${sideTitle}\n${editable ? "Double-click to override the cable label" : "Wired on the schematic — edit there"}`}
       >
         {isEditing ? (
           <input
@@ -203,7 +228,7 @@ export default function PatchPanelRenderer() {
             disabled={panels.length === 0}
             onClick={() => {
               const name = useSchematicStore.getState().schematicName || "Schematic";
-              exportPatchPanelStripsPdf(nodes, edges, cableIdMap, name);
+              exportPatchPanelStripsPdf(nodes, edges, cableIdMap, name, hiddenAdapterIds);
             }}
             title="Designation strips at 100% physical scale — cut and slide into the panel's label holder"
           >
@@ -249,6 +274,7 @@ export default function PatchPanelRenderer() {
           const displays = displaysByPanel.get(panel.id) ?? [];
           // Once per jack: the face and the card under it share the caption / tooltip.
           const texts = visiblePorts.map((port, i) => patchBayPortText(port, i, displayLabel));
+          const faces = panelFaces(data);
           const links = normalLinks(data.ports);
           const hasNormals = [...links.values()].some((l) => l.type !== "none");
 
@@ -258,8 +284,18 @@ export default function PatchPanelRenderer() {
                 <span className="text-sm font-bold text-neutral-800">{label}</span>
                 <span className="text-[11px] text-neutral-400">
                   {data.offCanvas ? "virtual (not on schematic)" : "on schematic"} ·{" "}
-                  {displays.filter(Boolean).length}/{visiblePorts.length} used
+                  {displays.filter(Boolean).length}/{visiblePorts.length} used · {faces.in} in, {faces.out} out
                 </span>
+                <button
+                  className="border border-neutral-300 rounded px-1.5 text-[11px] text-neutral-600 hover:border-blue-400 hover:text-blue-600"
+                  onClick={() => flipPanel(panel.id, data, (id) => {
+                    const i = visiblePorts.findIndex((p) => p.id === id);
+                    return i < 0 ? "(hidden)" : texts[i].position;
+                  })}
+                  title={`Signal goes in at the ${faces.in} of this panel and out at the ${faces.out}. Click to swap. Connections don't change, but cable types can where a port's front and rear connectors differ.`}
+                >
+                  ⇄ Flip in/out
+                </button>
               </div>
 
               <div className="overflow-x-auto pb-1">
@@ -306,19 +342,19 @@ export default function PatchPanelRenderer() {
                           stroke={traced ? "#f59e0b" : assigning && open ? "#3b82f6" : "#6b6f78"}
                           strokeWidth={traced || (assigning && open) ? 3 : 2}
                         />
-                        <text x={cx} y={cy + 3.5} textAnchor="middle" fill="#9ca3af" fontSize={9} fontWeight={600}>
+                        <text x={cx} y={cy + 3.5} textAnchor="middle" fill="#9ca3af" fontSize={text.connectorFontPx} fontWeight={600}>
                           {text.connector}
                         </text>
                         {display && (
                           <>
-                            {/* Two lines (rear over front) rather than "rear / front" on one —
+                            {/* Two lines (in over out) rather than "in / out" on one —
                                 a default pair like E001-A / E001-B already overran the old box. */}
                             <rect x={cx - 36} y={cy + 24} width={72} height={22} rx={2} fill="#fff" opacity={0.92} />
                             <text x={cx} y={cy + 32.5} textAnchor="middle" fontSize={7.5} fill="#111" fontFamily="ui-monospace, monospace">
-                              {clampStrip(display.rear?.cableLabel)}
+                              {clampStrip(display[faces.in]?.cableLabel)}
                             </text>
                             <text x={cx} y={cy + 42} textAnchor="middle" fontSize={7.5} fill="#111" fontFamily="ui-monospace, monospace">
-                              {clampStrip(display.front?.cableLabel)}
+                              {clampStrip(display[faces.out]?.cableLabel)}
                             </text>
                           </>
                         )}
@@ -348,8 +384,8 @@ export default function PatchPanelRenderer() {
                         )}
                         {display ? (
                           <>
-                            {renderChip(display, display.rear, "◀")}
-                            {renderChip(display, display.front, "▶")}
+                            {renderChip(display, faces.in, "in")}
+                            {renderChip(display, faces.out, "out")}
                           </>
                         ) : assigning ? (
                           <button

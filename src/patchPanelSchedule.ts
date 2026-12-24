@@ -8,7 +8,7 @@ import type { CableNaming } from "./cableIdFormat";
 import { resolvePort, resolvePortLabel, getRoomLabel, escapeCsv, csvRow } from "./packList";
 import { PATCH_PANEL_SCHEDULE_COLUMNS } from "./patchPanelColumns";
 import { effectiveSignalType, resolvePortGender } from "./connectorTypes";
-import { getPanelOccupancy, panelRemoteEnd, segmentsForEdge } from "./patchCircuits";
+import { getPanelOccupancy, panelFaces, panelRemoteEnd, segmentsForEdge } from "./patchCircuits";
 import { getCableType } from "./cableTypes";
 import type { SignalType } from "./types";
 import { transformLabelNow } from "./labelCaseUtils";
@@ -27,7 +27,8 @@ export interface PatchPanelScheduleRow {
   edgeId: string;
   panel: string;
   panelRoom: string;
-  /** "Rear" for input, "Front" for output, "Both" for bidirectional, "Passthrough" for passthrough circuits. */
+  /** "Rear" for input, "Front" for output, "Both" for bidirectional, "Passthrough" for passthrough circuits,
+   *  or PASSTHROUGH_FLIPPED on a panel flipped to front in / rear out. */
   face: string;
   /** The port's own note. */
   portNotes: string;
@@ -79,6 +80,17 @@ export interface PatchPanelScheduleRow {
 
 const EMPTY = "—";
 
+const PASSTHROUGH = "Passthrough";
+const PASSTHROUGH_FLIPPED = "Front to rear";
+
+/** Short forms for the PDF, whose Face column is too narrow for the words. No spaces, or they
+ *  would still be cut when all 35 columns print. */
+const PDF_FACE: Record<string, string> = { [PASSTHROUGH]: "R>F", [PASSTHROUGH_FLIPPED]: "F>R" };
+
+function isPassthroughRow(row: Pick<PatchPanelScheduleRow, "face">): boolean {
+  return row.face === PASSTHROUGH || row.face === PASSTHROUGH_FLIPPED;
+}
+
 /** The schedule's Normalling cell. Words rather than arrows: the PDF fonts needn't have them. */
 function normallingText(link: NormalLink | undefined, ports: DeviceData["ports"]): string {
   if (!link || link.type === "none") return "None";
@@ -100,10 +112,10 @@ export const PATCH_PANEL_LEGACY_COLUMN_IDS = [
 
 export type PatchPanelLegacyColumnId = (typeof PATCH_PANEL_LEGACY_COLUMN_IDS)[number];
 
-/** True when at least one row is a legacy paired-port row (face !== "Passthrough"), i.e.
+/** True when at least one row is a legacy paired-port row (not a passthrough circuit), i.e.
  *  when the single-face columns above can actually hold data. */
 function hasLegacyPatchPanelRow(rows: Pick<PatchPanelScheduleRow, "face">[]): boolean {
-  return rows.some((r) => r.face !== "Passthrough");
+  return rows.some((r) => !isPassthroughRow(r));
 }
 
 /** Marks a stored preference in which Port Notes is showing. */
@@ -155,6 +167,7 @@ function resolveSide(
   edges: ConnectionEdge[],
   nodes: SchematicNode[],
   cableByEdge: Map<string, { cableId: string; cableType: string; cableLength: string; computedLength?: string }>,
+  hiddenAdapterIds: ReadonlySet<string> | undefined,
 ): SideInfo {
   const handleSuffix = `${portId}-${side}`;
   const edge = edges.find(
@@ -165,7 +178,7 @@ function resolveSide(
   if (!edge) {
     return { edgeId: "", remoteDevice: EMPTY, remotePort: EMPTY, remoteRoom: EMPTY, cableId: "", cableType: "", cableLength: "", computedLength: "" };
   }
-  const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, nodeId, nodes, edges, handleSuffix);
+  const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, nodeId, nodes, edges, handleSuffix, hiddenAdapterIds);
   const remoteNode = nodes.find((n) => n.id === remoteNodeId);
   const remoteDevice = remoteNode?.type === "device"
     ? transformLabelNow((remoteNode.data as DeviceData).label || "Unnamed")
@@ -185,12 +198,14 @@ function resolveSide(
   };
 }
 
-/** Build a per-port row for every patch panel in the schematic. */
+/** Build a per-port row for every patch panel in the schematic. A far device behind an
+ *  adapter in `hiddenAdapterIds` is named instead of the adapter (#470). */
 export function computePatchPanelSchedule(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
   namingScheme: CableNaming = "sequential",
   distanceContext?: CableScheduleDistanceContext,
+  hiddenAdapterIds?: ReadonlySet<string>,
 ): PatchPanelScheduleRow[] {
   // Lookup cable IDs + gender-aware cable labels from the cable schedule so the same edge
   // shows the same cable ID and type in both reports.
@@ -267,8 +282,8 @@ export function computePatchPanelSchedule(
 
       // ── Passthrough circuit: one row with split rear/front columns ──────────
       if (port.direction === "passthrough") {
-        let rear = resolveSide(node.id, port.id, "rear", edges, nodes, cableByEdge);
-        let front = resolveSide(node.id, port.id, "front", edges, nodes, cableByEdge);
+        let rear = resolveSide(node.id, port.id, "rear", edges, nodes, cableByEdge, hiddenAdapterIds);
+        let front = resolveSide(node.id, port.id, "front", edges, nodes, cableByEdge, hiddenAdapterIds);
 
         // Hop-routed (metadata) occupancy fills faces that aren't physically wired —
         // this is how off-canvas panels and "route via panel" assignments surface here.
@@ -281,28 +296,27 @@ export function computePatchPanelSchedule(
             const baseRow = cableByEdge.get(hopEdge.id);
             const baseId = baseRow?.baseCableId ?? baseRow?.cableId
               ?? (hopEdge.data?.cableId as string | undefined) ?? "";
-            const segs = segmentsForEdge(hopEdge, nodes, edges, baseId);
+            const segs = segmentsForEdge(hopEdge, nodes, edges, baseId, hiddenAdapterIds);
             const sigRaw = (hopEdge.data?.signalType ?? "custom") as SignalType;
             const inn = segs[occ.hopIndex];
             const outSeg = segs[occ.hopIndex + 1];
-            if (!rear.edgeId && inn) {
-              rear = {
-                edgeId: hopEdge.id,
-                remoteDevice: inn.from.label, remotePort: inn.from.portLabel, remoteRoom: inn.from.room,
-                cableId: inn.label,
-                cableType: getCableType(inn.from.port, inn.to.port, sigRaw),
-                cableLength: inn.cableLength, computedLength: "",
-              };
-            }
-            if (!front.edgeId && outSeg) {
-              front = {
-                edgeId: hopEdge.id,
-                remoteDevice: outSeg.to.label, remotePort: outSeg.to.portLabel, remoteRoom: outSeg.to.room,
-                cableId: outSeg.label,
-                cableType: getCableType(outSeg.from.port, outSeg.to.port, sigRaw),
-                cableLength: outSeg.cableLength, computedLength: "",
-              };
-            }
+            const arriving: SideInfo | undefined = inn && {
+              edgeId: hopEdge.id,
+              remoteDevice: inn.from.label, remotePort: inn.from.portLabel, remoteRoom: inn.from.room,
+              cableId: inn.label,
+              cableType: getCableType(inn.from.port, inn.to.port, sigRaw),
+              cableLength: inn.cableLength, computedLength: "",
+            };
+            const leaving: SideInfo | undefined = outSeg && {
+              edgeId: hopEdge.id,
+              remoteDevice: outSeg.to.label, remotePort: outSeg.to.portLabel, remoteRoom: outSeg.to.room,
+              cableId: outSeg.label,
+              cableType: getCableType(outSeg.from.port, outSeg.to.port, sigRaw),
+              cableLength: outSeg.cableLength, computedLength: "",
+            };
+            const rearIn = panelFaces(data).in === "rear";
+            if (!rear.edgeId) rear = (rearIn ? arriving : leaving) ?? rear;
+            if (!front.edgeId) front = (rearIn ? leaving : arriving) ?? front;
           }
         }
 
@@ -330,7 +344,7 @@ export function computePatchPanelSchedule(
           edgeId,
           panel: panelLabel,
           panelRoom,
-          face: "Passthrough",
+          face: data.patchFlipped ? PASSTHROUGH_FLIPPED : PASSTHROUGH,
           portNotes: port.notes ?? "",
           _sortKey: 2 * 10000 + portIdx,
           position: transformLabelNow(port.label || `Port ${portIdx + 1}`),
@@ -402,7 +416,7 @@ export function computePatchPanelSchedule(
         // Which of the connection's two handles is this port's (it may join two ports here).
         const ownHandle = edge.source === node.id && resolvePort(node, edge.sourceHandle)?.id === port.id
           ? edge.sourceHandle : edge.targetHandle;
-        const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, node.id, nodes, edges, ownHandle ?? "");
+        const { nodeId: remoteNodeId, handleId: remoteHandle } = panelRemoteEnd(edge, node.id, nodes, edges, ownHandle ?? "", hiddenAdapterIds);
         const remoteNode = nodes.find((n) => n.id === remoteNodeId);
         remoteDevice = remoteNode?.type === "device"
           ? transformLabelNow((remoteNode.data as DeviceData).label || "Unnamed")
@@ -498,7 +512,7 @@ export function buildPatchPanelScheduleCsv(
   ]));
 
   for (const r of rows) {
-    if (r.face === "Passthrough") {
+    if (isPassthroughRow(r)) {
       lines.push(csvRow([
         r.panel, r.panelRoom, r.face, r.position, r.signalType,
         // Legacy columns empty for passthrough rows
@@ -629,7 +643,8 @@ export function groupPatchPanelScheduleRows(
  * WYSIWYG with the on-screen table (#362): the layout carries the tab's visible columns in
  * the tab's order (hidden ones, including the #311 auto-hidden single-face set, are simply
  * absent), its group-by and its clicked sort; `view` carries the tab's filter box and
- * "Hide empty" checkbox. Empty cells print the same em dash the table shows.
+ * "Hide empty" checkbox. Empty cells print the same em dash the table shows. One cell is
+ * worded differently: a passthrough circuit's Face prints as its direction, "R>F".
  */
 export function getPatchPanelScheduleTableData(
   rows: PatchPanelScheduleRow[],
@@ -648,6 +663,7 @@ export function getPatchPanelScheduleTableData(
   const project = (r: PatchPanelScheduleRow): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const key of visibleKeys) out[key] = patchPanelCellText(r, key);
+    if (out.face) out.face = PDF_FACE[out.face] ?? out.face;
     return out;
   };
 

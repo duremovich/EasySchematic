@@ -19,6 +19,7 @@ import { resolvePort, resolvePortLabel, getRoomLabel } from "./packList";
 import { transformLabelNow } from "./labelCaseUtils";
 import { areConnectorsCompatible } from "./connectorTypes";
 import { connectorLabel } from "./typeRegistry";
+import { jackConnectorText } from "./connectorShortLabel";
 import { resolveStubLegFarEnd } from "./stubFarEnd";
 import type { RunEnd } from "./adapterVisibility";
 
@@ -72,10 +73,52 @@ export function devicePoint(
 }
 
 /**
+ * Read a run past the hidden adapters it arrives at, to what the reader sees beyond them
+ * (#470). Stricter than the stub tags' hopHiddenAdapters, because these names go on printed
+ * strips: an adapter with more than one other connection (a splitter, a combiner) has no
+ * single far end, so it is named itself. When the cable beyond the adapter is patched, the
+ * neighbour is the first panel jack it reaches, not the device at its end.
+ */
+function readThroughAdapters(
+  arrivedAt: RunEnd,
+  arrivedVia: string,
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  hiddenAdapterIds: ReadonlySet<string> | undefined,
+): RunEnd {
+  let end = arrivedAt;
+  let viaId = arrivedVia;
+  const seen = new Set<string>();
+  while (hiddenAdapterIds?.has(end.nodeId) && !seen.has(end.nodeId)) {
+    const adapterId = end.nodeId;
+    seen.add(adapterId);
+    const others = edges.filter((e) => e.id !== viaId && (e.source === adapterId || e.target === adapterId));
+    if (others.length !== 1) break;
+    const [onward] = others;
+    const outbound = onward.source === adapterId;
+    const hops = resolvableHops(onward, nodes);
+    if (hops.length > 0) {
+      const hop = outbound ? hops[0] : hops[hops.length - 1];
+      const faces = panelFaces(nodes.find((n) => n.id === hop.panelNodeId)?.data as DeviceData | undefined);
+      return { nodeId: hop.panelNodeId, handleId: `${hop.portId}-${outbound ? faces.in : faces.out}` };
+    }
+    const next: RunEnd = {
+      nodeId: outbound ? onward.target : onward.source,
+      handleId: (outbound ? onward.targetHandle : onward.sourceHandle) ?? null,
+    };
+    // A stub tag names nothing a reader could follow, so stop on the adapter.
+    if (nodes.find((n) => n.id === next.nodeId)?.type !== "device") break;
+    end = next;
+    viaId = onward.id;
+  }
+  return end;
+}
+
+/**
  * The end of a panel jack's connection that isn't the panel. When the connection is
  * stubbed, that end is a stub tag, so read across to the device the connection really
- * runs to — the one a full connection would name (#451). No adapter is hopped: with the
- * connection drawn in full these surfaces name an adapter too.
+ * runs to — the one a full connection would name (#451). An adapter in `hiddenAdapterIds`
+ * is read through to what lies beyond it (#470).
  *
  * `jackHandle` says which jack is asking: a patch cable between two jacks of one panel has
  * the panel at both ends, so the node id alone can't pick the far one (#458).
@@ -86,6 +129,7 @@ export function panelRemoteEnd(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
   jackHandle: string,
+  hiddenAdapterIds?: ReadonlySet<string>,
 ): RunEnd {
   const isSource = edge.source === panelNodeId &&
     (edge.target !== panelNodeId || edge.sourceHandle === jackHandle);
@@ -94,8 +138,40 @@ export function panelRemoteEnd(
     handleId: (isSource ? edge.targetHandle : edge.sourceHandle) ?? null,
   };
   const link = edge.data?.linkedConnectionId;
-  if (!link || nodes.find((n) => n.id === direct.nodeId)?.type !== "stub-label") return direct;
-  return resolveStubLegFarEnd(edge, link, isSource ? "source" : "target", nodes, edges)?.far ?? direct;
+  if (!link || nodes.find((n) => n.id === direct.nodeId)?.type !== "stub-label") {
+    return readThroughAdapters(direct, edge.id, nodes, edges, hiddenAdapterIds);
+  }
+  const across = resolveStubLegFarEnd(edge, link, isSource ? "source" : "target", nodes, edges);
+  return across ? readThroughAdapters(across.far, across.partnerLeg.id, nodes, edges, hiddenAdapterIds) : direct;
+}
+
+/**
+ * The devices a connection runs between, following a stubbed one across to its real target
+ * (#457). `edge` is the connection, or its source-side leg when stubbed.
+ *
+ * With `hiddenAdapterIds` each point is named for the device beyond a hidden adapter (#470)
+ * but keeps the adapter's own port: that is what the cable plugs into, so it decides the
+ * cable type.
+ */
+export function connectionEndPoints(
+  edge: ConnectionEdge,
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+  hiddenAdapterIds?: ReadonlySet<string>,
+): { src: PatchPointInfo; tgt: PatchPointInfo } {
+  const link = edge.data?.linkedConnectionId;
+  const partner = link ? resolveStubLegFarEnd(edge, link, "source", nodes, edges)?.partnerLeg : undefined;
+  const tgtEdge = partner ?? edge;
+  const point = (end: RunEnd, viaEdgeId: string): PatchPointInfo => {
+    const direct = devicePoint(nodes, end.nodeId, end.handleId);
+    const seen = readThroughAdapters(end, viaEdgeId, nodes, edges, hiddenAdapterIds);
+    if (seen === end) return direct;
+    return { ...devicePoint(nodes, seen.nodeId, seen.handleId), port: direct.port };
+  };
+  return {
+    src: point({ nodeId: edge.source, handleId: edge.sourceHandle ?? null }, edge.id),
+    tgt: point({ nodeId: tgtEdge.target, handleId: tgtEdge.targetHandle ?? null }, tgtEdge.id),
+  };
 }
 
 /** What the Patch Bay lists and patches through: every patch panel, and a wall plate that
@@ -105,19 +181,28 @@ export function isPatchPoint(device: { deviceType?: string; ports?: Port[] } | u
   return device?.deviceType === "wall-plate" && !!device.ports?.some((p) => p.direction === "passthrough");
 }
 
-/** Panel-side point. `face` picks the connector reported for cable typing:
- *  a segment ARRIVING at a panel lands on the rear (field) face; a segment
- *  LEAVING a panel departs from the front (patch) face. */
+export type PanelFace = "rear" | "front";
+
+/** Which face of a panel signal goes in on, and which it comes out of: in at the rear
+ *  (field) face and out at the front (patch) face, unless the panel is flipped (#238). */
+export function panelFaces(panel: Pick<DeviceData, "patchFlipped"> | undefined): { in: PanelFace; out: PanelFace } {
+  return panel?.patchFlipped ? { in: "front", out: "rear" } : { in: "rear", out: "front" };
+}
+
+/** Panel-side point. `side` picks the face, and so the connector, reported for cable
+ *  typing: a segment ARRIVING at a panel lands on its "in" face; a segment LEAVING it
+ *  departs from its "out" face. */
 function panelPoint(
   nodes: SchematicNode[],
   hop: PatchHop,
-  face: "rear" | "front",
+  side: "in" | "out",
 ): PatchPointInfo | null {
   const node = nodes.find((n) => n.id === hop.panelNodeId);
   if (!node || node.type !== "device") return null;
   const data = node.data as DeviceData;
   const port = data.ports.find((p) => p.id === hop.portId);
   if (!port) return null;
+  const face = panelFaces(data)[side];
   const faced: Port = {
     ...port,
     connectorType: (face === "rear" ? port.rearConnectorType : port.frontConnectorType) ?? port.connectorType,
@@ -138,7 +223,7 @@ function panelPoint(
 export function resolvableHops(edge: ConnectionEdge, nodes: SchematicNode[]): PatchHop[] {
   const hops = edge.data?.patchHops ?? [];
   if (hops.length === 0) return hops;
-  return hops.filter((h) => panelPoint(nodes, h, "rear") !== null);
+  return hops.filter((h) => panelPoint(nodes, h, "in") !== null);
 }
 
 /**
@@ -171,8 +256,8 @@ export function getPatchSegments(
   const segs: PatchSegmentInfo[] = [];
   const segCount = hops.length + 1;
   for (let i = 0; i < segCount; i++) {
-    const from = i === 0 ? srcPoint : panelPoint(nodes, hops[i - 1], "front")!;
-    const to = i === segCount - 1 ? tgtPoint : panelPoint(nodes, hops[i], "rear")!;
+    const from = i === 0 ? srcPoint : panelPoint(nodes, hops[i - 1], "out")!;
+    const to = i === segCount - 1 ? tgtPoint : panelPoint(nodes, hops[i], "in")!;
     const suffix = SUFFIXES[i] ?? `Z${i}`;
     const autoLabel = `${baseCableId}-${suffix}`;
     const ov = overrides[i];
@@ -207,7 +292,7 @@ export function withSegmentOverride(
 
 export interface HopConnectorMismatch {
   /** Which face of the new panel port doesn't mate. */
-  face: "rear" | "front";
+  face: PanelFace;
   panelConnector: ConnectorType;
   otherConnector: ConnectorType;
   /** "Device Label Port" on the other end of the offending segment. */
@@ -219,8 +304,8 @@ export interface HopConnectorMismatch {
  * A patch panel is signal-agnostic conduit — AES3 through an analog XLR panel is a real
  * thing people do — but BNC does not fit an RJ45 jack no matter the signal.
  *
- * Hops append to the end of the path, so the new panel's REAR face takes over arrival
- * from the previous point and its FRONT face feeds the remaining run to the target.
+ * Hops append to the end of the path, so the new panel's IN face takes over arrival
+ * from the previous point and its OUT face feeds the remaining run to the target.
  * Returns null when compatible, or when either side's connector is unknown
  * (`areConnectorsCompatible` treats missing info as "no mismatch").
  */
@@ -231,18 +316,19 @@ export function checkHopConnectors(
   srcPoint: PatchPointInfo,
   tgtPoint: PatchPointInfo,
 ): HopConnectorMismatch | null {
-  const newRear = panelPoint(nodes, hop, "rear");
-  const newFront = panelPoint(nodes, hop, "front");
-  if (!newRear || !newFront) return null;
+  const newIn = panelPoint(nodes, hop, "in");
+  const newOut = panelPoint(nodes, hop, "out");
+  if (!newIn || !newOut) return null;
+  const faces = panelFaces(nodes.find((n) => n.id === hop.panelNodeId)?.data as DeviceData | undefined);
 
   const hops = resolvableHops(edge, nodes);
   const prev = hops.length === 0
     ? srcPoint
-    : panelPoint(nodes, hops[hops.length - 1], "front") ?? srcPoint;
+    : panelPoint(nodes, hops[hops.length - 1], "out") ?? srcPoint;
 
   const checks = [
-    { face: "rear" as const, panel: newRear, other: prev },
-    { face: "front" as const, panel: newFront, other: tgtPoint },
+    { face: faces.in, panel: newIn, other: prev },
+    { face: faces.out, panel: newOut, other: tgtPoint },
   ];
   for (const c of checks) {
     const panelConnector = c.panel.port?.connectorType;
@@ -257,6 +343,28 @@ export function checkHopConnectors(
     }
   }
   return null;
+}
+
+/** The jacks of a panel, in port order, whose patch doesn't mate: the plug arriving or
+ *  leaving doesn't fit the face it lands on. Checked at the connector level only, like
+ *  checkHopConnectors, and against the run as it is patched now. */
+export function misfitJacks(
+  panelNodeId: string,
+  nodes: SchematicNode[],
+  edges: ConnectionEdge[],
+): string[] {
+  const jacks = getPanelOccupancy(nodes, edges).get(panelNodeId);
+  const misfits: string[] = [];
+  for (const [portId, occupant] of jacks ?? []) {
+    const edge = occupant.kind === "hop" ? edges.find((e) => e.id === occupant.edgeId) : undefined;
+    if (occupant.kind !== "hop" || !edge) continue;
+    const segs = segmentsForEdge(edge, nodes, edges, "");
+    const fits = [segs[occupant.hopIndex], segs[occupant.hopIndex + 1]].every((s) =>
+      !s || areConnectorsCompatible(s.from.port?.connectorType, s.to.port?.connectorType));
+    if (!fits) misfits.push(portId);
+  }
+  const ports = (nodes.find((n) => n.id === panelNodeId)?.data as DeviceData | undefined)?.ports ?? [];
+  return ports.filter((p) => misfits.includes(p.id)).map((p) => p.id);
 }
 
 export type PortOccupant =
@@ -344,16 +452,10 @@ export function segmentsForEdge(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
   baseCableId: string,
+  hiddenAdapterIds?: ReadonlySet<string>,
 ): PatchSegmentInfo[] {
-  const partner = edge.data?.linkedConnectionId
-    ? edges.find((p) => p.id !== edge.id && p.data?.linkedConnectionId === edge.data?.linkedConnectionId)
-    : undefined;
-  const tgtEdge = partner ?? edge;
-  return getPatchSegments(
-    edge, nodes, baseCableId,
-    devicePoint(nodes, edge.source, edge.sourceHandle),
-    devicePoint(nodes, tgtEdge.target, tgtEdge.targetHandle),
-  );
+  const { src, tgt } = connectionEndPoints(edge, nodes, edges, hiddenAdapterIds);
+  return getPatchSegments(edge, nodes, baseCableId, src, tgt);
 }
 
 export interface PortFaceDisplay {
@@ -372,9 +474,9 @@ export interface PortDisplay {
   /** The hop edge, or the first wired edge, occupying this port. */
   edgeId: string;
   signalType?: string;
-  /** Arriving / field side. */
+  /** Field side. */
   rear?: PortFaceDisplay;
-  /** Departing / patch side. */
+  /** Patch side. */
   front?: PortFaceDisplay;
 }
 
@@ -388,6 +490,7 @@ export function resolvePortDisplay(
   nodes: SchematicNode[],
   edges: ConnectionEdge[],
   cableIdFor: (edge: ConnectionEdge) => string,
+  hiddenAdapterIds?: ReadonlySet<string>,
 ): PortDisplay | null {
   const occupant = occ.get(panelNodeId)?.get(portId);
   if (!occupant) return null;
@@ -395,22 +498,25 @@ export function resolvePortDisplay(
   if (occupant.kind === "hop") {
     const edge = edges.find((e) => e.id === occupant.edgeId);
     if (!edge) return null;
-    const segs = segmentsForEdge(edge, nodes, edges, cableIdFor(edge));
+    const segs = segmentsForEdge(edge, nodes, edges, cableIdFor(edge), hiddenAdapterIds);
     const inn = segs[occupant.hopIndex];
     const outSeg = segs[occupant.hopIndex + 1];
     if (!inn || !outSeg) return null;
+    const faces = panelFaces(nodes.find((n) => n.id === panelNodeId)?.data as DeviceData | undefined);
+    const arriving: PortFaceDisplay = {
+      cableLabel: inn.label, farLabel: inn.from.label, farPortLabel: inn.from.portLabel,
+      segIndex: inn.index, overridden: inn.overridden,
+    };
+    const leaving: PortFaceDisplay = {
+      cableLabel: outSeg.label, farLabel: outSeg.to.label, farPortLabel: outSeg.to.portLabel,
+      segIndex: outSeg.index, overridden: outSeg.overridden,
+    };
     return {
       kind: "hop",
       edgeId: edge.id,
       signalType: edge.data?.signalType as string | undefined,
-      rear: {
-        cableLabel: inn.label, farLabel: inn.from.label, farPortLabel: inn.from.portLabel,
-        segIndex: inn.index, overridden: inn.overridden,
-      },
-      front: {
-        cableLabel: outSeg.label, farLabel: outSeg.to.label, farPortLabel: outSeg.to.portLabel,
-        segIndex: outSeg.index, overridden: outSeg.overridden,
-      },
+      rear: faces.in === "rear" ? arriving : leaving,
+      front: faces.in === "rear" ? leaving : arriving,
     };
   }
 
@@ -418,7 +524,7 @@ export function resolvePortDisplay(
     if (!edgeId) return undefined;
     const edge = edges.find((e) => e.id === edgeId);
     if (!edge) return undefined;
-    const remote = panelRemoteEnd(edge, panelNodeId, nodes, edges, `${portId}-${face}`);
+    const remote = panelRemoteEnd(edge, panelNodeId, nodes, edges, `${portId}-${face}`, hiddenAdapterIds);
     const p = devicePoint(nodes, remote.nodeId, remote.handleId);
     return { cableLabel: cableIdFor(edge), farLabel: p.label, farPortLabel: p.portLabel };
   };
@@ -446,8 +552,9 @@ export interface PatchBayPortText {
   label: string;
   /** `label` cut to fit over the jack. */
   shortLabel: string;
-  /** Connector printed inside the jack — the front (patch) face. */
+  /** Connector printed inside the jack — the front (patch) face, shortened to fit it. */
   connector: string;
+  connectorFontPx: number;
   /** Hover text: position, full label, and both faces' connectors. */
   tooltip: string;
 }
@@ -469,11 +576,13 @@ export function patchBayPortText(
   const faces = rear || front
     ? `Rear: ${rear ? connectorLabel(rear) : "—"} · Front: ${front ? connectorLabel(front) : "—"}`
     : "";
+  const jack = front ? jackConnectorText(front) : { text: "", fontPx: 9 };
   return {
     position,
     label,
     shortLabel,
-    connector: front ? connectorLabel(front) : "",
+    connector: jack.text,
+    connectorFontPx: jack.fontPx,
     tooltip: [label ? `${position} · ${label}` : position, faces].filter(Boolean).join("\n"),
   };
 }

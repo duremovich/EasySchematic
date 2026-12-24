@@ -13,8 +13,9 @@
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import type { ConnectionEdge, SchematicFile, SchematicNode } from "../types";
 import fixture from "../testSchematic/schematic.json";
-import { getPanelOccupancy, resolvePortDisplay } from "../patchCircuits";
+import { checkHopConnectors, connectionEndPoints, getPanelOccupancy, resolvePortDisplay } from "../patchCircuits";
 import { computePatchPanelSchedule } from "../patchPanelSchedule";
+import { resolveHiddenAdapterIds } from "../adapterVisibility";
 
 class MemStorage {
   private m = new Map<string, string>();
@@ -55,12 +56,15 @@ beforeEach(() => {
   state().recomputeCableIds();
 });
 
+const hiddenAdapters = () => resolveHiddenAdapterIds(state().nodes, state().hideAdapters, state().edges);
+
 /** What the Patch Bay card shows for a jack, the way PatchPanelRenderer resolves it. */
 function bayFaces(portId: string) {
   const s = state();
   const d = resolvePortDisplay(
     PANEL, portId, getPanelOccupancy(s.nodes, s.edges), s.nodes, s.edges,
     (e) => s.cableIdMap[e.id] ?? (e.data?.cableId as string | undefined) ?? "—",
+    hiddenAdapters(),
   );
   return { rear: d?.rear, front: d?.front };
 }
@@ -68,7 +72,7 @@ function bayFaces(portId: string) {
 /** The Patch Panel Schedule's row for a jack, minus the edge id (the legs have new ids). */
 function scheduleRow(portId: string) {
   const s = state();
-  const row = computePatchPanelSchedule(s.nodes, s.edges).find((r) => r.rowId === `${PANEL}:${portId}`)!;
+  const row = computePatchPanelSchedule(s.nodes, s.edges, undefined, undefined, hiddenAdapters()).find((r) => r.rowId === `${PANEL}:${portId}`)!;
   const { edgeId: _edgeId, ...rest } = row;
   return rest;
 }
@@ -110,12 +114,12 @@ describe("a patch panel jack on a stubbed connection (#451)", () => {
     expect(bayFaces("pp-1").front).toEqual(fullFront);
   });
 
-  it("names the adapter a stubbed jack runs to, as the full connection does — hidden or not", () => {
-    // PP-01 front 1 → RJ45 coupler → laptop, the coupler hidden on the canvas.
+  /** PP-01 front 1 → RJ45 coupler → laptop. */
+  function addCoupler(adapterVisibility: "force-hide" | "force-show") {
     const coupler = {
       id: "dev-coupler", type: "device", position: { x: 0, y: 0 },
       data: {
-        label: "RJ45 Coupler", deviceType: "adapter", adapterVisibility: "force-hide",
+        label: "RJ45 Coupler", deviceType: "adapter", adapterVisibility,
         ports: [
           { id: "rj45-a", label: "RJ45 A", signalType: "ethernet", direction: "input", connectorType: "rj45" },
           { id: "rj45-b", label: "RJ45 B", signalType: "ethernet", direction: "output", connectorType: "rj45" },
@@ -132,10 +136,66 @@ describe("a patch panel jack on a stubbed connection (#451)", () => {
       ],
     }));
     state().recomputeCableIds();
-    const full = bayFaces("pp-1").front;
-    expect(full?.farLabel).toBe("RJ45 Coupler");
+  }
+
+  it("reads through a hidden adapter to the real device, in full and stubbed (#470)", () => {
+    const direct = { bay: bayFaces("pp-1").front, row: scheduleRow("pp-1") };
+    addCoupler("force-hide");
+    const full = { bay: bayFaces("pp-1").front, row: scheduleRow("pp-1") };
+    expect(full).toEqual(direct);
 
     stubAll(["edge-6"]);
-    expect(bayFaces("pp-1").front).toEqual(full);
+    expect({ bay: bayFaces("pp-1").front, row: scheduleRow("pp-1") }).toEqual(full);
+  });
+
+  it("still names an adapter that is drawn (#470)", () => {
+    addCoupler("force-show");
+    expect(bayFaces("pp-1").front?.farLabel).toBe("RJ45 Coupler");
+    expect(scheduleRow("pp-1").frontRemoteDevice).toBe("RJ45 Coupler");
+
+    stubAll(["edge-6"]);
+    expect(bayFaces("pp-1").front?.farLabel).toBe("RJ45 Coupler");
+    expect(scheduleRow("pp-1").frontRemoteDevice).toBe("RJ45 Coupler");
+  });
+
+  it("reads a patched connection through a hidden adapter but types the cable by its plug (#470)", () => {
+    addCoupler("force-hide");
+    // Patch the coupler's own leg on to PP-02: its near end is the hidden coupler.
+    useSchematicStore.setState((s) => ({
+      nodes: s.nodes.map((n) => n.id !== "dev-coupler" ? n : ({
+        ...n, data: { ...n.data, ports: (n.data as { ports: { id: string }[] }).ports.map((p) =>
+          p.id === "rj45-b" ? { ...p, connectorType: "ethercon" } : p) },
+      } as SchematicNode)),
+    }));
+    state().addEdgePatchHop("e-coupler-laptop", { panelNodeId: "device-26", portId: "pp2-1" });
+    const s = state();
+    const edge = s.edges.find((e) => e.id === "e-coupler-laptop")!;
+    const { src } = connectionEndPoints(edge, s.nodes, s.edges, hiddenAdapters());
+    expect(src.label).toBe("PP-01");
+    expect(src.port?.connectorType).toBe("ethercon");
+    const row = computePatchPanelSchedule(s.nodes, s.edges, undefined, undefined, hiddenAdapters())
+      .find((r) => r.rowId === "device-26:pp2-1")!;
+    expect(row.rearRemoteDevice).toBe("PP-01");
+  });
+
+  it("gives the assign-mode connector check the real far device (#457)", () => {
+    // edge-15: PoE switch → camera, RJ45 at both ends. A jack that is RJ45 behind and BNC in front.
+    useSchematicStore.setState((s) => ({
+      nodes: s.nodes.map((n) => n.id !== PANEL ? n : ({
+        ...n, data: { ...n.data, ports: (n.data as { ports: { id: string }[] }).ports.map((p) =>
+          p.id === "pp-2" ? { ...p, frontConnectorType: "bnc" } : p) },
+      } as SchematicNode)),
+    }));
+    const check = (id: string) => {
+      const s = state();
+      const edge = s.edges.find((e) => e.id === id)!;
+      const { src, tgt } = connectionEndPoints(edge, s.nodes, s.edges);
+      return checkHopConnectors(edge, s.nodes, { panelNodeId: PANEL, portId: "pp-2" }, src, tgt);
+    };
+    const full = check("edge-15");
+    expect(full).toMatchObject({ face: "front", panelConnector: "bnc", otherConnector: "rj45" });
+
+    stubAll(["edge-15"]);
+    expect(check("edge-15-src")).toEqual(full);
   });
 });
