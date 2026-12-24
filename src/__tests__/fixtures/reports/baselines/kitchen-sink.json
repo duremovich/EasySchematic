@@ -13,7 +13,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "25 ft",
         "sourceRoom": "Stage",
@@ -38,7 +38,7 @@
         "targetSlot": "Slot 1",
         "targetPort": "SDI In 1",
         "targetConnector": "BNC",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Control Room",
@@ -63,7 +63,7 @@
         "targetSlot": "Slot 1 / Bay A",
         "targetPort": "SDI In 2",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "50 ft",
         "sourceRoom": "Stage",
@@ -138,7 +138,7 @@
         "targetSlot": "",
         "targetPort": "Port 1",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -163,7 +163,7 @@
         "targetSlot": "",
         "targetPort": "Port 3",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -188,7 +188,7 @@
         "targetSlot": "",
         "targetPort": "Port 4",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -213,7 +213,7 @@
         "targetSlot": "",
         "targetPort": "Port 1",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Control Room",
@@ -238,7 +238,7 @@
         "targetSlot": "",
         "targetPort": "LAN",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Control Room",
@@ -263,7 +263,7 @@
         "targetSlot": "",
         "targetPort": "Port 1",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Control Room",
@@ -288,7 +288,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Control Room",
@@ -353,7 +353,7 @@
         "cableUse": ""
       }
     ],
-    "csv": "﻿Cable Schedule — kitchen-sink\nGenerated 2026-01-01\n\nCable ID,Source,Src Port,Src Conn,Target,Tgt Port,Tgt Conn,Cable Type,Signal,Length,Est. Length,Gauge (AWG),Alias,Tested,Use,Src Room,Tgt Room,Snake,Bundle,Notes,Port Notes,Src Slot,Tgt Slot\nV001,Camera 1,SDI Out,BNC,SDI-HDMI Adapter,SDI In,BNC,BNC M-M,SDI,25 ft,,22,CAM-A,✓ 2026-06-01,Field,Stage,Control Room,,,,,,\nC001,SDI-HDMI Adapter,HDMI Out,HDMI,Vision Switcher,SDI In 1,BNC,HDMI M-M,HDMI,,,,,,Patch,Control Room,Control Room,,,,,,Slot 1\nC002,Camera 2,SDI Out,BNC,Vision Switcher,SDI In 2,BNC,BNC M-M,SDI,50 ft,,,,,,Stage,Control Room,,,,,,Slot 1 / Bay A\nC003,FOH Mixer,Main L,XLR-3,Vision Switcher,Audio In 1,XLR-3,XLR,Analog,,,,,,,Stage,Control Room,Audio Snake,,,,,\nC004,FOH Mixer,Main R,XLR-3,Vision Switcher,Audio In 2,XLR-3,XLR,Analog,,,,,,,Stage,Control Room,Audio Snake,,,,,\nC005,Camera 1,LAN,RJ45,Core Router,Port 1,RJ45,Cat6 M-M,Ethernet,,,,,,,Stage,Control Room,,Camera Loom,,,,\nC006,Camera 2,LAN,RJ45,Core Router,Port 3,RJ45,Cat6 M-M,Ethernet,,,,,,,Stage,Control Room,,Camera Loom,,,,\nC007,Legacy Encoder,LAN,RJ45,Core Router,Port 4,RJ45,Cat6 M-M,Ethernet,,,,,,,Stage,Control Room,,,,,,\nC008,Vision Switcher,Control,RJ45,Core Router,Port 1,RJ45,Cat6 M-M,Ethernet,,,,,,,Control Room,Control Room,,,,,,\nE010,Core Router,Port 2,RJ45,Show PC,LAN,RJ45,Cat6 M-M,Ethernet,,,,,,,Control Room,Control Room,,,,,,\nC009,Vision Switcher,PGM Out,HDMI,PP-01,Port 1,HDMI,HDMI M-M,HDMI,,,,,,,Control Room,Control Room,,,,,,\nC010,PP-01,Port 1,HDMI,Stage Display,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Control Room,Stage,,,,,,\nC011,Power Distro,Circuit 1,powerCON,Vision Switcher,AC In,powerCON,powerCON,Power,,,,,,,Control Room,Control Room,,,,,,\nC012,Power Distro,Circuit 2,Edison,Show PC,AC In,Edison,Edison,Power,,,,,,,Control Room,Control Room,,,,,,",
+    "csv": "﻿Cable Schedule — kitchen-sink\nGenerated 2026-01-01\n\nCable ID,Source,Src Port,Src Conn,Target,Tgt Port,Tgt Conn,Cable Type,Signal,Length,Est. Length,Gauge (AWG),Alias,Tested,Use,Src Room,Tgt Room,Snake,Bundle,Notes,Port Notes,Src Slot,Tgt Slot\nV001,Camera 1,SDI Out,BNC,SDI-HDMI Adapter,SDI In,BNC,BNC,SDI,25 ft,,22,CAM-A,✓ 2026-06-01,Field,Stage,Control Room,,,,,,\nC001,SDI-HDMI Adapter,HDMI Out,HDMI,Vision Switcher,SDI In 1,BNC,HDMI,HDMI,,,,,,Patch,Control Room,Control Room,,,,,,Slot 1\nC002,Camera 2,SDI Out,BNC,Vision Switcher,SDI In 2,BNC,BNC,SDI,50 ft,,,,,,Stage,Control Room,,,,,,Slot 1 / Bay A\nC003,FOH Mixer,Main L,XLR-3,Vision Switcher,Audio In 1,XLR-3,XLR,Analog,,,,,,,Stage,Control Room,Audio Snake,,,,,\nC004,FOH Mixer,Main R,XLR-3,Vision Switcher,Audio In 2,XLR-3,XLR,Analog,,,,,,,Stage,Control Room,Audio Snake,,,,,\nC005,Camera 1,LAN,RJ45,Core Router,Port 1,RJ45,Cat6,Ethernet,,,,,,,Stage,Control Room,,Camera Loom,,,,\nC006,Camera 2,LAN,RJ45,Core Router,Port 3,RJ45,Cat6,Ethernet,,,,,,,Stage,Control Room,,Camera Loom,,,,\nC007,Legacy Encoder,LAN,RJ45,Core Router,Port 4,RJ45,Cat6,Ethernet,,,,,,,Stage,Control Room,,,,,,\nC008,Vision Switcher,Control,RJ45,Core Router,Port 1,RJ45,Cat6,Ethernet,,,,,,,Control Room,Control Room,,,,,,\nE010,Core Router,Port 2,RJ45,Show PC,LAN,RJ45,Cat6,Ethernet,,,,,,,Control Room,Control Room,,,,,,\nC009,Vision Switcher,PGM Out,HDMI,PP-01,Port 1,HDMI,HDMI,HDMI,,,,,,,Control Room,Control Room,,,,,,\nC010,PP-01,Port 1,HDMI,Stage Display,HDMI In,HDMI,HDMI,HDMI,,,,,,,Control Room,Stage,,,,,,\nC011,Power Distro,Circuit 1,powerCON,Vision Switcher,AC In,powerCON,powerCON,Power,,,,,,,Control Room,Control Room,,,,,,\nC012,Power Distro,Circuit 2,Edison,Show PC,AC In,Edison,Edison,Power,,,,,,,Control Room,Control Room,,,,,,",
     "printTables": [
       {
         "id": "cableSchedule",
@@ -368,7 +368,7 @@
             "targetSlot": "Slot 1",
             "targetPort": "SDI In 1",
             "targetConnector": "BNC",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -393,7 +393,7 @@
             "targetSlot": "Slot 1 / Bay A",
             "targetPort": "SDI In 2",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "50 ft",
             "computedLength": "",
@@ -468,7 +468,7 @@
             "targetSlot": "",
             "targetPort": "Port 1",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -493,7 +493,7 @@
             "targetSlot": "",
             "targetPort": "Port 3",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -518,7 +518,7 @@
             "targetSlot": "",
             "targetPort": "Port 4",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -543,7 +543,7 @@
             "targetSlot": "",
             "targetPort": "Port 1",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -568,7 +568,7 @@
             "targetSlot": "",
             "targetPort": "Port 1",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -593,7 +593,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -668,7 +668,7 @@
             "targetSlot": "",
             "targetPort": "LAN",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -693,7 +693,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "25 ft",
             "computedLength": "",
@@ -852,7 +852,7 @@
       ],
       "cables": [
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "25 ft",
           "sourceDevice": "Camera 1",
@@ -863,7 +863,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "50 ft",
           "sourceDevice": "Camera 2",
@@ -874,7 +874,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Camera 1",
@@ -885,7 +885,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Camera 2",
@@ -896,7 +896,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Legacy Encoder",
@@ -907,7 +907,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Vision Switcher",
@@ -918,7 +918,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Core Router",
@@ -940,7 +940,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "SDI-HDMI Adapter",
@@ -951,7 +951,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "Vision Switcher",
@@ -962,7 +962,7 @@
           "targetRoom": "Control Room"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "PP-01",
@@ -1008,21 +1008,21 @@
       ],
       "summary": [
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "route": "Stage > Control Room",
           "count": 3
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "route": "Within Control Room",
           "count": 2
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "route": "Within Control Room",
@@ -1036,14 +1036,14 @@
           "count": 2
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "25 ft",
           "route": "Stage > Control Room",
           "count": 1
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "50 ft",
           "route": "Stage > Control Room",
@@ -1057,7 +1057,7 @@
           "count": 1
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "route": "Control Room > Stage",
@@ -1109,7 +1109,7 @@
       ]
     },
     "documentSummary": "This document contains 13 devices, 14 connections (1 patch / 1 field), 2 rooms and 3 racks.",
-    "csv": "﻿Pack List — kitchen-sink\nGenerated 2026-01-01\nThis document contains 13 devices, 14 connections (1 patch / 1 field), 2 rooms and 3 racks.\n\nDEVICE LIST\nQty,Device,Manufacturer,Model #,Type,Room,Unit Cost,Extended Cost,Serial #,Spare,Note\n1,HDMI Panel 8,,,patch-panel,Control Room,,,,,\n1,NetHub 8,NetCo,,custom,Control Room,,,,,\n1,PD-2000,,,power,Control Room,,,,,\n1,Show PC,,,custom,Control Room,,,,,\n1,VS-800,SwitchCorp,VS-800,custom,Control Room,8000.00,8000.00,,,\n1,BigScreen 85,,,custom,Stage,,,,,\n1,Encoder X,,,custom,Stage,,,,,\n2,MixDesk 24,AudioCo,,custom,Stage,3200.00,6400.00,\"SN-MIX-1, SN-MIX-2\",1,\n2,ProCam 4K,CamCo,PC-4K,custom,Stage,1500.00,3000.00,\"SN-001, SN-002\",,Check lens before load-in\n,,,,,,TOTAL,17400.00\n\nCABLE ACCESSORIES\nQty,Accessory,Type,Room\n1,Ramp 5ch,cable-ramp,Stage\n\nADAPTERS\nQty,Adapter,Manufacturer,Model #,Room\n1,SDI2HDMI,AdaptCo,A-100,Control Room\n\nRACKS\nQty,Rack,Type,Height (U),Room,Unit Cost,Extended Cost\n2,Main Rack,\"19\"\" Floor Standing\",42,Control Room,1200.00,2400.00\n1,Stage Rack,Wall Mount,12,Stage,,\n,,,,,TOTAL,2400.00\n\nCABLE LIST\nQty,Cable Type,Signal,Length,Route,Unit Cost,Extended Cost\n3,Cat6 M-M,Ethernet,,Stage > Control Room,,\n2,Cat6 M-M,Ethernet,,Within Control Room,,\n2,HDMI M-M,HDMI,,Within Control Room,,\n2,XLR,Analog,,Stage > Control Room,,\n1,BNC M-M,SDI,25 ft,Stage > Control Room,,\n1,BNC M-M,SDI,50 ft,Stage > Control Room,,\n1,Edison,Power,,Within Control Room,,\n1,HDMI M-M,HDMI,,Control Room > Stage,,\n1,powerCON,Power,,Within Control Room,,",
+    "csv": "﻿Pack List — kitchen-sink\nGenerated 2026-01-01\nThis document contains 13 devices, 14 connections (1 patch / 1 field), 2 rooms and 3 racks.\n\nDEVICE LIST\nQty,Device,Manufacturer,Model #,Type,Room,Unit Cost,Extended Cost,Serial #,Spare,Note\n1,HDMI Panel 8,,,patch-panel,Control Room,,,,,\n1,NetHub 8,NetCo,,custom,Control Room,,,,,\n1,PD-2000,,,power,Control Room,,,,,\n1,Show PC,,,custom,Control Room,,,,,\n1,VS-800,SwitchCorp,VS-800,custom,Control Room,8000.00,8000.00,,,\n1,BigScreen 85,,,custom,Stage,,,,,\n1,Encoder X,,,custom,Stage,,,,,\n2,MixDesk 24,AudioCo,,custom,Stage,3200.00,6400.00,\"SN-MIX-1, SN-MIX-2\",1,\n2,ProCam 4K,CamCo,PC-4K,custom,Stage,1500.00,3000.00,\"SN-001, SN-002\",,Check lens before load-in\n,,,,,,TOTAL,17400.00\n\nCABLE ACCESSORIES\nQty,Accessory,Type,Room\n1,Ramp 5ch,cable-ramp,Stage\n\nADAPTERS\nQty,Adapter,Manufacturer,Model #,Room\n1,SDI2HDMI,AdaptCo,A-100,Control Room\n\nRACKS\nQty,Rack,Type,Height (U),Room,Unit Cost,Extended Cost\n2,Main Rack,\"19\"\" Floor Standing\",42,Control Room,1200.00,2400.00\n1,Stage Rack,Wall Mount,12,Stage,,\n,,,,,TOTAL,2400.00\n\nCABLE LIST\nQty,Cable Type,Signal,Length,Route,Unit Cost,Extended Cost\n3,Cat6,Ethernet,,Stage > Control Room,,\n2,Cat6,Ethernet,,Within Control Room,,\n2,HDMI,HDMI,,Within Control Room,,\n2,XLR,Analog,,Stage > Control Room,,\n1,BNC,SDI,25 ft,Stage > Control Room,,\n1,BNC,SDI,50 ft,Stage > Control Room,,\n1,Edison,Power,,Within Control Room,,\n1,HDMI,HDMI,,Control Room > Stage,,\n1,powerCON,Power,,Within Control Room,,",
     "printTables": [
       {
         "id": "devices",
@@ -1247,7 +1247,7 @@
         "rows": [
           {
             "count": "3x",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "route": "Stage > Control Room",
@@ -1256,7 +1256,7 @@
           },
           {
             "count": "2x",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "route": "Within Control Room",
@@ -1265,7 +1265,7 @@
           },
           {
             "count": "2x",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "route": "Within Control Room",
@@ -1283,7 +1283,7 @@
           },
           {
             "count": "1x",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "25 ft",
             "route": "Stage > Control Room",
@@ -1292,7 +1292,7 @@
           },
           {
             "count": "1x",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "50 ft",
             "route": "Stage > Control Room",
@@ -1310,7 +1310,7 @@
           },
           {
             "count": "1x",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "route": "Control Room > Stage",
@@ -2046,7 +2046,7 @@
         "rearRemotePort": "PGM Out",
         "rearRemoteRoom": "Control Room",
         "rearCableId": "C009",
-        "rearCableType": "HDMI M-M",
+        "rearCableType": "HDMI",
         "rearCableLength": "",
         "rearComputedLength": "",
         "frontConnector": "HDMI",
@@ -2055,13 +2055,13 @@
         "frontRemotePort": "HDMI In",
         "frontRemoteRoom": "Stage",
         "frontCableId": "C010",
-        "frontCableType": "HDMI M-M",
+        "frontCableType": "HDMI",
         "frontCableLength": "",
         "frontComputedLength": "",
         "normalling": "None"
       }
     ],
-    "csv": "﻿Patch Panel Schedule — kitchen-sink\nGenerated 2026-01-01\n\nPanel,Panel Room,Face,Position,Signal,Connector,M/F,Remote Device,Remote Port,Remote Room,Cable ID,Cable Type,Length,Est. Length,Snake,Rear Connector,Rear M/F,Rear Remote Device,Rear Remote Port,Rear Remote Room,Rear Cable ID,Rear Cable Type,Rear Length,Rear Est. Length,Front Connector,Front M/F,Front Remote Device,Front Remote Port,Front Remote Room,Front Cable ID,Front Cable Type,Front Length,Front Est. Length,Normalling,Port Notes\nPP-01,Control Room,Passthrough,Port 1,HDMI,,,,,,,,,,,HDMI,F,Vision Switcher,PGM Out,Control Room,C009,HDMI M-M,,,HDMI,F,Stage Display,HDMI In,Stage,C010,HDMI M-M,,,None,",
+    "csv": "﻿Patch Panel Schedule — kitchen-sink\nGenerated 2026-01-01\n\nPanel,Panel Room,Face,Position,Signal,Connector,M/F,Remote Device,Remote Port,Remote Room,Cable ID,Cable Type,Length,Est. Length,Snake,Rear Connector,Rear M/F,Rear Remote Device,Rear Remote Port,Rear Remote Room,Rear Cable ID,Rear Cable Type,Rear Length,Rear Est. Length,Front Connector,Front M/F,Front Remote Device,Front Remote Port,Front Remote Room,Front Cable ID,Front Cable Type,Front Length,Front Est. Length,Normalling,Port Notes\nPP-01,Control Room,Passthrough,Port 1,HDMI,,,,,,,,,,,HDMI,F,Vision Switcher,PGM Out,Control Room,C009,HDMI,,,HDMI,F,Stage Display,HDMI In,Stage,C010,HDMI,,,None,",
     "printTables": [
       {
         "id": "patchPanelSchedule",
@@ -2079,7 +2079,7 @@
             "rearRemotePort": "PGM Out",
             "rearRemoteRoom": "Control Room",
             "rearCableId": "C009",
-            "rearCableType": "HDMI M-M",
+            "rearCableType": "HDMI",
             "rearCableLength": "—",
             "rearComputedLength": "—",
             "frontConnector": "HDMI",
@@ -2088,7 +2088,7 @@
             "frontRemotePort": "HDMI In",
             "frontRemoteRoom": "Stage",
             "frontCableId": "C010",
-            "frontCableType": "HDMI M-M",
+            "frontCableType": "HDMI",
             "frontCableLength": "—",
             "frontComputedLength": "—",
             "normalling": "None"
@@ -2109,7 +2109,7 @@
               "rearRemotePort": "PGM Out",
               "rearRemoteRoom": "Control Room",
               "rearCableId": "C009",
-              "rearCableType": "HDMI M-M",
+              "rearCableType": "HDMI",
               "rearCableLength": "—",
               "rearComputedLength": "—",
               "frontConnector": "HDMI",
@@ -2118,7 +2118,7 @@
               "frontRemotePort": "HDMI In",
               "frontRemoteRoom": "Stage",
               "frontCableId": "C010",
-              "frontCableType": "HDMI M-M",
+              "frontCableType": "HDMI",
               "frontCableLength": "—",
               "frontComputedLength": "—",
               "normalling": "None"

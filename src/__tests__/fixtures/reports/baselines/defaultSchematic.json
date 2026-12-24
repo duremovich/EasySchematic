@@ -13,7 +13,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -38,7 +38,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -63,7 +63,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -88,7 +88,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -113,7 +113,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -138,7 +138,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -163,7 +163,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -188,7 +188,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -213,7 +213,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -238,7 +238,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -263,7 +263,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -288,7 +288,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -313,7 +313,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Stage",
@@ -338,7 +338,7 @@
         "targetSlot": "",
         "targetPort": "Ethernet",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -363,7 +363,7 @@
         "targetSlot": "",
         "targetPort": "LAN",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -388,7 +388,7 @@
         "targetSlot": "",
         "targetPort": "Port 1",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -413,7 +413,7 @@
         "targetSlot": "",
         "targetPort": "Port 4",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "TECH TABLE",
@@ -438,7 +438,7 @@
         "targetSlot": "",
         "targetPort": "USB-A 1",
         "targetConnector": "USB-A",
-        "cableType": "USB M-M",
+        "cableType": "USB",
         "signalType": "USB",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -463,7 +463,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -488,7 +488,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -513,7 +513,7 @@
         "targetSlot": "",
         "targetPort": "SDI In",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -538,7 +538,7 @@
         "targetSlot": "",
         "targetPort": "SDI In 1",
         "targetConnector": "BNC",
-        "cableType": "BNC M-M",
+        "cableType": "BNC",
         "signalType": "SDI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -563,7 +563,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "TECH TABLE",
@@ -588,7 +588,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "TECH TABLE",
@@ -613,7 +613,7 @@
         "targetSlot": "",
         "targetPort": "USB-A 2",
         "targetConnector": "USB-A",
-        "cableType": "USB M-M",
+        "cableType": "USB",
         "signalType": "USB",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -638,7 +638,7 @@
         "targetSlot": "",
         "targetPort": "Ethernet",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -663,7 +663,7 @@
         "targetSlot": "",
         "targetPort": "Port 2",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "TECH TABLE",
@@ -688,7 +688,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -713,7 +713,7 @@
         "targetSlot": "",
         "targetPort": "Port 4",
         "targetConnector": "RJ45",
-        "cableType": "Cat6 M-M",
+        "cableType": "Cat6",
         "signalType": "Ethernet",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -738,7 +738,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -763,7 +763,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -788,7 +788,7 @@
         "targetSlot": "",
         "targetPort": "HDMI In",
         "targetConnector": "HDMI",
-        "cableType": "HDMI M-M",
+        "cableType": "HDMI",
         "signalType": "HDMI",
         "cableLength": "",
         "sourceRoom": "Booth",
@@ -978,7 +978,7 @@
         "cableUse": ""
       }
     ],
-    "csv": "﻿Cable Schedule — defaultSchematic\nGenerated 2026-01-01\n\nCable ID,Source,Src Port,Src Conn,Target,Tgt Port,Tgt Conn,Cable Type,Signal,Length,Est. Length,Gauge (AWG),Alias,Tested,Use,Src Room,Tgt Room,Snake,Bundle,Notes,Port Notes,Src Slot,Tgt Slot\nC001,Datapath FX4 SDI 1,SDI Out 1,BNC,BMD SDI→HDMI 1,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC002,Datapath FX4 SDI 1,SDI Out 2,BNC,BMD SDI→HDMI 2,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC003,Datapath FX4 SDI 1,SDI Out 3,BNC,BMD SDI→HDMI 3,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC004,Datapath FX4 SDI 1,SDI Out 4,BNC,BMD SDI→HDMI 4,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC005,Datapath FX4 SDI 2,SDI Out 1,BNC,BMD SDI→HDMI 5,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC006,BMD SDI→HDMI 1,HDMI Out,HDMI,TV 1,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC007,BMD SDI→HDMI 2,HDMI Out,HDMI,TV 2,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC008,BMD SDI→HDMI 3,HDMI Out,HDMI,TV 3,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC009,BMD SDI→HDMI 4,HDMI Out,HDMI,TV 4,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC010,BMD SDI→HDMI 5,HDMI Out,HDMI,TV 5,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC011,BMD SDI→HDMI 6,HDMI Out,HDMI,TV 6,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC012,BMD SDI→HDMI 7,HDMI Out,HDMI,TV 7,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC013,BMD SDI→HDMI 8,HDMI Out,HDMI,TV 8,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Stage,Stage,,,,,,\nC014,Ethernet Switch (8-port),Port 7,RJ45,PTZOptics Move SE 2,Ethernet,RJ45,Cat6 M-M,Ethernet,,,,,,,Booth,Stage,,,,,,\nC015,Ethernet Switch (8-port),Port 5,RJ45,Panasonic DZ13K,LAN,RJ45,Cat6 M-M,Ethernet,,,,,,,Booth,Stage,,,,,,\nC016,Ethernet Switch (8-port),Port 8,RJ45,Ethernet Switch (4-port),Port 1,RJ45,Cat6 M-M,Ethernet,,,,,,,Booth,TECH TABLE,,,,,,\nC017,Associate Computer,Ethernet,RJ45,Ethernet Switch (4-port),Port 4,RJ45,Cat6 M-M,Ethernet,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC018,Mouse,USB-A,USB-A,Mac Studio (M4),USB-A 1,USB-A,USB M-M,USB,,,,,,,Booth,Booth,,,,,,\nC019,Datapath FX4 SDI 2,SDI Out 2,BNC,BMD SDI→HDMI 6,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC020,Datapath FX4 SDI 2,SDI Out 3,BNC,BMD SDI→HDMI 7,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC021,Datapath FX4 SDI 2,SDI Out 4,BNC,BMD SDI→HDMI 8,SDI In,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC022,BMD HDMI→SDI,SDI Out,BNC,Panasonic DZ13K,SDI In 1,BNC,BNC M-M,SDI,,,,,,,Booth,Stage,,,,,,\nC023,Designer Computer,HDMI Out,HDMI,1920x1080 Monitor,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC024,Associate Computer,HDMI Out,HDMI,1920x1080 Monitor,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC025,Keyboard,USB-A,USB-A,Mac Studio (M4),USB-A 2,USB-A,USB M-M,USB,,,,,,,Booth,Booth,,,,,,\nC026,Ethernet Switch (8-port),Port 6,RJ45,PTZOptics Move SE 1,Ethernet,RJ45,Cat6 M-M,Ethernet,,,,,,,Booth,Stage,,,,,,\nC027,Designer Computer,Ethernet,RJ45,Ethernet Switch (4-port),Port 2,RJ45,Cat6 M-M,Ethernet,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC028,Mac Studio (M4),HDMI Out,HDMI,1920x1080 Monitor,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Booth,Booth,,,,,,\nC029,Mac Studio (M4),Ethernet,RJ45,Ethernet Switch (8-port),Port 4,RJ45,Cat6 M-M,Ethernet,,,,,,,Booth,Booth,,,,,,\nC030,TB (M) → HDMI (F) Adapter 1,HDMI Out,HDMI,Datapath FX4 SDI 1,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Booth,Booth,,,,,,\nC031,TB (M) → HDMI (F) Adapter 2,HDMI Out,HDMI,BMD HDMI→SDI,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Booth,Booth,,,,,,\nC032,TB (M) → HDMI (F) Adapter 1,HDMI Out,HDMI,Datapath FX4 SDI 2,HDMI In,HDMI,HDMI M-M,HDMI,,,,,,,Booth,Booth,,,,,,\nC033,Company Switch 400A 3-Phase,Feed 1 L1,Cam-Lok,Lex DB-100,Cam-Lok In L1,Cam-Lok,Cam-Lok,L1 (Phase A),,,,,,,,,,,,,,\nC034,Company Switch 400A 3-Phase,Feed 1 L2,Cam-Lok,Lex DB-100,Cam-Lok In L2,Cam-Lok,Cam-Lok,L2 (Phase B),,,,,,,,,,,,,,\nC035,Company Switch 400A 3-Phase,Feed 1 L3,Cam-Lok,Lex DB-100,Cam-Lok In L3,Cam-Lok,Cam-Lok,L3 (Phase C),,,,,,,,,,,,,,\nC036,Company Switch 400A 3-Phase,Feed 1 N,Cam-Lok,Lex DB-100,Cam-Lok In N,Cam-Lok,Cam-Lok,Neutral,,,,,,,,,,,,,,\nC037,Company Switch 400A 3-Phase,Feed 1 G,Cam-Lok,Lex DB-100,Cam-Lok In G,Cam-Lok,Cam-Lok,Ground,,,,,,,,,,,,,,\nC038,Lex DB-100,L5-20 Out 1,NEMA L5-20,L5-20 (M) → Edison (F) Adapter,L5-20 In,NEMA L5-20,L5-20,Power,,,,,,,,Booth,,,,,,\nC039,L5-20 (M) → Edison (F) Adapter,Edison Out,Edison,Mac Studio (M4),AC Power,IEC C13/C14,Edison to IEC C13/C14 Adapter,Power,,,,,,,Booth,Booth,,,,,,",
+    "csv": "﻿Cable Schedule — defaultSchematic\nGenerated 2026-01-01\n\nCable ID,Source,Src Port,Src Conn,Target,Tgt Port,Tgt Conn,Cable Type,Signal,Length,Est. Length,Gauge (AWG),Alias,Tested,Use,Src Room,Tgt Room,Snake,Bundle,Notes,Port Notes,Src Slot,Tgt Slot\nC001,Datapath FX4 SDI 1,SDI Out 1,BNC,BMD SDI→HDMI 1,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC002,Datapath FX4 SDI 1,SDI Out 2,BNC,BMD SDI→HDMI 2,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC003,Datapath FX4 SDI 1,SDI Out 3,BNC,BMD SDI→HDMI 3,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC004,Datapath FX4 SDI 1,SDI Out 4,BNC,BMD SDI→HDMI 4,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC005,Datapath FX4 SDI 2,SDI Out 1,BNC,BMD SDI→HDMI 5,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC006,BMD SDI→HDMI 1,HDMI Out,HDMI,TV 1,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC007,BMD SDI→HDMI 2,HDMI Out,HDMI,TV 2,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC008,BMD SDI→HDMI 3,HDMI Out,HDMI,TV 3,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC009,BMD SDI→HDMI 4,HDMI Out,HDMI,TV 4,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC010,BMD SDI→HDMI 5,HDMI Out,HDMI,TV 5,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC011,BMD SDI→HDMI 6,HDMI Out,HDMI,TV 6,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC012,BMD SDI→HDMI 7,HDMI Out,HDMI,TV 7,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC013,BMD SDI→HDMI 8,HDMI Out,HDMI,TV 8,HDMI In,HDMI,HDMI,HDMI,,,,,,,Stage,Stage,,,,,,\nC014,Ethernet Switch (8-port),Port 7,RJ45,PTZOptics Move SE 2,Ethernet,RJ45,Cat6,Ethernet,,,,,,,Booth,Stage,,,,,,\nC015,Ethernet Switch (8-port),Port 5,RJ45,Panasonic DZ13K,LAN,RJ45,Cat6,Ethernet,,,,,,,Booth,Stage,,,,,,\nC016,Ethernet Switch (8-port),Port 8,RJ45,Ethernet Switch (4-port),Port 1,RJ45,Cat6,Ethernet,,,,,,,Booth,TECH TABLE,,,,,,\nC017,Associate Computer,Ethernet,RJ45,Ethernet Switch (4-port),Port 4,RJ45,Cat6,Ethernet,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC018,Mouse,USB-A,USB-A,Mac Studio (M4),USB-A 1,USB-A,USB,USB,,,,,,,Booth,Booth,,,,,,\nC019,Datapath FX4 SDI 2,SDI Out 2,BNC,BMD SDI→HDMI 6,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC020,Datapath FX4 SDI 2,SDI Out 3,BNC,BMD SDI→HDMI 7,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC021,Datapath FX4 SDI 2,SDI Out 4,BNC,BMD SDI→HDMI 8,SDI In,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC022,BMD HDMI→SDI,SDI Out,BNC,Panasonic DZ13K,SDI In 1,BNC,BNC,SDI,,,,,,,Booth,Stage,,,,,,\nC023,Designer Computer,HDMI Out,HDMI,1920x1080 Monitor,HDMI In,HDMI,HDMI,HDMI,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC024,Associate Computer,HDMI Out,HDMI,1920x1080 Monitor,HDMI In,HDMI,HDMI,HDMI,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC025,Keyboard,USB-A,USB-A,Mac Studio (M4),USB-A 2,USB-A,USB,USB,,,,,,,Booth,Booth,,,,,,\nC026,Ethernet Switch (8-port),Port 6,RJ45,PTZOptics Move SE 1,Ethernet,RJ45,Cat6,Ethernet,,,,,,,Booth,Stage,,,,,,\nC027,Designer Computer,Ethernet,RJ45,Ethernet Switch (4-port),Port 2,RJ45,Cat6,Ethernet,,,,,,,TECH TABLE,TECH TABLE,,,,,,\nC028,Mac Studio (M4),HDMI Out,HDMI,1920x1080 Monitor,HDMI In,HDMI,HDMI,HDMI,,,,,,,Booth,Booth,,,,,,\nC029,Mac Studio (M4),Ethernet,RJ45,Ethernet Switch (8-port),Port 4,RJ45,Cat6,Ethernet,,,,,,,Booth,Booth,,,,,,\nC030,TB (M) → HDMI (F) Adapter 1,HDMI Out,HDMI,Datapath FX4 SDI 1,HDMI In,HDMI,HDMI,HDMI,,,,,,,Booth,Booth,,,,,,\nC031,TB (M) → HDMI (F) Adapter 2,HDMI Out,HDMI,BMD HDMI→SDI,HDMI In,HDMI,HDMI,HDMI,,,,,,,Booth,Booth,,,,,,\nC032,TB (M) → HDMI (F) Adapter 1,HDMI Out,HDMI,Datapath FX4 SDI 2,HDMI In,HDMI,HDMI,HDMI,,,,,,,Booth,Booth,,,,,,\nC033,Company Switch 400A 3-Phase,Feed 1 L1,Cam-Lok,Lex DB-100,Cam-Lok In L1,Cam-Lok,Cam-Lok,L1 (Phase A),,,,,,,,,,,,,,\nC034,Company Switch 400A 3-Phase,Feed 1 L2,Cam-Lok,Lex DB-100,Cam-Lok In L2,Cam-Lok,Cam-Lok,L2 (Phase B),,,,,,,,,,,,,,\nC035,Company Switch 400A 3-Phase,Feed 1 L3,Cam-Lok,Lex DB-100,Cam-Lok In L3,Cam-Lok,Cam-Lok,L3 (Phase C),,,,,,,,,,,,,,\nC036,Company Switch 400A 3-Phase,Feed 1 N,Cam-Lok,Lex DB-100,Cam-Lok In N,Cam-Lok,Cam-Lok,Neutral,,,,,,,,,,,,,,\nC037,Company Switch 400A 3-Phase,Feed 1 G,Cam-Lok,Lex DB-100,Cam-Lok In G,Cam-Lok,Cam-Lok,Ground,,,,,,,,,,,,,,\nC038,Lex DB-100,L5-20 Out 1,NEMA L5-20,L5-20 (M) → Edison (F) Adapter,L5-20 In,NEMA L5-20,L5-20,Power,,,,,,,,Booth,,,,,,\nC039,L5-20 (M) → Edison (F) Adapter,Edison Out,Edison,Mac Studio (M4),AC Power,IEC C13/C14,Edison to IEC C13/C14 Adapter,Power,,,,,,,Booth,Booth,,,,,,",
     "printTables": [
       {
         "id": "cableSchedule",
@@ -993,7 +993,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1018,7 +1018,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1043,7 +1043,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1068,7 +1068,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1093,7 +1093,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1118,7 +1118,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1143,7 +1143,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1168,7 +1168,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1193,7 +1193,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1218,7 +1218,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1243,7 +1243,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1268,7 +1268,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1293,7 +1293,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1318,7 +1318,7 @@
             "targetSlot": "",
             "targetPort": "Ethernet",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1343,7 +1343,7 @@
             "targetSlot": "",
             "targetPort": "LAN",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1368,7 +1368,7 @@
             "targetSlot": "",
             "targetPort": "Port 1",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1393,7 +1393,7 @@
             "targetSlot": "",
             "targetPort": "Port 4",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1418,7 +1418,7 @@
             "targetSlot": "",
             "targetPort": "USB-A 1",
             "targetConnector": "USB-A",
-            "cableType": "USB M-M",
+            "cableType": "USB",
             "signalType": "USB",
             "cableLength": "",
             "computedLength": "",
@@ -1443,7 +1443,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1468,7 +1468,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1493,7 +1493,7 @@
             "targetSlot": "",
             "targetPort": "SDI In",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1518,7 +1518,7 @@
             "targetSlot": "",
             "targetPort": "SDI In 1",
             "targetConnector": "BNC",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "computedLength": "",
@@ -1543,7 +1543,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1568,7 +1568,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1593,7 +1593,7 @@
             "targetSlot": "",
             "targetPort": "USB-A 2",
             "targetConnector": "USB-A",
-            "cableType": "USB M-M",
+            "cableType": "USB",
             "signalType": "USB",
             "cableLength": "",
             "computedLength": "",
@@ -1618,7 +1618,7 @@
             "targetSlot": "",
             "targetPort": "Ethernet",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1643,7 +1643,7 @@
             "targetSlot": "",
             "targetPort": "Port 2",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1668,7 +1668,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1693,7 +1693,7 @@
             "targetSlot": "",
             "targetPort": "Port 4",
             "targetConnector": "RJ45",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "computedLength": "",
@@ -1718,7 +1718,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1743,7 +1743,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -1768,7 +1768,7 @@
             "targetSlot": "",
             "targetPort": "HDMI In",
             "targetConnector": "HDMI",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "computedLength": "",
@@ -2192,7 +2192,7 @@
       ],
       "cables": [
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 1",
@@ -2203,7 +2203,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 1",
@@ -2214,7 +2214,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 1",
@@ -2225,7 +2225,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 1",
@@ -2236,7 +2236,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 2",
@@ -2247,7 +2247,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 2",
@@ -2258,7 +2258,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 2",
@@ -2269,7 +2269,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "Datapath FX4 SDI 2",
@@ -2280,7 +2280,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "sourceDevice": "BMD HDMI→SDI",
@@ -2346,7 +2346,7 @@
           "targetRoom": ""
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Ethernet Switch (8-port)",
@@ -2357,7 +2357,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Ethernet Switch (8-port)",
@@ -2368,7 +2368,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Ethernet Switch (8-port)",
@@ -2379,7 +2379,7 @@
           "targetRoom": "TECH TABLE"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Associate Computer",
@@ -2390,7 +2390,7 @@
           "targetRoom": "TECH TABLE"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Ethernet Switch (8-port)",
@@ -2401,7 +2401,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Designer Computer",
@@ -2412,7 +2412,7 @@
           "targetRoom": "TECH TABLE"
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "sourceDevice": "Mac Studio (M4)",
@@ -2434,7 +2434,7 @@
           "targetRoom": "Booth"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 1",
@@ -2445,7 +2445,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 2",
@@ -2456,7 +2456,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 3",
@@ -2467,7 +2467,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 4",
@@ -2478,7 +2478,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 5",
@@ -2489,7 +2489,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 6",
@@ -2500,7 +2500,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 7",
@@ -2511,7 +2511,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "BMD SDI→HDMI 8",
@@ -2522,7 +2522,7 @@
           "targetRoom": "Stage"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "Designer Computer",
@@ -2533,7 +2533,7 @@
           "targetRoom": "TECH TABLE"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "Associate Computer",
@@ -2544,7 +2544,7 @@
           "targetRoom": "TECH TABLE"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "Mac Studio (M4)",
@@ -2555,7 +2555,7 @@
           "targetRoom": "Booth"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "TB (M) → HDMI (F) Adapter 1",
@@ -2566,7 +2566,7 @@
           "targetRoom": "Booth"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "TB (M) → HDMI (F) Adapter 2",
@@ -2577,7 +2577,7 @@
           "targetRoom": "Booth"
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "sourceDevice": "TB (M) → HDMI (F) Adapter 1",
@@ -2599,7 +2599,7 @@
           "targetRoom": "Booth"
         },
         {
-          "cableType": "USB M-M",
+          "cableType": "USB",
           "signalType": "USB",
           "cableLength": "",
           "sourceDevice": "Mouse",
@@ -2610,7 +2610,7 @@
           "targetRoom": "Booth"
         },
         {
-          "cableType": "USB M-M",
+          "cableType": "USB",
           "signalType": "USB",
           "cableLength": "",
           "sourceDevice": "Keyboard",
@@ -2623,49 +2623,49 @@
       ],
       "summary": [
         {
-          "cableType": "BNC M-M",
+          "cableType": "BNC",
           "signalType": "SDI",
           "cableLength": "",
           "route": "Booth > Stage",
           "count": 9
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "route": "Within Stage",
           "count": 8
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "route": "Within Booth",
           "count": 4
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "route": "Booth > Stage",
           "count": 3
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "route": "Within TECH TABLE",
           "count": 2
         },
         {
-          "cableType": "HDMI M-M",
+          "cableType": "HDMI",
           "signalType": "HDMI",
           "cableLength": "",
           "route": "Within TECH TABLE",
           "count": 2
         },
         {
-          "cableType": "USB M-M",
+          "cableType": "USB",
           "signalType": "USB",
           "cableLength": "",
           "route": "Within Booth",
@@ -2707,14 +2707,14 @@
           "count": 1
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "route": "Booth > TECH TABLE",
           "count": 1
         },
         {
-          "cableType": "Cat6 M-M",
+          "cableType": "Cat6",
           "signalType": "Ethernet",
           "cableLength": "",
           "route": "Within Booth",
@@ -2762,7 +2762,7 @@
       "racks": []
     },
     "documentSummary": "This document contains 40 devices, 42 connections and 3 rooms.",
-    "csv": "﻿Pack List — defaultSchematic\nGenerated 2026-01-01\nThis document contains 40 devices, 42 connections and 3 rooms.\n\nDEVICE LIST\nQty,Device,Manufacturer,Model #,Type,Room,Unit Cost,Extended Cost,Serial #,Spare,Note\n1,Lex DB-100,Lex Products,DB-100,power-distribution,,,,,,\n2,1920x1080 Monitor,,,monitor,Booth,,,,,\n1,BMD HDMI→SDI,Blackmagic Design,Micro Converter HDMI to SDI 3G,converter,Booth,,,,,\n2,Datapath FX4 SDI,Datapath,FX4 SDI,video-wall-controller,Booth,,,,,\n1,Ethernet Switch (8-port),,,network-switch,Booth,,,,,\n1,Keyboard,,,keyboard,Booth,,,,,\n2,Mac Studio (M4),Apple,Mac Studio (M4),computer,Booth,,,,,\n1,Mouse,,,mouse,Booth,,,,,\n8,BMD SDI→HDMI,Blackmagic Design,Micro Converter SDI to HDMI 3G,converter,Stage,,,,,\n1,Panasonic DZ13K,Panasonic,PT-DZ13K,projector,Stage,,,,,\n2,PTZOptics Move SE,PTZOptics,Move SE,ptz-camera,Stage,,,,,\n8,TV,,,tv,Stage,,,,,\n2,1920x1080 Monitor,,,monitor,TECH TABLE,,,,,\n1,Associate Computer,,,computer,TECH TABLE,,,,,\n1,Designer Computer,,,computer,TECH TABLE,,,,,\n1,Ethernet Switch (4-port),,,network-switch,TECH TABLE,,,,,\n\nADAPTERS\nQty,Adapter,Manufacturer,Model #,Room\n1,L5-20 (M) → Edison (F) Adapter,,,Booth\n2,TB (M) → HDMI (F) Adapter,,,Booth\n1,TB (M) → HDMI (F) Adapter 1,,,Booth\n\nCABLE LIST\nQty,Cable Type,Signal,Length,Route,Unit Cost,Extended Cost\n9,BNC M-M,SDI,,Booth > Stage,,\n8,HDMI M-M,HDMI,,Within Stage,,\n4,HDMI M-M,HDMI,,Within Booth,,\n3,Cat6 M-M,Ethernet,,Booth > Stage,,\n2,Cat6 M-M,Ethernet,,Within TECH TABLE,,\n2,HDMI M-M,HDMI,,Within TECH TABLE,,\n2,USB M-M,USB,,Within Booth,,\n1,Cam-Lok,Ground,,,,\n1,Cam-Lok,L1 (Phase A),,,,\n1,Cam-Lok,L2 (Phase B),,,,\n1,Cam-Lok,L3 (Phase C),,,,\n1,Cam-Lok,Neutral,,,,\n1,Cat6 M-M,Ethernet,,Booth > TECH TABLE,,\n1,Cat6 M-M,Ethernet,,Within Booth,,\n1,Edison to IEC C13/C14 Adapter,Power,,Within Booth,,\n1,L5-20,Power,, > Booth,,",
+    "csv": "﻿Pack List — defaultSchematic\nGenerated 2026-01-01\nThis document contains 40 devices, 42 connections and 3 rooms.\n\nDEVICE LIST\nQty,Device,Manufacturer,Model #,Type,Room,Unit Cost,Extended Cost,Serial #,Spare,Note\n1,Lex DB-100,Lex Products,DB-100,power-distribution,,,,,,\n2,1920x1080 Monitor,,,monitor,Booth,,,,,\n1,BMD HDMI→SDI,Blackmagic Design,Micro Converter HDMI to SDI 3G,converter,Booth,,,,,\n2,Datapath FX4 SDI,Datapath,FX4 SDI,video-wall-controller,Booth,,,,,\n1,Ethernet Switch (8-port),,,network-switch,Booth,,,,,\n1,Keyboard,,,keyboard,Booth,,,,,\n2,Mac Studio (M4),Apple,Mac Studio (M4),computer,Booth,,,,,\n1,Mouse,,,mouse,Booth,,,,,\n8,BMD SDI→HDMI,Blackmagic Design,Micro Converter SDI to HDMI 3G,converter,Stage,,,,,\n1,Panasonic DZ13K,Panasonic,PT-DZ13K,projector,Stage,,,,,\n2,PTZOptics Move SE,PTZOptics,Move SE,ptz-camera,Stage,,,,,\n8,TV,,,tv,Stage,,,,,\n2,1920x1080 Monitor,,,monitor,TECH TABLE,,,,,\n1,Associate Computer,,,computer,TECH TABLE,,,,,\n1,Designer Computer,,,computer,TECH TABLE,,,,,\n1,Ethernet Switch (4-port),,,network-switch,TECH TABLE,,,,,\n\nADAPTERS\nQty,Adapter,Manufacturer,Model #,Room\n1,L5-20 (M) → Edison (F) Adapter,,,Booth\n2,TB (M) → HDMI (F) Adapter,,,Booth\n1,TB (M) → HDMI (F) Adapter 1,,,Booth\n\nCABLE LIST\nQty,Cable Type,Signal,Length,Route,Unit Cost,Extended Cost\n9,BNC,SDI,,Booth > Stage,,\n8,HDMI,HDMI,,Within Stage,,\n4,HDMI,HDMI,,Within Booth,,\n3,Cat6,Ethernet,,Booth > Stage,,\n2,Cat6,Ethernet,,Within TECH TABLE,,\n2,HDMI,HDMI,,Within TECH TABLE,,\n2,USB,USB,,Within Booth,,\n1,Cam-Lok,Ground,,,,\n1,Cam-Lok,L1 (Phase A),,,,\n1,Cam-Lok,L2 (Phase B),,,,\n1,Cam-Lok,L3 (Phase C),,,,\n1,Cam-Lok,Neutral,,,,\n1,Cat6,Ethernet,,Booth > TECH TABLE,,\n1,Cat6,Ethernet,,Within Booth,,\n1,Edison to IEC C13/C14 Adapter,Power,,Within Booth,,\n1,L5-20,Power,, > Booth,,",
     "printTables": [
       {
         "id": "devices",
@@ -2998,7 +2998,7 @@
         "rows": [
           {
             "count": "9x",
-            "cableType": "BNC M-M",
+            "cableType": "BNC",
             "signalType": "SDI",
             "cableLength": "",
             "route": "Booth > Stage",
@@ -3007,7 +3007,7 @@
           },
           {
             "count": "8x",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "route": "Within Stage",
@@ -3016,7 +3016,7 @@
           },
           {
             "count": "4x",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "route": "Within Booth",
@@ -3025,7 +3025,7 @@
           },
           {
             "count": "3x",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "route": "Booth > Stage",
@@ -3034,7 +3034,7 @@
           },
           {
             "count": "2x",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "route": "Within TECH TABLE",
@@ -3043,7 +3043,7 @@
           },
           {
             "count": "2x",
-            "cableType": "HDMI M-M",
+            "cableType": "HDMI",
             "signalType": "HDMI",
             "cableLength": "",
             "route": "Within TECH TABLE",
@@ -3052,7 +3052,7 @@
           },
           {
             "count": "2x",
-            "cableType": "USB M-M",
+            "cableType": "USB",
             "signalType": "USB",
             "cableLength": "",
             "route": "Within Booth",
@@ -3106,7 +3106,7 @@
           },
           {
             "count": "1x",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "route": "Booth > TECH TABLE",
@@ -3115,7 +3115,7 @@
           },
           {
             "count": "1x",
-            "cableType": "Cat6 M-M",
+            "cableType": "Cat6",
             "signalType": "Ethernet",
             "cableLength": "",
             "route": "Within Booth",

@@ -65,7 +65,7 @@ export default function PackListPage() {
         <li><strong>Cable ID</strong> — editable identifier for each cable</li>
         <li><strong>Source and destination</strong> — device names, port names, and rooms</li>
         <li><strong>Signal type</strong> and <strong>cable type</strong></li>
-        <li><strong>Connector types</strong> at each end (with M-M / F-F gender suffixes when both ends share a gender)</li>
+        <li><strong>Connector types</strong> at each end (with an M-M or F-F suffix when a cable needs the same gender at both ends and that isn't how it normally comes)</li>
         <li><strong>Cable length</strong> — editable per-connection</li>
         <li>
           <strong>Est. length</strong> — auto-calculated from room-to-room distances when both endpoints sit inside

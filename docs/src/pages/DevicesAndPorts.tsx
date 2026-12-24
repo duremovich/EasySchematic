@@ -459,10 +459,11 @@ export default function DevicesAndPortsPage() {
         that's a standard M-F cable, and the pack list shows the plain cable name.
       </p>
       <p>
-        When both endpoints share a gender, the cable label gets a suffix reflecting the cable's own ends:
+        When both endpoints share a gender, the cable label gets a suffix reflecting the cable's own ends. Cables that
+        are always male to male, such as Cat6, HDMI and BNC, go by their plain name:
       </p>
       <ul>
-        <li>Two female ports (e.g. front and rear of a TT bantam patch bay) need an <strong>M-M</strong> cable — male plugs on both ends</li>
+        <li>Two female XLR ports (e.g. two jacks on a patch panel) need an <strong>M-M</strong> cable — male plugs on both ends</li>
         <li>Two male ports (rare — e.g. two appliance-side IEC inlets wired back-to-back) need an <strong>F-F</strong> cable</li>
       </ul>
 
@@ -535,8 +536,8 @@ export default function DevicesAndPortsPage() {
             <strong>Passthrough Circuits</strong>, with a rear and a front connector on each row</li>
         <li>On the canvas each circuit is one row, with the <strong>Rear</strong> side on the left and the{" "}
             <strong>Front</strong> side on the right under a header for each</li>
-        <li>Rear and front default to the same gender — patch bays typically have female sockets on both faces, so a
-            cable connecting two front ports correctly shows up as <code>M-M</code> (male plugs on both cable ends) in the pack list</li>
+        <li>Rear and front default to the same gender — patch bays typically have female sockets on both faces, so an
+            XLR cable connecting two front ports shows up as <code>XLR M-M</code> (male plugs on both cable ends) in the pack list</li>
         <li>Connections work the same way as any other device — drag from one face to wherever the cable physically goes</li>
         <li>Ports that aren{"'"}t circuits, like a power inlet on an active panel, go under{" "}
             <strong>Other ports (power, control, network)</strong></li>

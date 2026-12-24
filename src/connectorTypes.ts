@@ -346,6 +346,20 @@ export function resolvePortGender(port: Port | undefined): Gender | undefined {
   return port.direction === "output" ? entry.output : entry.input;
 }
 
+/** Female on every device, but their cables are stocked M-F or F-F as well as M-M, so which
+ *  one a run needs is worth saying. */
+const CABLE_GENDER_VARIES: Set<ConnectorType> = new Set<BuiltinConnectorType>([
+  "combo-xlr-trs", "db9", "db15", "db25", "db37", "socapex", "multipin", "sc32", "pa-com-8",
+]);
+
+/** Whether the ordinary cable for a connector is male at both ends (Cat6, HDMI, BNC…), so
+ *  "M-M" on it says nothing. */
+export function isAlwaysMaleToMale(connector: ConnectorType): boolean {
+  if (CABLE_GENDER_VARIES.has(connector)) return false;
+  const rule = connectorGender(connector);
+  return rule === "female" || (typeof rule === "object" && rule.input === "female" && rule.output === "female");
+}
+
 /**
  * Returns the effective signal type for a port.
  *

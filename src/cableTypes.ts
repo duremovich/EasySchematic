@@ -1,11 +1,12 @@
 import type { ConnectorType, Port, SignalType } from "./types";
-import { builtinEntry, connectorAccepts, connectorCable, connectorLabel, signalCable, signalLabel } from "./typeRegistry";
+import { builtinConnectors, builtinEntry, connectorAccepts, connectorCable, connectorLabel, signalCable, signalLabel } from "./typeRegistry";
 import {
   HYBRID_CABLE_FAMILY,
   BARE_WIRE_CONNECTORS,
   BARE_WIRE_HYBRID_PARTNERS,
   FIELD_TERMINATED_CONNECTORS,
   TERMINABLE_BARE_WIRE_CONNECTORS,
+  isAlwaysMaleToMale,
   matesNatively,
   needsAdapter,
   resolvePortGender,
@@ -139,6 +140,7 @@ export function getCableType(
     const cable = connectorCable(connector);
     if (cable) {
       const suffix = sameGenderSuffix(sourcePort, targetPort);
+      if (suffix === "M-M" && isAlwaysMaleToMale(connector)) return cable;
       return suffix ? `${cable} ${suffix}` : cable;
     }
   }
@@ -158,4 +160,26 @@ function sameGenderSuffix(sourcePort: Port | undefined, targetPort: Port | undef
   if (!srcG || !tgtG || srcG !== tgtG) return undefined;
   // Cable ends are opposite gender to the ports they plug into.
   return srcG === "male" ? "F-F" : "M-M";
+}
+
+/** Cable prices are saved under the cable's name. Files from before "M-M" was dropped from
+ *  cables that are always male to male have them under the old name ("Cat6 M-M"): move them
+ *  to the name the reports use now. A price already under the new name wins. */
+export function renameCableCosts(
+  costs: Record<string, number>,
+  customConnectors: readonly { cable?: string; gender?: string }[] = [],
+): Record<string, number> {
+  const names = new Set<string>();
+  for (const id of builtinConnectors()) if (isAlwaysMaleToMale(id)) names.add(connectorCable(id));
+  for (const c of customConnectors) if (c.cable && c.gender === "female") names.add(c.cable);
+
+  let next = costs;
+  for (const [key, cost] of Object.entries(costs)) {
+    const [name, ...rest] = key.split("|");
+    if (!name.endsWith(" M-M") || !names.has(name.slice(0, -4))) continue;
+    const { [key]: _old, ...others } = next;
+    const renamed = [name.slice(0, -4), ...rest].join("|");
+    next = { ...others, [renamed]: others[renamed] ?? cost };
+  }
+  return next;
 }

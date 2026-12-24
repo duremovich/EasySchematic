@@ -14,6 +14,7 @@ import { createDefaultLayout } from "./titleBlockLayout";
 import { defaultStubPlacement } from "./stubPlacement";
 import { getPortAbsolutePositions } from "./snapUtils";
 import { adoptLegacyStrokeWidth } from "./lineWidth";
+import { renameCableCosts } from "./cableTypes";
 import type { SchematicNode } from "./types";
 import { defaultConnector } from "./typeRegistry";
 
@@ -1003,6 +1004,13 @@ export function migrateSchematic(data: any): any {
     const edges = data.edges.map(adoptLegacyStrokeWidth);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely-typed migration edge
     if (edges.some((e: any, i: number) => e !== data.edges[i])) data = { ...data, edges };
+  }
+
+  // Version-independent: cable prices follow the cable names (see renameCableCosts).
+  if (data.cableCosts && typeof data.cableCosts === "object") {
+    const connectors = Array.isArray(data.customTypes?.connectors) ? data.customTypes.connectors : [];
+    const cableCosts = renameCableCosts(data.cableCosts, connectors);
+    if (cableCosts !== data.cableCosts) data = { ...data, cableCosts };
   }
 
   // Version-independent invariant: `selected` is transient UI state. Saves now
