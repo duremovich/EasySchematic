@@ -73,7 +73,8 @@ export default function ConnectionsPage() {
       </p>
       <ul>
         <li><strong>Right-click</strong> a connection and choose <strong>Add Handle</strong> — a handle appears where you clicked</li>
-        <li><strong>Click</strong> the connection to select it, then <strong>drag</strong> a handle to reshape the run (handles snap to the grid)</li>
+        <li><strong>Click</strong> the connection to select it, then <strong>drag</strong> a handle to reshape the run (handles snap to the grid; the other handles on
+          that run stay visible in grey, and you can drag them directly)</li>
         <li>Handles are saved with the schematic and stay in place when you move a device or room on its own</li>
         <li>Right-click <strong>near a handle</strong> and choose <strong>Remove Handle</strong> to delete it</li>
         <li>Right-click and choose <strong>Reset Route</strong> to drop all handles and return to auto-routing</li>

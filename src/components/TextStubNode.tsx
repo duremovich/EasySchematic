@@ -66,7 +66,7 @@ function TextStubNodeComponent({ id, data, selected }: NodeProps<TextStubNodeTyp
     const myAbs = absolutePos(self, nodeMap);
     const w = (self?.measured?.width as number | undefined) ?? 0;
     const h = (self?.measured?.height as number | undefined) ?? STUB_H_EST;
-    return `${port.x - myAbs.x}\0${port.y - myAbs.y}\0${w}\0${h}\0${port.side}`;
+    return `${port.x - myAbs.x}\0${port.y - myAbs.y}\0${w}\0${h}`;
   });
 
   // One-shot auto-placement: align the box with the port row once React Flow has measured
@@ -163,15 +163,14 @@ function TextStubNodeComponent({ id, data, selected }: NodeProps<TextStubNodeTyp
   // Parse the live geometry for the leader line.
   let leaderPts: string | null = null;
   if (geomStr) {
-    const [px, py, w, h, side] = geomStr.split("\0");
+    const [px, py, w, h] = geomStr.split("\0");
     const boxW = Number(w) || 0;
     const boxH = Number(h) || STUB_H_EST;
     const pts = textStubLeaderPoints(
       { width: boxW, height: boxH },
       { x: Number(px), y: Number(py) },
-      side as "l" | "r",
     );
-    leaderPts = pointsToSvg(pts);
+    leaderPts = pts.length > 1 ? pointsToSvg(pts) : null;
   }
 
   const displayText = data.text || TEXT_STUB_PLACEHOLDER;

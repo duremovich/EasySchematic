@@ -46,21 +46,23 @@ export function textStubBoxPosition(
 
 /**
  * Orthogonal leader-line points in the box's LOCAL coordinate space (box top-left = 0,0),
- * running from the box's device-facing edge to the anchor port. When the box is aligned
- * with the port row this collapses to a single horizontal segment; after a vertical drag
- * it becomes an L (horizontal to the port's X, then vertical to the port). `portLocal` is
- * the port position relative to the box's top-left.
+ * running from the box to the anchor port. It leaves from the edge the port is beyond, so it
+ * never runs through the box's own text: the left or right edge, then level with the box to
+ * the port's X and vertically to the port, or straight up or down when the port is above or
+ * below the box. Empty when the box covers the port. `portLocal` is the port position
+ * relative to the box's top-left.
  */
 export function textStubLeaderPoints(
   box: { width: number; height: number },
   portLocal: Pt,
-  side: "l" | "r",
 ): Pt[] {
+  const { x, y } = portLocal;
+  if (x > 0 && x < box.width) {
+    if (y >= 0 && y <= box.height) return [];
+    return [{ x, y: y < 0 ? 0 : box.height }, { x, y }];
+  }
   const connectY = box.height / 2;
-  const start: Pt = { x: side === "l" ? 0 : box.width, y: connectY };
-  const elbow: Pt = { x: portLocal.x, y: connectY };
-  const end: Pt = { x: portLocal.x, y: portLocal.y };
-  const pts = [start, elbow, end];
+  const pts = [{ x: x <= 0 ? 0 : box.width, y: connectY }, { x, y: connectY }, { x, y }];
   // Drop consecutive duplicates (aligned port → straight line, no zero-length elbow).
   return pts.filter((p, i) => i === 0 || p.x !== pts[i - 1].x || p.y !== pts[i - 1].y);
 }

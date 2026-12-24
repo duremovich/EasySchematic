@@ -92,7 +92,7 @@ export default function PrintingPage() {
         Right-click a room and choose <strong>Export Room as PDF</strong> to get that room on a single page,
         with any rooms inside it. The paper size, orientation, title block and signal key come from Print
         View, and the room is scaled to fit the page. Devices in other rooms are left out,
-        so a cable that leaves the room simply ends.
+        and each cable that leaves the room is labelled with the device and room it goes to.
       </p>
     </>
   );

@@ -12,6 +12,19 @@ export function waypointNodeId(edgeId: string, index: number): string {
   return `${WP_PREFIX}${edgeId}-${index}`;
 }
 
+let handleScan: { nodes: readonly SchematicNode[]; lines: ReadonlySet<string> } | undefined;
+
+/** The lines (connections and bundle trunks) with a selected handle. Every handle on the
+ *  canvas asks on every store change, so one scan is shared until the nodes change. */
+export function linesWithSelectedHandle(nodes: readonly SchematicNode[]): ReadonlySet<string> {
+  if (handleScan?.nodes !== nodes) {
+    const lines = new Set<string>();
+    for (const n of nodes) if (n.type === "waypoint" && n.selected) lines.add(n.data.edgeId);
+    handleScan = { nodes, lines };
+  }
+  return handleScan.lines;
+}
+
 /**
  * Reconcile waypoint nodes against the canonical `edge.data.manualWaypoints`
  * arrays. Spawns missing nodes, removes orphans, repositions where mismatched.

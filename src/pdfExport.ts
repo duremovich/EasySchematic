@@ -353,6 +353,8 @@ export interface PdfCrossingLabel {
   color: string;
   /** Sheet the connection carries on to (1-indexed, 0 when it lands off every page) */
   pageNum: number;
+  /** Set where the label isn't on a page edge: only labels sharing it shift apart. */
+  row?: string;
 }
 
 /** Which sheet (1-indexed) a canvas point falls on, or 0 for none. */
@@ -510,7 +512,7 @@ export function computePdfCrossingLabels(
 
 function drawCrossingLabels(
   doc: jsPDF,
-  labels: PdfCrossingLabel[],
+  labels: readonly PdfCrossingLabel[],
   titleBlockBand: TitleBlockBand | null,
   pageWIn: number,
   pageHIn: number,
@@ -552,6 +554,7 @@ function drawCrossingLabels(
       // draw time and does not change how long the text run is.
       width: doc.getTextWidth(texts[i]) + pad * 2,
       height: boxH,
+      sheet: l.row,
       limit: pillIsRotated(l.anchor) ? acrossSheet : downSheet,
     })),
     bands,
@@ -692,6 +695,8 @@ export interface PartialSheet {
   edgeIds: ReadonlySet<string>;
   /** Paths to draw instead of the canvas's own, by connection id. */
   paths: ReadonlyMap<string, string>;
+  /** Where its cables go on to. */
+  labels: readonly PdfCrossingLabel[];
   /** Added to the file name. */
   name: string;
 }
@@ -903,7 +908,7 @@ export async function exportPdf(
 
         // Draw crossing labels
         const storeState = useSchematicStore.getState();
-        const pdfLabels = computePdfCrossingLabels(
+        const pdfLabels = sheet ? sheet.labels : computePdfCrossingLabels(
           page, pages, storeState.routedEdges, storeState.edges, storeState.nodes, scale,
         );
         drawCrossingLabels(

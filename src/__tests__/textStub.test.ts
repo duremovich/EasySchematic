@@ -40,7 +40,7 @@ describe("textStubLeaderPoints", () => {
   const box = { width: 80, height: 14 };
 
   it("collapses to a single horizontal segment when the port is aligned (left-facing)", () => {
-    const pts = textStubLeaderPoints(box, { x: -STUB_GAP, y: 7 }, "l");
+    const pts = textStubLeaderPoints(box, { x: -STUB_GAP, y: 7 });
     expect(pts).toEqual([
       { x: 0, y: 7 },
       { x: -STUB_GAP, y: 7 },
@@ -48,7 +48,7 @@ describe("textStubLeaderPoints", () => {
   });
 
   it("collapses to a single horizontal segment when the port is aligned (right-facing)", () => {
-    const pts = textStubLeaderPoints(box, { x: 144, y: 7 }, "r");
+    const pts = textStubLeaderPoints(box, { x: 144, y: 7 });
     expect(pts).toEqual([
       { x: 80, y: 7 },
       { x: 144, y: 7 },
@@ -56,7 +56,7 @@ describe("textStubLeaderPoints", () => {
   });
 
   it("makes an L (horizontal then vertical) when the port sits off the box row", () => {
-    const pts = textStubLeaderPoints(box, { x: -STUB_GAP, y: 24 }, "l");
+    const pts = textStubLeaderPoints(box, { x: -STUB_GAP, y: 24 });
     expect(pts).toEqual([
       { x: 0, y: 7 },
       { x: -STUB_GAP, y: 7 },
@@ -65,8 +65,26 @@ describe("textStubLeaderPoints", () => {
   });
 
   it("starts at the box's right edge for a right-facing stub", () => {
-    const pts = textStubLeaderPoints(box, { x: 100, y: 30 }, "r");
+    const pts = textStubLeaderPoints(box, { x: 100, y: 30 });
     expect(pts[0]).toEqual({ x: 80, y: 7 });
+  });
+});
+
+describe("a text stub parked on the far side of its port", () => {
+  const box = { width: 80, height: 14 };
+
+  it("leaves from the side the port is on, not through its own text", () => {
+    expect(textStubLeaderPoints(box, { x: 200, y: 30 })).toEqual([{ x: 80, y: 7 }, { x: 200, y: 7 }, { x: 200, y: 30 }]);
+    expect(textStubLeaderPoints(box, { x: -120, y: 30 })[0]).toEqual({ x: 0, y: 7 });
+  });
+
+  it("goes straight up or down to a port above or below it", () => {
+    expect(textStubLeaderPoints(box, { x: 40, y: -50 })).toEqual([{ x: 40, y: 0 }, { x: 40, y: -50 }]);
+    expect(textStubLeaderPoints(box, { x: 40, y: 60 })).toEqual([{ x: 40, y: 14 }, { x: 40, y: 60 }]);
+  });
+
+  it("draws nothing when it covers the port", () => {
+    expect(textStubLeaderPoints(box, { x: 40, y: 7 })).toEqual([]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { syncEdgesFromWaypointNodes } from "../waypointSync";
+import { linesWithSelectedHandle, syncEdgesFromWaypointNodes } from "../waypointSync";
 import type { ConnectionEdge, SchematicNode } from "../types";
 
 const edge = (id: string, manual?: { x: number; y: number }[]): ConnectionEdge =>
@@ -84,5 +84,15 @@ describe("syncEdgesFromWaypointNodes", () => {
       { x: 100, y: 100 },
       { x: 200, y: 100 },
     ]);
+  });
+});
+
+describe("linesWithSelectedHandle", () => {
+  const handle = (edgeId: string, index: number, selected = false) =>
+    ({ id: `wp-${edgeId}-${index}`, type: "waypoint", position: { x: 0, y: 0 }, data: { edgeId, index }, selected }) as unknown as SchematicNode;
+
+  it("names the line whose handle is picked, so its other handles stay visible, and forgets it after", () => {
+    expect([...linesWithSelectedHandle([handle("a", 0, true), handle("a", 1), handle("b", 0)])]).toEqual(["a"]);
+    expect(linesWithSelectedHandle([handle("a", 0), handle("a", 1)]).size).toBe(0);
   });
 });

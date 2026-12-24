@@ -6,8 +6,13 @@ import type { ReactFlowInstance } from "@xyflow/react";
 import { collectColorKeyEntries } from "./colorKeyLayout";
 import { captureBounds, unionRects, type FlowRect } from "./exportUtils";
 import { segmentsCross, type RoutedEdge } from "./edgeRouter";
+import { hopHiddenAdapters } from "./adapterVisibility";
+import type { PillAnchor } from "./continuationPill";
+import { buildCrossingLabelInfo, crossingLabelText } from "./crossingLabels";
+import { transformLabelNow } from "./labelCaseUtils";
+import { signalColor } from "./typeRegistry";
 import { waypointsToSvgPathWithHops } from "./pathfinding";
-import { colorKeyGeometryIn, exportPdf } from "./pdfExport";
+import { colorKeyGeometryIn, exportPdf, type PdfCrossingLabel } from "./pdfExport";
 import { getPaperSize, PAGE_MARGIN_IN, printTitleBlockHeightIn, type Orientation, type PaperSize } from "./printConfig";
 import type { PageRect } from "./printPageGrid";
 import { getAbsolutePosition, useSchematicStore } from "./store";
@@ -155,9 +160,115 @@ export function redrawJumps(
   return paths;
 }
 
+/** A cable that goes on to a device the room's sheet leaves out. */
+export interface RoomExit {
+  /** Its line, starting at the end in the room. */
+  points: readonly { x: number; y: number }[];
+  /** The device at the other end, and that device's room. */
+  text: string;
+  color: string;
+}
+
+export function collectRoomExits(
+  contents: RoomContents,
+  routes: Readonly<Record<string, RoutedEdge>>,
+  nodes: readonly SchematicNode[],
+  edges: readonly ConnectionEdge[],
+  hiddenAdapterIds: ReadonlySet<string>,
+  names: ReturnType<typeof buildCrossingLabelInfo>,
+  colors?: Readonly<Partial<Record<string, string>>>,
+): RoomExit[] {
+  const exits: RoomExit[] = [];
+  for (const e of edges) {
+    const points = routes[e.id]?.waypoints;
+    if (!contents.edgeIds.has(e.id) || !points || points.length < 2) continue;
+    const end = (nodeId: string) => hopHiddenAdapters({ nodeId, handleId: null }, e.id, nodes, edges, hiddenAdapterIds).nodeId;
+    const [source, target] = [end(e.source), end(e.target)];
+    const sourceIn = contents.nodeIds.has(source);
+    if (sourceIn === contents.nodeIds.has(target)) continue;
+    const far = names.get(sourceIn ? target : source);
+    if (!far) continue;
+    const signal = e.data?.signalType ?? "custom";
+    exits.push({
+      points: sourceIn ? points : [...points].reverse(),
+      text: crossingLabelText(far),
+      color: colors?.[signal] ?? signalColor(signal),
+    });
+  }
+  return exits;
+}
+
+/** Where a line starting inside `area` first leaves it, or its far end if it never does. */
+export function exitPoint(
+  points: RoomExit["points"],
+  area: FlowRect,
+): { x: number; y: number; toward: "left" | "right" | "up" | "down"; leaves: boolean } {
+  const right = area.x + area.width;
+  const bottom = area.y + area.height;
+  let toward: "left" | "right" | "up" | "down" = "right";
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    if (a.x === b.x && a.y === b.y) continue;
+    toward = a.y === b.y ? (b.x > a.x ? "right" : "left") : b.y > a.y ? "down" : "up";
+    if (b.x > right) return { x: right, y: a.y, toward, leaves: true };
+    if (b.x < area.x) return { x: area.x, y: a.y, toward, leaves: true };
+    if (b.y > bottom) return { x: a.x, y: bottom, toward, leaves: true };
+    if (b.y < area.y) return { x: a.x, y: area.y, toward, leaves: true };
+  }
+  return { ...points[points.length - 1], toward, leaves: false };
+}
+
+/** Rough printed length of a label. */
+const labelLengthIn = (text: string) => text.length * 0.048 + 0.1;
+/** Moves a label off its own cable and clear of the cable ID there. */
+const LABEL_STEP_IN = 0.2;
+const OPPOSITE = { left: "right", right: "left", up: "down", down: "up" } as const;
+/** Same distance in from the drawing border as the labels between print pages. */
+const LABEL_INSET_IN = PAGE_MARGIN_IN * 0.15;
+
+/** The "continues to" labels: at the edge of the paper where the cable runs off it, or at the
+ *  end of its line where the device it goes to would have been. Cables bundled into one line
+ *  on their way to the same device share a label. */
+export function roomExitLabels(exits: readonly RoomExit[], page: PageRect, scale: number): PdfCrossingLabel[] {
+  const inset = (LABEL_INSET_IN * DPI) / scale;
+  const area = {
+    x: page.contentX + inset,
+    y: page.contentY + inset,
+    width: page.contentW - 2 * inset,
+    // contentH stops at the title block, but the drawing carries on beside it.
+    height: page.heightPx - (2 * PAGE_MARGIN_IN * DPI) / scale - 2 * inset,
+  };
+  const inches = (px: number) => PAGE_MARGIN_IN + (px * scale) / DPI;
+  const labels = exits.map(({ points, text, color }) => {
+    const at = exitPoint(points, area);
+    const flat = at.toward === "left" || at.toward === "right";
+    const along = flat ? at.x : at.y;
+    // Past the end of the line, unless the paper stops first: then back along it, to one side.
+    const space = at.toward === "right" ? area.x + area.width - at.x
+      : at.toward === "left" ? at.x - area.x
+      : at.toward === "down" ? area.y + area.height - at.y
+      : at.y - area.y;
+    const short = !at.leaves && (space * scale) / DPI < labelLengthIn(text);
+    const anchor: PillAnchor = at.leaves || short ? OPPOSITE[at.toward] : at.toward;
+    return {
+      x: inches(at.x - page.contentX) + (short && !flat ? LABEL_STEP_IN : 0),
+      y: inches(at.y - page.contentY) + (short && flat ? LABEL_STEP_IN : 0),
+      text, color, anchor, pageNum: 0,
+      ...(at.leaves ? {} : { row: `end:${Math.round(along)}` }),
+    };
+  });
+  const seen = new Set<string>();
+  return labels.filter((l) => {
+    const key = `${l.text}|${l.color}|${l.x.toFixed(3)}|${l.y.toFixed(3)}`;
+    return !seen.has(key) && !!seen.add(key);
+  });
+}
+
 export interface RoomPageOptions {
   paperSize: PaperSize;
   orientation: Orientation;
+  /** Space, in inches, for labels beside the room and above and below it. */
+  labelSpaceIn?: { x: number; y: number };
   /** 0 when the title block is hidden. */
   titleBlockHeightIn: number;
   /** The signal key's size and corner when it is on, so it doesn't land on the room. */
@@ -168,7 +279,7 @@ export interface RoomPageOptions {
  *  centred on the sheet as far as the title block and signal key allow. Null when the paper
  *  has no room left for a drawing. */
 export function fitRoomPage(bounds: FlowRect, options: RoomPageOptions): { page: PageRect; scale: number } | null {
-  const { paperSize, orientation, titleBlockHeightIn, colorKey } = options;
+  const { paperSize, orientation, titleBlockHeightIn, colorKey, labelSpaceIn } = options;
   const long = Math.max(paperSize.widthIn, paperSize.heightIn);
   const short = Math.min(paperSize.widthIn, paperSize.heightIn);
   const pageW = orientation === "landscape" ? long : short;
@@ -194,10 +305,12 @@ export function fitRoomPage(bounds: FlowRect, options: RoomPageOptions): { page:
     const w = a.right - a.left;
     const h = a.bottom - a.top;
     const pad = Math.min(ROOM_PAD_IN, w * 0.05, h * 0.05);
-    const scale = Math.min(MAX_SCALE, Math.min((w - 2 * pad) / bounds.width, (h - 2 * pad) / bounds.height) * DPI);
+    const padX = Math.max(pad, Math.min(labelSpaceIn?.x ?? 0, w * 0.2));
+    const padY = Math.max(pad, Math.min(labelSpaceIn?.y ?? 0, h * 0.2));
+    const scale = Math.min(MAX_SCALE, Math.min((w - 2 * padX) / bounds.width, (h - 2 * padY) / bounds.height) * DPI);
     if (scale > 0 && (!best || scale > best.scale)) {
-      const halfW = (bounds.width * scale) / DPI / 2 + pad;
-      const halfH = (bounds.height * scale) / DPI / 2 + pad;
+      const halfW = (bounds.width * scale) / DPI / 2 + padX;
+      const halfH = (bounds.height * scale) / DPI / 2 + padY;
       best = {
         scale,
         centerX: Math.max(a.left + halfW, Math.min(a.right - halfW, drawW / 2)),
@@ -244,6 +357,18 @@ export async function exportRoomPdf(rfInstance: ReactFlowInstance, roomId: strin
   }
   const bounds = unionRects(captureBounds(rfInstance, rfInstance.getNodes().filter((n) => nodeIds.has(n.id))), runs);
 
+  const exits = collectRoomExits(
+    { nodeIds, edgeIds }, state.routedEdges, state.nodes, state.edges, state.hiddenAdapterNodeIds,
+    buildCrossingLabelInfo(state.nodes, state.edges, transformLabelNow, state.hiddenAdapterNodeIds, state.printContinuationName),
+    state.signalColors,
+  );
+  const labelSpaceIn = { x: 0, y: 0 };
+  for (const { points, text } of exits) {
+    const { toward } = exitPoint(points, bounds);
+    const axis = toward === "left" || toward === "right" ? "x" : "y";
+    labelSpaceIn[axis] = Math.max(labelSpaceIn[axis], labelLengthIn(text));
+  }
+
   const paperSize = getPaperSize(state.printPaperId, state.printCustomWidthIn, state.printCustomHeightIn);
   const keyEntries = state.colorKeyEnabled
     ? collectColorKeyEntries(state.edges.filter((e) => edgeIds.has(e.id)), state.signalColors, state.signalLineStyles, state.colorKeyOverrides)
@@ -251,6 +376,7 @@ export async function exportRoomPdf(rfInstance: ReactFlowInstance, roomId: strin
   const fit = fitRoomPage(bounds, {
     paperSize,
     orientation: state.printOrientation,
+    labelSpaceIn,
     titleBlockHeightIn: printTitleBlockHeightIn(state.titleBlockLayout, state.printTitleBlockEnabled),
     colorKey: keyEntries.length > 0
       ? { ...colorKeyGeometryIn(keyEntries, state.colorKeyColumns), corner: state.colorKeyCorner }
@@ -268,6 +394,7 @@ export async function exportRoomPdf(rfInstance: ReactFlowInstance, roomId: strin
       nodeIds,
       edgeIds,
       paths: state.showLineJumps ? redrawJumps(state.routedEdges, edgeIds) : new Map(),
+      labels: roomExitLabels(exits, fit.page, fit.scale),
       name: (room.data as RoomData).label,
     },
   );

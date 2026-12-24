@@ -14,6 +14,7 @@ import { useSchematicStore } from "../store";
 export const FIXTURE_PARAM = "fixture";
 export const FIXTURE_VALUE = "test";
 export const STRESS_FIXTURE_VALUE = "stress";
+export const COMPLEX_FIXTURE_VALUE = "complex";
 
 /** Name the fixture carries, used to recognise it as already loaded. */
 const FIXTURE_NAME = "EasySchematic Test Fixture";
@@ -30,9 +31,9 @@ const FIXTURE_NAME = "EasySchematic Test Fixture";
 function confirmOverwrite(): boolean {
   const state = useSchematicStore.getState();
   const hasContent = state.nodes.some((n) => n.type === "device");
-  // Literal instead of importing STRESS_FIXTURE_NAME: stress.ts stays a dynamic
-  // import so the generator never rides in the initial bundle.
-  const isFixture = state.schematicName === FIXTURE_NAME || state.schematicName === "EasySchematic Stress Fixture";
+  // Literals instead of importing the names: the generators stay dynamic imports so
+  // they never ride in the initial bundle.
+  const isFixture = [FIXTURE_NAME, "EasySchematic Stress Fixture", "EasySchematic Complex Fixture"].includes(state.schematicName);
   if (!hasContent || state.isDemo || isFixture) return true;
   return window.confirm(
     "Load the test schematic?\n\n" +
@@ -69,6 +70,15 @@ export async function loadStressSchematic(): Promise<boolean> {
   return true;
 }
 
+/** Replace the current schematic with the generated complex fixture: rooms, addresses,
+ *  bundles, handles and text stubs together (`?fixture=complex`). */
+export async function loadComplexSchematic(): Promise<boolean> {
+  if (!confirmOverwrite()) return false;
+  const { buildComplexSchematic } = await import("./complex");
+  useSchematicStore.getState().importFromJSON(buildComplexSchematic());
+  return true;
+}
+
 /**
  * Seed the fixture when the URL asks for it, then strip the flag so a reload
  * (or a share of the address bar) doesn't silently wipe the user's work again.
@@ -79,9 +89,12 @@ export async function loadStressSchematic(): Promise<boolean> {
 export function loadTestSchematicFromUrl(): void {
   const params = new URLSearchParams(window.location.search);
   const value = params.get(FIXTURE_PARAM);
-  if (value !== FIXTURE_VALUE && value !== STRESS_FIXTURE_VALUE) return;
+  const load = value === FIXTURE_VALUE ? loadTestSchematic
+    : value === STRESS_FIXTURE_VALUE ? loadStressSchematic
+    : value === COMPLEX_FIXTURE_VALUE ? loadComplexSchematic : null;
+  if (!load) return;
   params.delete(FIXTURE_PARAM);
   const query = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (query ? `?${query}` : ""));
-  void (value === STRESS_FIXTURE_VALUE ? loadStressSchematic() : loadTestSchematic());
+  void load();
 }

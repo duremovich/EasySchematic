@@ -1,6 +1,6 @@
 /** "Export Room as PDF" (#498): what goes on the sheet, and how it is framed. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectRoomContents, exportRoomPdf, fitRoomPage, redrawJumps, runStaysInside } from "../roomExport";
+import { collectRoomContents, collectRoomExits, exitPoint, exportRoomPdf, fitRoomPage, redrawJumps, roomExitLabels, runStaysInside } from "../roomExport";
 import { exportPdf, sheetFilter, type PartialSheet } from "../pdfExport";
 import { usePortAddressPlan } from "../portAddressStore";
 import { useSchematicStore } from "../store";
@@ -152,6 +152,63 @@ describe("fitRoomPage", () => {
 
   it("gives up on paper with no space for a drawing", () => {
     expect(fitRoomPage(bounds, { ...base, paperSize: getPaperSize("custom", 1, 1) })).toBeNull();
+  });
+});
+
+describe("labels for where cables go next", () => {
+  const line = (...pts: number[][]) => ({ waypoints: pts.map(([x, y]) => ({ x, y })) }) as unknown as RoutedEdge;
+  const names = new Map([["a", { label: "Amp" }], ["b", { label: "Desk" }], ["x", { label: "Screen", room: "Stage" }]]);
+  const edges = [edge("a-b", "a", "b"), edge("a-x", "a", "x"), edge("x-b", "x", "b"), edge("in", "x", "ad"), edge("out", "ad", "b")];
+  const routes = { "a-b": line([0, 0], [50, 0]), "a-x": line([0, 0], [900, 0]), "x-b": line([900, 40], [50, 40]), in: line([900, 80], [50, 80]) };
+  const exits = collectRoomExits({ nodeIds: new Set(["a", "b"]), edgeIds: new Set(edges.map((e) => e.id)) }, routes, [], edges, new Set(["ad"]), names);
+
+  it("names the far device and room once per cable, whichever way the cable was drawn", () => {
+    expect(exits.map((e) => e.text)).toEqual(["Screen (Stage)", "Screen (Stage)"]);
+    expect(exits.map((e) => e.points[0].x)).toEqual([0, 50]);
+  });
+
+  it("follows a run through a hidden adapter to its real ends", () => {
+    const nodes = ["a", "b", "x", "ad"].map((id) => at(id, "device", [0, 0, 1, 1]));
+    const got = collectRoomExits({ nodeIds: new Set(["b"]), edgeIds: new Set(["in", "out"]) }, routes, nodes, edges, new Set(["ad"]), names);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ text: "Screen (Stage)", points: [{ x: 50 }, { x: 900 }] });
+  });
+
+  const area = { x: -10, y: -10, width: 100, height: 100 };
+  it.each([
+    [[[0, 0], [500, 0]], { x: 90, y: 0, toward: "right", leaves: true }],
+    [[[0, 0], [0, 50], [-500, 50]], { x: -10, y: 50, toward: "left", leaves: true }],
+    [[[0, 0], [20, 0], [20, 500]], { x: 20, y: 90, toward: "down", leaves: true }],
+    [[[0, 0], [0, -500], [40, -500]], { x: 0, y: -10, toward: "up", leaves: true }],
+    [[[0, 0], [60, 0]], { x: 60, y: 0, toward: "right", leaves: false }],
+  ])("finds where %j leaves the paper", (pts, want) => {
+    expect(exitPoint(pts.map(([x, y]) => ({ x, y })), area)).toEqual(want);
+  });
+
+  it("puts the label just inside the paper, or past the end of a cable that stops short", () => {
+    const { page, scale } = fitRoomPage({ x: 0, y: 0, width: 400, height: 300 }, { paperSize: getPaperSize("letter"), orientation: "landscape", titleBlockHeightIn: 1 })!;
+    const make = (x: number) => roomExitLabels([{ points: [{ x: 10, y: 10 }, { x, y: 10 }], text: "Screen", color: "#000" }], page, scale)[0];
+    expect(make(9000)).toMatchObject({ anchor: "left", text: "Screen", pageNum: 0 });
+    expect(make(9000).x).toBeLessThan(11 - PAGE_MARGIN_IN);
+    expect(make(9000).x).toBeGreaterThan(11 - 2 * PAGE_MARGIN_IN);
+    expect(make(9000).row).toBeUndefined();
+    expect(make(410)).toMatchObject({ anchor: "right", row: "end:410" });
+    // No paper left past the end of the cable: back along it, a little below.
+    const edgeOfPaper = page.contentX + page.contentW - 20;
+    expect(make(edgeOfPaper)).toMatchObject({ anchor: "left" });
+    expect(make(edgeOfPaper).y).toBeGreaterThan(make(410).y);
+  });
+
+  it("labels a bundle once per device it goes to", () => {
+    const { page, scale } = fitRoomPage({ x: 0, y: 0, width: 400, height: 300 }, { paperSize: getPaperSize("letter"), orientation: "landscape", titleBlockHeightIn: 1 })!;
+    const to = (text: string, y = 10) => ({ points: [{ x: 10, y }, { x: 9000, y }], text, color: "#000" });
+    expect(roomExitLabels([to("Router"), to("Router"), to("Switch"), to("Router", 40)], page, scale).map((l) => l.text)).toEqual(["Router", "Switch", "Router"]);
+  });
+
+  it("leaves space beside the room for long names", () => {
+    const base = { paperSize: getPaperSize("letter"), orientation: "landscape" as const, titleBlockHeightIn: 1 };
+    const wide = { x: 0, y: 0, width: 3000, height: 300 };
+    expect(fitRoomPage(wide, { ...base, labelSpaceIn: { x: 1.5, y: 0 } })!.scale).toBeLessThan(fitRoomPage(wide, base)!.scale);
   });
 });
 
