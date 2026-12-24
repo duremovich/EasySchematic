@@ -189,6 +189,11 @@ export function panelFaces(panel: Pick<DeviceData, "patchFlipped"> | undefined):
   return panel?.patchFlipped ? { in: "front", out: "rear" } : { in: "rear", out: "front" };
 }
 
+/** The connector on one face of a jack. */
+export function jackFaceConnector(port: Port, face: PanelFace): ConnectorType | undefined {
+  return (face === "rear" ? port.rearConnectorType : port.frontConnectorType) ?? port.connectorType;
+}
+
 /** Panel-side point. `side` picks the face, and so the connector, reported for cable
  *  typing: a segment ARRIVING at a panel lands on its "in" face; a segment LEAVING it
  *  departs from its "out" face. */
@@ -205,7 +210,7 @@ function panelPoint(
   const face = panelFaces(data)[side];
   const faced: Port = {
     ...port,
-    connectorType: (face === "rear" ? port.rearConnectorType : port.frontConnectorType) ?? port.connectorType,
+    connectorType: jackFaceConnector(port, face),
     gender: (face === "rear" ? port.rearGender : port.frontGender) ?? port.gender,
   };
   return {
@@ -288,6 +293,45 @@ export function withSegmentOverride(
   if (!merged.cableLength?.trim()) delete merged.cableLength;
   segs[segIndex] = merged;
   return segs;
+}
+
+/**
+ * A connection whose hops through one panel follow its jacks to new ones, for a device swap.
+ * `movedJacks` maps old jack → new; an old jack missing from it has nowhere to go, so that hop
+ * goes. The two cables either side of a lost hop become one and lose their label and length;
+ * every other cable of the run keeps its own.
+ */
+export function movePanelHops(
+  edge: ConnectionEdge,
+  panelNodeId: string,
+  oldPortIds: ReadonlySet<string>,
+  movedJacks: ReadonlyMap<string, string>,
+): { edge: ConnectionEdge; kept: number; lost: number } {
+  const hops: PatchHop[] = [];
+  const segments = [...(edge.data?.patchSegments ?? [])];
+  let kept = 0;
+  let lost = 0;
+  for (const hop of edge.data?.patchHops ?? []) {
+    if (hop.panelNodeId !== panelNodeId || !oldPortIds.has(hop.portId)) {
+      hops.push(hop);
+      continue;
+    }
+    const portId = movedJacks.get(hop.portId);
+    if (portId) {
+      kept++;
+      hops.push({ ...hop, portId });
+    } else {
+      lost++;
+      if (segments.length > hops.length) segments.splice(hops.length, 2, {});
+    }
+  }
+  if (kept + lost === 0) return { edge, kept, lost };
+  const data = { ...edge.data! };
+  delete data.patchHops;
+  delete data.patchSegments;
+  if (hops.length) data.patchHops = hops;
+  if (hops.length && segments.some((s) => s && Object.keys(s).length > 0)) data.patchSegments = segments;
+  return { edge: { ...edge, data }, kept, lost };
 }
 
 export interface HopConnectorMismatch {

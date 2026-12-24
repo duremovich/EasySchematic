@@ -5,9 +5,12 @@ import type {
   DeviceTemplate,
   Port,
   PortDirection,
+  SchematicNode,
   SignalType,
   SlotDefinition,
 } from "./types";
+import { areConnectorsCompatible } from "./connectorTypes";
+import { isPatchPoint, jackFaceConnector, panelFaces, resolvableHops, segmentsForEdge } from "./patchCircuits";
 import { getCardsByFamily, getTemplateById } from "./templateApi";
 import { applySlotOverride, dropBakedCardPorts, splitSlotOverrides } from "./slotDefinitions";
 
@@ -46,6 +49,44 @@ export interface PortMapping {
   matchSource: MatchSource;
 }
 
+/** What one patched cable meets on its other end, for checking a new jack still mates. */
+interface PatchNeighbor {
+  side: "in" | "out";
+  connector: ConnectorType | undefined;
+  /** "Console Out 1" */
+  label: string;
+  /** Set when the other end is another jack of the panel being swapped. */
+  samePanelPortId?: string;
+  /** It already didn't mate before the swap, so the swap isn't what breaks it. */
+  misfitBefore: boolean;
+}
+
+export type PatchLoss =
+  | { kind: "notPanel" }
+  | { kind: "noJack" }
+  | { kind: "taken" }
+  | { kind: "misfit"; panelConnector: ConnectorType; otherConnector: ConnectorType; otherLabel: string };
+
+/** A patched jack of the old panel (edge.data.patchHops) and the jack its patch moves to. */
+export interface PatchMapping {
+  oldPort: Port;
+  /** Place on the old panel, from 1, as the Patch Bay numbers its jacks. */
+  position: number;
+  /** See numberJacks. */
+  jackNumber: number | null;
+  numbersRepeat: boolean;
+  numbersInOrder: boolean;
+  labelIsUnique: boolean;
+  oldTemplateId: string | undefined;
+  edges: ConnectionEdge[];
+  neighbors: PatchNeighbor[];
+  newPortRef: NewPortRef | null;       // null = the patch is lost
+  newPortPreview: Port | null;
+  matchSource: "template" | "label" | "number" | "position" | "manual" | "none";
+  /** Why the patch is lost; null when it is kept, or when the user chose to drop it. */
+  loss: PatchLoss | null;
+}
+
 export interface AutoInstalledCard {
   slotId: string;                      // new-template slot id (full path for nested)
   slotLabel: string;
@@ -71,6 +112,10 @@ export interface SwapPlan {
   /** Extra templates the planner is allowed to consult (e.g. customTemplates). */
   customTemplates: DeviceTemplate[];
   mappings: PortMapping[];
+  /** Patches made on the Patch Bay through this panel, one per jack. */
+  patches: PatchMapping[];
+  /** The old panel is flipped, and the new device will be too if it is a patch point. */
+  patchFlipped: boolean;
   /** Cards installed in the new device — carry-overs and auto-installs together. */
   installedCards: AutoInstalledCard[];
   /** Old-device installed cards that couldn't be carried over. */
@@ -225,6 +270,14 @@ interface HandleEntry {
   oldHandleSuffix: HandleSuffix;
   oldEndpoint: "source" | "target";
   edges: ConnectionEdge[];
+  /** Which of the panel's jacks with this label it is, from 0 (two banks both labelled 1–12). */
+  labelIndex?: number;
+}
+
+/** Which of the passthrough jacks sharing this jack's label it is, from 0. */
+function labelIndexOf(port: Port, ports: Port[]): number | undefined {
+  if (port.direction !== "passthrough") return undefined;
+  return ports.filter((p) => p.direction === "passthrough" && labelKey(p) === labelKey(port)).findIndex((p) => p.id === port.id);
 }
 
 function collectHandles(oldDevice: DeviceData, oldNodeId: string, edges: ConnectionEdge[]): HandleEntry[] {
@@ -246,6 +299,7 @@ function collectHandles(oldDevice: DeviceData, oldNodeId: string, edges: Connect
         oldHandleSuffix: suffix,
         oldEndpoint: endpoint,
         edges: [],
+        labelIndex: labelIndexOf(port, oldDevice.ports),
       };
       byKey.set(key, entry);
     }
@@ -276,14 +330,27 @@ function computeConflict(entry: HandleEntry, candidate: Port): PortConflict | nu
   return null;
 }
 
+/** New port id → the old port that took it. */
+type Claims = Map<string, string>;
+
+/** The two faces of one passthrough jack move together; otherwise each new port is taken once. */
+function isFree(claimed: Claims, candidate: Port, oldPortId: string): boolean {
+  const by = claimed.get(candidate.id);
+  return by === undefined || (by === oldPortId && candidate.direction === "passthrough");
+}
+
 function findMatch(
   entry: HandleEntry,
   pool: Port[],
-  claimed: Set<string>,
+  claimed: Claims,
   pass: "templatePortId" | "label" | "signal+connector+dir" | "signal+dir",
 ): { port: Port; conflict: PortConflict | null } | null {
-  for (const candidate of pool) {
-    if (claimed.has(candidate.id)) continue;
+  // Of several jacks with this label, the one in the same place among them comes first.
+  const twin = pass === "label" && entry.labelIndex !== undefined
+    ? pool.find((p) => labelKey(p) === labelKey(entry.oldPort) && labelIndexOf(p, pool) === entry.labelIndex)
+    : undefined;
+  for (const candidate of twin ? [twin, ...pool] : pool) {
+    if (!isFree(claimed, candidate, entry.oldPort.id)) continue;
     // Auto-suggester never crosses directions (user can override manually).
     if (chooseNewHandleSuffix(entry.oldHandleSuffix, candidate.direction) === null) continue;
 
@@ -361,7 +428,7 @@ function scoreCardCandidate(
   unmappedEntries: HandleEntry[],
 ): { score: number; satisfiedHandles: string[] } {
   const ports = hydrateCardPorts(cardTemplate, slot.slotId, slot.slotLabel);
-  const claimed = new Set<string>();
+  const claimed: Claims = new Map();
   const satisfied: string[] = [];
   // Greedy: try each pass against the card's ports.
   for (const pass of ["templatePortId", "label", "signal+connector+dir", "signal+dir"] as const) {
@@ -369,7 +436,7 @@ function scoreCardCandidate(
       if (satisfied.includes(entry.oldHandle + "|" + entry.oldEndpoint)) continue;
       const m = findMatch(entry, ports, claimed, pass);
       if (m) {
-        claimed.add(m.port.id);
+        claimed.set(m.port.id, entry.oldPort.id);
         satisfied.push(entry.oldHandle + "|" + entry.oldEndpoint);
       }
     }
@@ -427,6 +494,211 @@ function autoInstallCards(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Patches made on the Patch Bay — no connection touches the panel, so they are
+// matched jack to jack rather than handle to handle.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The number a plain "Port 7" / "Jack 7" / "7" label prints, if it is one. */
+export function printedJackNumber(label: string): number | null {
+  const m = /^(?:port|jack|way|point|circuit)?\s*#?\s*(\d+)$/i.exec(label.trim());
+  return m ? Number(m[1]) : null;
+}
+
+/** Jack numbers: the printed one, else one more than the jack before it, so a renamed jack
+ *  keeps its place and a removed one leaves its gap. Panels printed out of order can't be
+ *  counted on from, and a jack with no room before the next printed number gets none.
+ *  Null when printed numbers repeat (two banks of 1–12). */
+function numberJacks(jacks: Port[]): Map<string, number> | null {
+  const printed = jacks.map((p) => printedJackNumber(p.label));
+  const used = new Set(printed.filter((n) => n !== null));
+  if (used.size < printed.filter((n) => n !== null).length) return null;
+  const inOrder = numbersInOrder(jacks);
+  const numbers = new Map<string, number>();
+  let last = 0;
+  jacks.forEach((p, i) => {
+    const n = printed[i] ?? last + 1;
+    if (printed[i] === null && (!inOrder || used.has(n))) return;
+    numbers.set(p.id, n);
+    last = n;
+  });
+  return numbers;
+}
+
+function numbersInOrder(jacks: Port[]): boolean {
+  const printed = jacks.map((p) => printedJackNumber(p.label)).filter((n) => n !== null);
+  return printed.every((n, i) => i === 0 || n > printed[i - 1]);
+}
+
+const labelKey = (p: Port) => p.label.trim().toLowerCase();
+
+/** Jacks whose label no other jack of the panel has, by that label. */
+function uniqueLabels(jacks: Port[]): Map<string, Port> {
+  const byLabel = new Map<string, Port>();
+  const repeated = new Set<string>([""]);
+  for (const p of jacks) {
+    if (byLabel.has(labelKey(p))) repeated.add(labelKey(p));
+    byLabel.set(labelKey(p), p);
+  }
+  for (const label of repeated) byLabel.delete(label);
+  return byLabel;
+}
+
+function collectPatches(
+  oldDevice: DeviceData,
+  oldNodeId: string,
+  edges: ConnectionEdge[],
+  nodes: SchematicNode[],
+): PatchMapping[] {
+  const byPort = new Map<string, PatchMapping>();
+  const jacks = oldDevice.ports.filter((p) => p.direction === "passthrough");
+  const numbers = numberJacks(jacks);
+  const unique = uniqueLabels(jacks);
+  const faces = panelFaces(oldDevice);
+  for (const edge of edges) {
+    const mine = (edge.data?.patchHops ?? []).filter((h) => h.panelNodeId === oldNodeId);
+    if (mine.length === 0) continue;
+    const hops = resolvableHops(edge, nodes);
+    const segments = segmentsForEdge(edge, nodes, edges, "");
+    for (const hop of mine) {
+      const oldPort = oldDevice.ports.find((p) => p.id === hop.portId);
+      if (!oldPort) continue; // the jack was already gone before the swap
+      let patch = byPort.get(oldPort.id);
+      if (!patch) {
+        patch = {
+          oldPort, position: jacks.indexOf(oldPort) + 1, jackNumber: numbers?.get(oldPort.id) ?? null, numbersRepeat: numbers === null, numbersInOrder: numbersInOrder(jacks),
+          labelIsUnique: unique.get(labelKey(oldPort)) === oldPort, oldTemplateId: oldDevice.templateId,
+          edges: [], neighbors: [], newPortRef: null, newPortPreview: null, matchSource: "none", loss: null,
+        };
+        byPort.set(oldPort.id, patch);
+      }
+      patch.edges.push(edge);
+      const i = hops.indexOf(hop);
+      if (i < 0) continue;
+      for (const side of ["in", "out"] as const) {
+        const other = side === "in" ? segments[i].from : segments[i + 1].to;
+        const connector = other.port?.connectorType;
+        const next = side === "in" ? hops[i - 1] : hops[i + 1];
+        patch.neighbors.push({
+          side,
+          connector,
+          label: `${other.label} ${other.portLabel}`.trim(),
+          ...(next?.panelNodeId === oldNodeId ? { samePanelPortId: next.portId } : {}),
+          misfitBefore: !areConnectorsCompatible(jackFaceConnector(oldPort, faces[side]), connector),
+        });
+      }
+    }
+  }
+  const order = new Map(oldDevice.ports.map((p, i) => [p.id, i]));
+  return [...byPort.values()].sort((a, b) => order.get(a.oldPort.id)! - order.get(b.oldPort.id)!);
+}
+
+/** Why this patch can't land on `jack`, or null when every cable it carries still mates. */
+function patchMisfit(patch: PatchMapping, jack: Port, others: PatchMapping[], flipped: boolean): PatchLoss | null {
+  const faces = panelFaces(flipped ? { patchFlipped: true } : undefined);
+  for (const n of patch.neighbors) {
+    if (n.misfitBefore) continue;
+    let otherConnector = n.connector;
+    if (n.samePanelPortId) {
+      const moved = others.find((p) => p.oldPort.id === n.samePanelPortId)?.newPortPreview;
+      if (!moved) continue; // checked from that jack's side once it has a place
+      otherConnector = jackFaceConnector(moved, faces[n.side === "in" ? "out" : "in"]);
+    }
+    const panelConnector = jackFaceConnector(jack, faces[n.side]);
+    if (panelConnector && otherConnector && !areConnectorsCompatible(panelConnector, otherConnector)) {
+      return { kind: "misfit", panelConnector, otherConnector, otherLabel: n.label };
+    }
+  }
+  return null;
+}
+
+/** Place each patch on the new panel around the jacks connections already took: the user's
+ *  own picks, then the same jack of the same model, the same label, number, and position. */
+function placePatches(patches: PatchMapping[], pool: Port[], taken: Claims, newTemplate: DeviceTemplate, flipped: boolean): PatchMapping[] {
+  if (patches.length === 0) return patches;
+  const isPanel = isPatchPoint({ deviceType: newTemplate.deviceType, ports: pool });
+  const jacks = isPanel ? pool.filter((p) => p.direction === "passthrough") : [];
+  const numbers = numberJacks(jacks);
+  const byPrintedNumber = numbers !== null && !patches.some((p) => p.numbersRepeat);
+  const inOrder = numbersInOrder(jacks);
+  const unique = uniqueLabels(jacks);
+  const claimed: Claims = new Map(taken);
+  const placed: PatchMapping[] = patches.map((p) => ({
+    ...p, newPortRef: null, newPortPreview: null, matchSource: "none",
+    loss: isPanel ? { kind: "noJack" } : { kind: "notPanel" },
+  }));
+  const tryPlace = (i: number, jack: Port | undefined, source: PatchMapping["matchSource"]) => {
+    if (!jack) return;
+    const p = placed[i];
+    const loss: PatchLoss | null = isFree(claimed, jack, p.oldPort.id) ? patchMisfit(p, jack, placed, flipped) : { kind: "taken" };
+    if (loss) {
+      if (p.loss?.kind === "noJack" && !(source === "position" && byPrintedNumber)) placed[i] = { ...p, loss };
+      return;
+    }
+    claimed.set(jack.id, p.oldPort.id);
+    placed[i] = { ...p, newPortRef: refForPort(jack), newPortPreview: jack, matchSource: source, loss: null };
+  };
+
+  patches.forEach((p, i) => {
+    if (p.matchSource !== "manual") return;
+    if (!p.newPortRef) placed[i] = { ...placed[i], matchSource: "manual", loss: null };
+    else tryPlace(i, jacks.find((j) => j.id === p.newPortPreview?.id), "manual");
+  });
+  const open = (i: number) => !placed[i].newPortRef && placed[i].matchSource !== "manual";
+  const pass = (source: PatchMapping["matchSource"], find: (p: PatchMapping) => Port | undefined) =>
+    patches.forEach((p, i) => { if (open(i)) tryPlace(i, find(p), source); });
+  pass("template", (p) => {
+    // Port ids mean nothing between two different models.
+    const link = newTemplate.id && p.oldTemplateId === newTemplate.id ? p.oldPort.templatePortId : undefined;
+    const same = link ? jacks.filter((j) => j.templatePortId === link) : [];
+    return same.length > 1 ? same.find((j) => j.section === p.oldPort.section) : same[0];
+  });
+  pass("label", (p) => (p.labelIsUnique ? unique.get(labelKey(p.oldPort)) : undefined));
+  // A counted-on number only means something when both panels are numbered in order.
+  if (byPrintedNumber) pass("number", (p) => jacks.find((j) => numbers.get(j.id) === p.jackNumber &&
+    ((inOrder && p.numbersInOrder) || (printedJackNumber(j.label) !== null && printedJackNumber(p.oldPort.label) !== null))));
+  // When numbers repeat on either panel, position is the number. Otherwise it is the last
+  // resort, for a jack whose number the new panel doesn't have.
+  pass("position", (p) => {
+    const at = placed[patches.indexOf(p)];
+    return !byPrintedNumber || at.loss?.kind === "noJack" ? jacks[p.position - 1] : undefined;
+  });
+  return placed;
+}
+
+function connectionClaims(mappings: PortMapping[]): Claims {
+  return new Map(mappings.flatMap((m) => (m.newPortPreview ? [[m.newPortPreview.id, m.oldPort.id] as const] : [])));
+}
+
+function withPatchesPlaced(plan: SwapPlan): SwapPlan {
+  const patches = placePatches(plan.patches, plan.newPortPool, connectionClaims(plan.mappings), plan.newTemplate, plan.patchFlipped);
+  return { ...plan, patches };
+}
+
+/** The new panel's jacks, and what stops this patch moving to each (null = it can). */
+export function patchJackOptions(plan: SwapPlan, patch: PatchMapping): { jack: Port; blocked: "taken" | "misfit" | null }[] {
+  if (!isPatchPoint({ deviceType: plan.newTemplate.deviceType, ports: plan.newPortPool })) return [];
+  const claimed = connectionClaims(plan.mappings);
+  for (const p of plan.patches) if (p.newPortPreview) claimed.set(p.newPortPreview.id, p.oldPort.id);
+  return plan.newPortPool.filter((p) => p.direction === "passthrough").map((jack) => ({
+    jack,
+    blocked: !isFree(claimed, jack, patch.oldPort.id) ? "taken"
+      : patchMisfit(patch, jack, plan.patches, plan.patchFlipped) ? "misfit" : null,
+  }));
+}
+
+/** User picks another jack (or null = lose the patch) for one patched jack. */
+export function applyManualPatch(plan: SwapPlan, oldPortId: string, newPortId: string | null): SwapPlan {
+  const jack = newPortId === null ? null : plan.newPortPool.find((p) => p.id === newPortId);
+  if (jack === undefined) return plan;
+  return withPatchesPlaced({
+    ...plan,
+    patches: plan.patches.map((p) => (p.oldPort.id === oldPortId
+      ? { ...p, newPortRef: jack && refForPort(jack), newPortPreview: jack, matchSource: "manual" }
+      : p)),
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Pool assembly + final match
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -451,8 +723,11 @@ function finalizeMappings(
   entries: HandleEntry[],
   pool: Port[],
   installedCards: AutoInstalledCard[],
+  /** Runs once ids and labels are matched, before the looser signal passes: takes the jacks
+   *  that patches have an exact match on. */
+  claimForPatches?: (claimed: Claims) => void,
 ): PortMapping[] {
-  const claimed = new Set<string>();
+  const claimed: Claims = new Map();
   const cardsBySatisfiedHandle = new Map<string, AutoInstalledCard>();
   for (const card of installedCards) {
     for (const h of card.satisfiedHandles) cardsBySatisfiedHandle.set(h, card);
@@ -472,11 +747,12 @@ function finalizeMappings(
   ];
 
   for (const { source, pass } of passes) {
+    if (pass === "signal+connector+dir") claimForPatches?.(claimed);
     entries.forEach((entry, i) => {
       if (result[i]) return;
       const m = findMatch(entry, pool, claimed, pass);
       if (!m) return;
-      claimed.add(m.port.id);
+      claimed.set(m.port.id, entry.oldPort.id);
       const handleKey = entry.oldHandle + "|" + entry.oldEndpoint;
       const card = cardsBySatisfiedHandle.get(handleKey);
       result[i] = {
@@ -522,6 +798,14 @@ function computeFactualChanges(oldDevice: DeviceData, newTemplate: DeviceTemplat
   return out;
 }
 
+function patchClaimer(patches: PatchMapping[], pool: Port[], newTemplate: DeviceTemplate, flipped: boolean) {
+  return (claimed: Claims) => {
+    for (const p of placePatches(patches, pool, claimed, newTemplate, flipped)) {
+      if (p.newPortPreview) claimed.set(p.newPortPreview.id, p.oldPort.id);
+    }
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Public API
 // ─────────────────────────────────────────────────────────────────────────────
@@ -532,8 +816,13 @@ export function planDeviceSwap(
   newTemplate: DeviceTemplate,
   edges: ConnectionEdge[],
   customTemplates: DeviceTemplate[] = [],
+  /** The whole schematic, for checking that patched cables still mate; without it patches
+   *  are placed by number and label alone. */
+  nodes: SchematicNode[] = [],
 ): SwapPlan {
   const entries = collectHandles(oldDevice, oldNodeId, edges);
+  const patches = collectPatches(oldDevice, oldNodeId, edges, nodes);
+  const patchFlipped = !!oldDevice.patchFlipped;
 
   const slots = buildSlots(newTemplate, customTemplates);
 
@@ -547,7 +836,7 @@ export function planDeviceSwap(
   // First, mark which carried-over cards actually satisfy specific entries (for the dialog).
   for (const card of carriedOver.cards) {
     const cardPortIds = new Set(initialPool.filter((p) => p.section === card.slotLabel).map((p) => p.id));
-    const claimed = new Set<string>();
+    const claimed: Claims = new Map();
     const satisfied: string[] = [];
     for (const pass of ["templatePortId", "label", "signal+connector+dir", "signal+dir"] as const) {
       for (const entry of entries) {
@@ -557,7 +846,7 @@ export function planDeviceSwap(
         const cardPortPool = initialPool.filter((p) => cardPortIds.has(p.id));
         const m = findMatch(entry, cardPortPool, claimed, pass);
         if (m) {
-          claimed.add(m.port.id);
+          claimed.set(m.port.id, entry.oldPort.id);
           satisfied.push(handleKey);
         }
       }
@@ -572,18 +861,20 @@ export function planDeviceSwap(
 
   const installedCards = [...carriedOver.cards, ...autoInstalled];
   const finalPool = assemblePool(newTemplate, installedCards, customTemplates);
-  const mappings = finalizeMappings(entries, finalPool, installedCards);
+  const mappings = finalizeMappings(entries, finalPool, installedCards, patchClaimer(patches, finalPool, newTemplate, patchFlipped));
 
-  return {
+  return withPatchesPlaced({
     oldNodeId,
     newTemplate,
     customTemplates,
     mappings,
+    patches,
+    patchFlipped,
     installedCards,
     cardsLost: carriedOver.lost,
     factualChanges: computeFactualChanges(oldDevice, newTemplate),
     newPortPool: finalPool,
-  };
+  });
 }
 
 /** User manually picks a different new port (or null = drop) for a given old handle.
@@ -613,7 +904,7 @@ export function applyManualMapping(
       matchSource: "manual" as MatchSource,
     };
   });
-  return { ...plan, mappings: newMappings };
+  return withPatchesPlaced({ ...plan, mappings: newMappings });
 }
 
 /** Enable/disable a card in an installed slot. Re-runs the rest of the plan accordingly. */
@@ -632,7 +923,8 @@ export function toggleAutoInstalledCard(plan: SwapPlan, slotId: string, enabled:
     oldEndpoint: m.oldEndpoint,
     edges: m.edges,
   }));
-  let newMappings = finalizeMappings(fakeEntries, pool, installedCards);
+  let newMappings = finalizeMappings(fakeEntries, pool, installedCards,
+    patchClaimer(plan.patches, pool, plan.newTemplate, plan.patchFlipped));
   // Replay manual overrides
   for (const original of plan.mappings) {
     if (original.matchSource !== "manual") continue;
@@ -656,7 +948,7 @@ export function toggleAutoInstalledCard(plan: SwapPlan, slotId: string, enabled:
       );
     }
   }
-  return { ...plan, installedCards, newPortPool: pool, mappings: newMappings };
+  return withPatchesPlaced({ ...plan, installedCards, newPortPool: pool, mappings: newMappings });
 }
 
 /** Convenience: how many edges will be remapped vs. dropped. */
@@ -668,4 +960,20 @@ export function summarizePlan(plan: SwapPlan): { remapped: number; dropped: numb
     else remapped += m.edges.length;
   }
   return { remapped, dropped };
+}
+
+/** How many patches through the panel move to the new one vs. are lost. One on a connection
+ *  that is itself dropped is neither: that connection is already counted as dropped. */
+export function summarizePatches(plan: SwapPlan): { kept: number; lost: number } {
+  let kept = 0;
+  let lost = 0;
+  const dropped = plan.mappings.flatMap((m) => (m.newPortRef ? [] : m.edges));
+  const ids = new Set(dropped.map((e) => e.id));
+  const links = new Set(dropped.flatMap((e) => e.data?.linkedConnectionId ?? []));
+  for (const p of plan.patches) {
+    const staying = p.edges.filter((e) => !ids.has(e.id) && !links.has(e.data?.linkedConnectionId ?? "")).length;
+    if (p.newPortRef) kept += staying;
+    else lost += staying;
+  }
+  return { kept, lost };
 }

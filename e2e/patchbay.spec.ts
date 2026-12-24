@@ -1,10 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { openTestFixture } from "./fixture";
 
 // #460 — cable IDs were only worked out while the schematic page was open, so stubbing
 // one from the Patch Bay (redo, the AI assistant) left its jacks showing "—".
 test("#460 Patch Bay keeps its cable IDs when a connection is stubbed while it is open", async ({ page }) => {
-  await page.goto("/?fixture=test");
-  await expect(page.locator(".react-flow__edge").first()).toBeVisible({ timeout: 30_000 });
+  // Loading the app alone can use up the usual 30 s on a busy machine. The checks keep their 5 s.
+  test.slow();
+  await openTestFixture(page);
 
   /** Run against the app's own store. After a hot reload the module has a ?t= query, and
    *  importing the bare path would give a second, empty store. */

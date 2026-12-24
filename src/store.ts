@@ -89,7 +89,7 @@ import { getTemplateById } from "./templateApi";
 import { applySlotOverride, dropBakedCardPorts, splitSlotOverrides } from "./slotDefinitions";
 import { DEFAULT_BRIDGE_PORT } from "./mcp/protocol";
 import { syncDeviceWithTemplate, type KeptPorts, type SyncResult } from "./templateSync";
-import { chooseNewHandleSuffix, type SwapPlan, type NewPortRef } from "./deviceSwap";
+import { chooseNewHandleSuffix, printedJackNumber, type SwapPlan, type NewPortRef } from "./deviceSwap";
 import { getSignalColorOverrides, applySignalColors, loadSignalColors, saveSignalColors } from "./signalColors";
 import { computeCableSchedule, planCableRenumber } from "./cableSchedule";
 import {
@@ -134,7 +134,7 @@ function resolveCableIdFormat(data: {
     cableIdSequentialPrefix: normalizeCableIdPrefix(data.cableIdSequentialPrefix) ?? CABLE_ID_SEQUENTIAL_PREFIX_DEFAULT,
   };
 }
-import { getPanelOccupancy, isPatchPoint, isPortAvailable, withSegmentOverride } from "./patchCircuits";
+import { getPanelOccupancy, isPatchPoint, isPortAvailable, movePanelHops, withSegmentOverride } from "./patchCircuits";
 import { exclusiveConflictMessage, newExclusiveConflicts } from "./exclusivePorts";
 import { autoFillSheetForRack } from "./printSheetAutoFill";
 import { remapNormals } from "./normalling";
@@ -4410,14 +4410,16 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // 4. Per-port preservation: carry user customizations (label, flipped, network config,
     //    notes, etc.) from old port onto its remapped new port. mergePort-style.
     const mergedNewPortIds = new Set<string>();
-    for (const m of plan.mappings) {
+    for (const m of [...plan.mappings, ...plan.patches]) {
       if (!m.newPortRef) continue;
       const target = resolveRef(m.newPortRef);
       if (!target) continue;
       if (mergedNewPortIds.has(target.id)) continue;
       mergedNewPortIds.add(target.id);
       const op = m.oldPort;
-      if (op.label) target.label = op.label;
+      // A patch the user moved from "Port 3" to another jack: that jack isn't number 3.
+      const movedOffNumber = "position" in m && m.matchSource === "manual" && printedJackNumber(op.label) !== null;
+      if (op.label && !movedOffNumber) target.label = op.label;
       if (op.flipped) target.flipped = op.flipped;
       if (op.notes) target.notes = op.notes;
       if (op.activeConfig) target.activeConfig = { ...op.activeConfig };
@@ -4479,6 +4481,8 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       ...(oldData.fitWidth ? { fitWidth: true } : {}),
       // Which way signal runs through a panel is how it's installed, not which model it is (#238).
       ...(oldData.patchFlipped && isPatchPoint(newTemplate) ? { patchFlipped: true } : {}),
+      // A virtual panel stays virtual: the node itself is still hidden.
+      ...(oldData.offCanvas ? { offCanvas: true } : {}),
       ...(swappedHeaderColor ? { headerColor: swappedHeaderColor } : {}),
     };
 
@@ -4529,12 +4533,24 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       }
     }
 
-    // 8. Assemble new edges + node array.
+    // 8. Assemble new edges + node array. Patches made on the Patch Bay follow their jack;
+    //    one with no jack to go to leaves the panel, and its connection stays.
+    const oldPortIds = new Set(oldData.ports.map((p) => p.id));
+    const movedJacks = new Map<string, string>();
+    for (const p of plan.patches) {
+      const target = p.newPortRef && resolveRef(p.newPortRef);
+      if (target) movedJacks.set(p.oldPort.id, target.id);
+    }
+    let patchesKept = 0;
+    let patchesLost = 0;
     const newEdges: ConnectionEdge[] = [];
     for (const e of state.edges) {
       if (droppedEdgeIds.has(e.id)) continue;
+      const moved = movePanelHops(e, nodeId, oldPortIds, movedJacks);
+      patchesKept += moved.kept;
+      patchesLost += moved.lost;
       const upd = edgeHandleUpdates.get(e.id);
-      newEdges.push(upd ? { ...e, ...upd } : e);
+      newEdges.push(upd ? { ...moved.edge, ...upd } : moved.edge);
     }
 
     let newNodes: SchematicNode[] = state.nodes.map((n) => {
@@ -4557,8 +4573,17 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
     const droppedCount = [...droppedEdgeIds].filter((id) => state.edges.some((e) => e.id === id)).length;
     const installedCount = plan.installedCards.filter((c) => c.enabled).length;
-    let toast = `Swapped to ${newTemplate.label}: ${remappedCount} connection${remappedCount !== 1 ? "s" : ""} remapped`;
-    if (droppedCount > 0) toast += `, ${droppedCount} dropped`;
+    const hadPatches = patchesKept + patchesLost > 0;
+    const results: string[] = [];
+    if (!hadPatches || remappedCount + droppedCount > 0) {
+      results.push(`${remappedCount} connection${remappedCount !== 1 ? "s" : ""} remapped` +
+        (droppedCount > 0 ? `, ${droppedCount} dropped` : ""));
+    }
+    if (hadPatches) {
+      results.push(`${patchesKept} patch${patchesKept !== 1 ? "es" : ""} kept` +
+        (patchesLost > 0 ? `, ${patchesLost} lost` : ""));
+    }
+    let toast = `Swapped to ${newTemplate.label}: ${results.join("; ")}`;
     if (installedCount > 0) toast += `; ${installedCount} card${installedCount !== 1 ? "s" : ""} installed`;
     get().addToast(toast, "success");
     settleFitWidthChanges(state.nodes); // #418: right-side tags/waypoints follow a width change

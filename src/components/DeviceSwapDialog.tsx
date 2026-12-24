@@ -4,10 +4,15 @@ import {
   planDeviceSwap,
   applyManualMapping,
   toggleAutoInstalledCard,
+  applyManualPatch,
+  patchJackOptions,
   summarizePlan,
+  summarizePatches,
   type SwapPlan,
   type PortMapping,
   type PortConflict,
+  type PatchLoss,
+  type PatchMapping,
 } from "../deviceSwap";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
 import { scoreTemplate } from "../templateSearch";
@@ -62,7 +67,7 @@ export default function DeviceSwapDialog() {
   // dependency-driven recompute would clobber those edits anyway.
   const pickTemplate = (t: DeviceTemplate) => {
     setPickedTemplate(t);
-    setPlan(oldNode ? planDeviceSwap(oldNode.data, oldNode.id, t, edges, customTemplates) : null);
+    setPlan(oldNode ? planDeviceSwap(oldNode.data, oldNode.id, t, edges, customTemplates, nodes) : null);
   };
 
   const allTemplates = useMemo(
@@ -175,6 +180,7 @@ export default function DeviceSwapDialog() {
   if (!plan) return null;
 
   const summary = summarizePlan(plan);
+  const patchSummary = summarizePatches(plan);
 
   const onChangeMapping = (oldHandle: string, oldEndpoint: "source" | "target", newPortId: string | null) => {
     setPlan((p) => p ? applyManualMapping(p, oldHandle, oldEndpoint, newPortId) : p);
@@ -245,8 +251,8 @@ export default function DeviceSwapDialog() {
             </section>
           )}
 
-          {/* Mapping rows */}
-          <section>
+          {/* Mapping rows — a panel with only patches has nothing to say about connections */}
+          {(plan.mappings.length > 0 || plan.patches.length === 0) && <section>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)] mb-2">
               Connections ({plan.mappings.length})
             </div>
@@ -266,7 +272,31 @@ export default function DeviceSwapDialog() {
                 ))}
               </div>
             )}
-          </section>
+          </section>}
+
+          {/* Patches made on the Patch Bay */}
+          {plan.patches.length > 0 && (
+            <section>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)] mb-2">
+                Patches ({patchSummary.kept + patchSummary.lost})
+              </div>
+              {patchSummary.lost > 0 && (
+                <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mb-2">
+                  ⚠ {lostPatchesText(patchSummary, oldDevice.label, pickedTemplate.label, plan.patches)}
+                </div>
+              )}
+              <div className="flex flex-col gap-1">
+                {plan.patches.map((p) => (
+                  <PatchRow
+                    key={p.oldPort.id}
+                    patch={p}
+                    options={patchJackOptions(plan, p)}
+                    onChange={(newId) => setPlan((cur) => cur ? applyManualPatch(cur, p.oldPort.id, newId) : cur)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Cards lost */}
           {plan.cardsLost.length > 0 && (
@@ -308,9 +338,22 @@ export default function DeviceSwapDialog() {
         {/* Footer */}
         <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-[var(--color-border)]">
           <div className="text-[11px] text-[var(--color-text-muted)]">
-            <span className="text-green-700 font-medium">{summary.remapped}</span> remapped
-            {summary.dropped > 0 && (
-              <>, <span className="text-red-700 font-medium">{summary.dropped}</span> will be dropped</>
+            {(plan.mappings.length > 0 || plan.patches.length === 0) && (
+              <>
+                <span className="text-green-700 font-medium">{summary.remapped}</span> remapped
+                {summary.dropped > 0 && (
+                  <>, <span className="text-red-700 font-medium">{summary.dropped}</span> will be dropped</>
+                )}
+              </>
+            )}
+            {plan.patches.length > 0 && (
+              <>
+                {plan.mappings.length > 0 && " · "}
+                <span className="text-green-700 font-medium">{patchSummary.kept}</span> patch{patchSummary.kept !== 1 ? "es" : ""} kept
+                {patchSummary.lost > 0 && (
+                  <>, <span className="text-red-700 font-medium">{patchSummary.lost}</span> will be lost</>
+                )}
+              </>
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -419,6 +462,100 @@ function MappingRow({
       </div>
     </div>
   );
+}
+
+function lostPatchesText(
+  { kept, lost }: { kept: number; lost: number },
+  oldLabel: string,
+  newLabel: string,
+  patches: PatchMapping[],
+): string {
+  const total = kept + lost;
+  const count = kept > 0 ? `${lost} of ${total} patches` : total === 1 ? "The patch" : `All ${total} patches`;
+  const why = patches.some((p) => p.loss?.kind === "notPanel") ? `${newLabel} has no patch jacks. ` : "";
+  return `${why}${count} through ${oldLabel} will be lost. ${lost === 1
+    ? "Its connection stays on the schematic but no longer runs"
+    : "Their connections stay on the schematic but no longer run"} through this device.`;
+}
+
+function PatchRow({
+  patch,
+  options,
+  onChange,
+}: {
+  patch: PatchMapping;
+  options: ReturnType<typeof patchJackOptions>;
+  onChange: (newPortId: string | null) => void;
+}) {
+  const { oldPort, position: place, jackNumber, neighbors, newPortPreview, matchSource, loss, edges } = patch;
+  const from = neighbors.find((n) => n.side === "in")?.label;
+  const to = neighbors.find((n) => n.side === "out")?.label;
+  const position = String(place).padStart(2, "0");
+  return (
+    <div
+      className={`flex items-center gap-2 px-2 py-1.5 rounded border text-xs ${
+        newPortPreview ? "border-[var(--color-border)]" : "border-amber-300 bg-amber-50/40"
+      }`}
+    >
+      <div className="flex-1 min-w-0">
+        <div className="font-medium text-[var(--color-text-heading)] truncate">
+          {position} · {oldPort.label}
+        </div>
+        <div className="text-[10px] text-[var(--color-text-muted)] truncate" title={from && to ? `${from} → ${to}` : undefined}>
+          {from && to ? `${from} → ${to}` : "patched"}
+          {edges.length > 1 ? ` · ${edges.length} patches` : ""}
+        </div>
+      </div>
+
+      <div className="flex flex-col items-center text-[var(--color-text-muted)] shrink-0 w-24">
+        <div className="text-sm">→</div>
+        <div className="text-[9px] uppercase tracking-wider">{patchSourceLabel(matchSource)}</div>
+      </div>
+
+      <div className="flex-1 min-w-0">
+        <select
+          value={newPortPreview?.id ?? ""}
+          disabled={options.length === 0}
+          onChange={(e) => onChange(e.target.value || null)}
+          className="w-full bg-white border border-[var(--color-border)] rounded px-1.5 py-1 text-xs text-[var(--color-text-heading)] outline-none focus:border-blue-500"
+        >
+          <option value="">— Lose this patch —</option>
+          {options.map(({ jack, blocked }, i) => (
+            <option key={jack.id} value={jack.id} disabled={blocked !== null}>
+              {String(i + 1).padStart(2, "0")} · {jack.label}
+              {blocked === "taken" ? " (in use)" : blocked === "misfit" ? " (doesn't fit)" : ""}
+            </option>
+          ))}
+        </select>
+        {loss && (
+          <div className="text-[10px] text-amber-700 mt-0.5 truncate" title={patchLossLabel(loss, jackNumber ?? place)}>
+            ⚠ {patchLossLabel(loss, jackNumber ?? place)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function patchSourceLabel(s: PatchMapping["matchSource"]): string {
+  switch (s) {
+    case "template": return "same jack";
+    case "number": return "by number";
+    case "position": return "by position";
+    case "label": return "by label";
+    case "manual": return "manual";
+    case "none": return "lost";
+  }
+}
+
+function patchLossLabel(loss: PatchLoss, jackNumber: number): string {
+  switch (loss.kind) {
+    case "notPanel": return "no patch jacks";
+    case "noJack": return `no jack ${jackNumber}`;
+    case "taken": return "the matching jack is already in use";
+    case "misfit":
+      return `won't fit: ${connectorLabel(loss.panelConnector)} jack, ${loss.otherLabel} is ${connectorLabel(loss.otherConnector)}`;
+  }
 }
 
 function DirChip(dir: string): string {
