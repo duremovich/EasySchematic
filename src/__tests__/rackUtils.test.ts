@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rackUnitLabel, inferRackHeightU, type RackSizable } from "../rackUtils";
+import { noHeightHint, rackUnitLabel, inferRackHeightU, type RackSizable } from "../rackUtils";
 
 const base: RackSizable = { deviceType: "processor", ports: [] };
 
@@ -38,5 +38,15 @@ describe("rackUnitLabel", () => {
     expect(rackUnitLabel({ ...base, heightMm: 44.45, rackForm: "full" })).toBe("1U");
     // Marked shelf-only despite rack-panel-like dimensions → no U
     expect(rackUnitLabel({ ...base, heightMm: 44.45, widthMm: 482, rackForm: "shelf-only" })).toBeNull();
+  });
+});
+
+describe("noHeightHint", () => {
+  it("only offers the rack menu to devices that mount directly", () => {
+    expect(noHeightHint(base)).toContain("right-click");
+    expect(noHeightHint({ ...base, rackForm: "full" })).toContain("right-click");
+    // Width but no height: put on an automatic shelf, or refused as too wide.
+    expect(noHeightHint({ ...base, widthMm: 215 })).toContain("goes on a shelf");
+    expect(noHeightHint({ ...base, widthMm: 482 })).toContain("too wide");
   });
 });

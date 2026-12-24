@@ -7,6 +7,7 @@ import type {
 import {
   countUnknownDepthDevices,
   getRackDepthConflicts,
+  hasRackHeight,
   inferRackHeightU,
 } from "./rackUtils";
 import { effectiveThermalBtuh } from "./thermal";
@@ -26,6 +27,8 @@ export interface RackStats {
   maxRearOverhangMm: number;
   /** Pairs of front/rear devices whose summed depth exceeds rack.depthMm. */
   conflictCount: number;
+  /** Devices with no heightMm — their U height is a guess. */
+  unknownHeightCount: number;
   /** Devices on the rack with no depthMm — caveats the conflict count. */
   unknownDepthCount: number;
   /** Devices with no weightKg — caveats the weight total. */
@@ -42,6 +45,7 @@ const EMPTY: RackStats = {
   thermalBtuh: 0,
   maxRearOverhangMm: 0,
   conflictCount: 0,
+  unknownHeightCount: 0,
   unknownDepthCount: 0,
   unknownWeightCount: 0,
   unknownPowerCount: 0,
@@ -60,6 +64,7 @@ export function computeRackStats(
     if (p.rackId !== rack.id) continue;
     const dd = deviceDataMap.get(p.deviceNodeId);
     if (!dd) continue;
+    if (!hasRackHeight(dd)) stats.unknownHeightCount++;
     if (dd.weightKg != null) stats.weightKg += dd.weightKg;
     else stats.unknownWeightCount++;
     if (dd.powerDrawW != null) stats.powerW += dd.powerDrawW;
@@ -98,6 +103,7 @@ export function aggregateRackStats(perRack: RackStats[]): RackStats {
     out.thermalBtuh += s.thermalBtuh;
     out.maxRearOverhangMm = Math.max(out.maxRearOverhangMm, s.maxRearOverhangMm);
     out.conflictCount += s.conflictCount;
+    out.unknownHeightCount += s.unknownHeightCount;
     out.unknownDepthCount += s.unknownDepthCount;
     out.unknownWeightCount += s.unknownWeightCount;
     out.unknownPowerCount += s.unknownPowerCount;
@@ -116,4 +122,15 @@ export function formatStatsLine(stats: RackStats): string {
   if (stats.thermalBtuh > 0) parts.push(`${Math.round(stats.thermalBtuh)} BTU/h`);
   if (stats.conflictCount > 0) parts.push(`${stats.conflictCount} conflict${stats.conflictCount === 1 ? "" : "s"} ⚠`);
   return parts.join(" · ");
+}
+
+/** The grey line under the stats: how many devices the totals have no data for. Empty when
+ *  nothing is missing. Shared by the rack page, print sheets and PDFs so they always match. */
+export function formatUnknownsLine(stats: RackStats): string {
+  return [
+    stats.unknownHeightCount > 0 ? `${stats.unknownHeightCount} unknown height` : null,
+    stats.unknownDepthCount > 0 ? `${stats.unknownDepthCount} unknown depth` : null,
+    stats.unknownWeightCount > 0 ? `${stats.unknownWeightCount} unknown weight` : null,
+    stats.unknownPowerCount > 0 ? `${stats.unknownPowerCount} unknown power` : null,
+  ].filter(Boolean).join(" · ");
 }

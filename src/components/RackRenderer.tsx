@@ -6,6 +6,7 @@ import { resolveDeviceLabel, type SchematicDisplayDefaults } from "../displayNam
 import { contrastingTextColor, CONTRAST_BLACK } from "../colorContrast";
 import { RACK_ACCESSORY_LABELS, RACK_TYPE_LABELS } from "../types";
 import {
+  hasRackHeight,
   inferRackHeightU,
   inferRackForm,
   autoLayoutPorts,
@@ -22,14 +23,14 @@ import {
   computeShelfSnaps,
 } from "../rackUtils";
 import type { ShelfSnapGuides } from "../rackUtils";
-import { computeRackStats, formatStatsLine } from "../rackStats";
+import { computeRackStats, formatStatsLine, formatUnknownsLine } from "../rackStats";
 import { ConnectorIcon, getConnectorSpec } from "./connectorIcons";
 import { draggedDeviceHeightU, draggedDeviceNodeId } from "./RackSidebar";
 import FacePlateEditor from "./FacePlateEditor";
 import { RackMiniMap, RackZoomControls, type MiniMapItem } from "./RackViewControls";
 import { clampZoom, fitViewport, unionRects, type Viewport } from "../rackViewport";
 import type { FacePlateLayout } from "../types";
-import { getDevicesInRoom, proposeRackPlacements } from "../rackLink";
+import { describeProposal, getDevicesInRoom, proposeRackPlacements } from "../rackLink";
 import { signalCssColor } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
 
@@ -229,6 +230,59 @@ function RackLabel({ rack, width = RACK_WIDTH, onRename }: { rack: RackData; wid
   );
 }
 
+/** Small tag on a racked device whose U height is a guess because it has no height data (#267). */
+function NoHeightBadge({ x, y, heightU, hint }: { x: number; y: number; heightU: number; hint: string }) {
+  return (
+    <g data-no-height="">
+      <title>{`No height data: shown as ${heightU}U. ${hint}`}</title>
+      <rect x={x} y={y} width={24} height={9} rx={2} fill="#fffbeb" stroke="#d97706" strokeWidth={0.5} />
+      <text x={x + 12} y={y + 4.75} textAnchor="middle" dominantBaseline="central" fontSize={6.5} fontWeight={600} fill="#92400e">⚠ {heightU}U?</text>
+    </g>
+  );
+}
+
+const SET_HEIGHT_HINT = "Right-click to set its height.";
+const EDIT_HEIGHT_HINT = "Right-click and choose Edit Device to add its height.";
+
+/** Height row of the racked-device menu. Writes the device's real height (#267). */
+function DeviceHeightRow({ deviceData, onSet, onClose }: {
+  deviceData: DeviceData;
+  onSet: (heightU: number) => void;
+  onClose: () => void;
+}) {
+  const [heightU, setHeightU] = useState(String(inferRackHeightU(deviceData)));
+  return (
+    <>
+      <form
+        className="flex items-center gap-2 px-3 py-1.5"
+        onSubmit={(e) => { e.preventDefault(); onSet(Number(heightU)); }}
+      >
+        <label className="flex items-center gap-2">
+          <span className="text-neutral-600">Height</span>
+          <input
+            type="number"
+            className="w-14 border border-neutral-300 rounded px-2 py-0.5 outline-none focus:border-blue-400 text-right"
+            value={heightU}
+            min={1}
+            step={1}
+            onChange={(e) => setHeightU(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") onClose();
+            }}
+          />
+          <span className="text-neutral-500">U</span>
+        </label>
+        <button type="submit" className="px-2 py-0.5 rounded bg-blue-600 text-white hover:bg-blue-700">Set</button>
+      </form>
+      {!hasRackHeight(deviceData) && (
+        <div className="px-3 pb-1.5 text-[10px] text-amber-700">No height data: shown as {inferRackHeightU(deviceData)}U</div>
+      )}
+      <div className="border-t border-neutral-100 my-0.5" />
+    </>
+  );
+}
+
 interface DeviceBlockProps {
   placement: RackDevicePlacement;
   rack: RackData;
@@ -396,6 +450,7 @@ function DeviceBlock({ placement, rack, deviceData, isSelected, isDragging, zoom
           </text>
         );
       })}
+      {!hasRackHeight(deviceData) && <NoHeightBadge x={x + 2} y={y + 2} heightU={heightU} hint={SET_HEIGHT_HINT} />}
       </g>{/* end clip group */}
     </g>
   );
@@ -536,6 +591,7 @@ function AccessoryBlock({
               >
                 {lbl}
               </text>
+              {!hasRackHeight(dd) && <NoHeightBadge x={xPx + 2} y={topY + 2} heightU={1} hint={EDIT_HEIGHT_HINT} />}
             </g>
           );
         });
@@ -810,6 +866,7 @@ function SideViewRack({
                   </text>
                 );
               })()}
+              {!hasRackHeight(dd) && <NoHeightBadge x={x + 2} y={y + 2} heightU={heightU} hint={SET_HEIGHT_HINT} />}
             </g>
           </g>
         );
@@ -1303,6 +1360,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
   const isRackSlotAvailable = useSchematicStore((s) => s.isRackSlotAvailable);
   const addToast = useSchematicStore((s) => s.addToast);
   const patchDeviceData = useSchematicStore((s) => s.patchDeviceData);
+  const setRackedDeviceHeight = useSchematicStore((s) => s.setRackedDeviceHeight);
   const setEditingNodeId = useSchematicStore((s) => s.setEditingNodeId);
   const showFacePlateDetail = useSchematicStore((s) => s.showFacePlateDetail);
   const addShelfMountedDevice = useSchematicStore((s) => s.addShelfMountedDevice);
@@ -1904,19 +1962,29 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
       return;
     }
     if (!dropTarget.valid) { setDropTarget(null); return; }
+    let onShelf = false;
+    let placed: boolean;
     if (dropTarget.shelfId) {
-      addShelfMountedDevice(page.id, dropTarget.shelfId, deviceNodeId);
+      onShelf = true;
+      placed = !!addShelfMountedDevice(page.id, dropTarget.shelfId, deviceNodeId);
     } else {
       // addPlacementSmart routes by inferRackForm: full/half direct, shelf-only auto-shelf,
       // oversize already short-circuited above. dropTarget.halfRackSide carries the cursor's
       // intent so half-rack drops land where the user aimed (or flip if that side is taken).
       const result = addPlacementSmart(page.id, dropTarget.rackId, deviceNodeId, dropTarget.uPosition, activeFace, dropTarget.halfRackSide);
+      placed = result.ok;
+      onShelf = result.ok && !!result.shelfId;
       if (!result.ok && result.reason === "oversize") {
         addToast("Device is too wide to fit in this rack — can't be racked.", "error");
       }
     }
+    const dd = deviceDataMap.get(deviceNodeId);
+    if (placed && dd && !hasRackHeight(dd)) {
+      const shownU = onShelf ? 1 : inferRackHeightU(dd);
+      addToast(`${dd.label} has no height data, so it's shown as ${shownU}U. ${onShelf ? EDIT_HEIGHT_HINT : SET_HEIGHT_HINT}`, "info");
+    }
     setDropTarget(null);
-  }, [page.id, dropTarget, addShelfMountedDevice, addPlacementSmart, activeFace, addToast]);
+  }, [page.id, dropTarget, addShelfMountedDevice, addPlacementSmart, activeFace, addToast, deviceDataMap]);
 
   const onDragLeave = useCallback(() => { setDropTarget(null); }, []);
 
@@ -2117,10 +2185,9 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
                             e.stopPropagation();
                             const state = useSchematicStore.getState();
                             const roomDevices = getDevicesInRoom(rack.linkedRoomId!, state.nodes);
-                            const { placements, skipped } = proposeRackPlacements(rack, roomDevices, page.placements);
-                            if (placements.length === 0 && skipped.length === 0) { state.addToast("No devices to place", "info"); return; }
-                            for (const p of placements) state.addRackPlacement(page.id, p);
-                            state.addToast(`Placed ${placements.length}${skipped.length ? ` · ${skipped.length} skipped (missing height)` : ""}`, "info");
+                            const proposal = proposeRackPlacements(rack, roomDevices, page.placements, state.nodes, page.accessories);
+                            for (const p of proposal.placements) state.addRackPlacement(page.id, p);
+                            state.addToast(describeProposal(proposal), "info");
                           }}
                         >
                           Auto-Populate
@@ -2201,13 +2268,9 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
                   <DropIndicator rack={rack} uPosition={dropTarget.uPosition} heightU={dropTarget.heightU} halfRackSide={dropTarget.halfRackSide} valid={dropTarget.valid} mode={dropTarget.mode} />
                 )}
                 <text x={RACK_WIDTH / 2} y={totalH + 28} textAnchor="middle" fontSize={9} fill="#444">{statsLine}</text>
-                {(stats.unknownDepthCount > 0 || stats.unknownWeightCount > 0 || stats.unknownPowerCount > 0) && (
+                {formatUnknownsLine(stats) && (
                   <text x={RACK_WIDTH / 2} y={totalH + 40} textAnchor="middle" fontSize={7} fill="#999">
-                    {[
-                      stats.unknownDepthCount > 0 ? `${stats.unknownDepthCount} unknown depth` : null,
-                      stats.unknownWeightCount > 0 ? `${stats.unknownWeightCount} unknown weight` : null,
-                      stats.unknownPowerCount > 0 ? `${stats.unknownPowerCount} unknown power` : null,
-                    ].filter(Boolean).join(" · ")}
+                    {formatUnknownsLine(stats)}
                   </text>
                 )}
               </g>
@@ -2271,6 +2334,16 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
           style={{ left: rackContextMenu.screenX, top: rackContextMenu.screenY }}
           onMouseDown={(e) => e.stopPropagation()}
         >
+          <DeviceHeightRow
+            key={rackContextMenu.placement.id}
+            deviceData={rackContextMenu.deviceData}
+            onSet={(heightU) => {
+              const result = setRackedDeviceHeight(page.id, rackContextMenu.placement.id, heightU);
+              if (result.ok) setRackContextMenu(null);
+              else addToast(result.message, "error");
+            }}
+            onClose={() => setRackContextMenu(null)}
+          />
           {showFacePlateDetail && (
             <button
               className="w-full text-left px-3 py-1.5 hover:bg-neutral-100"

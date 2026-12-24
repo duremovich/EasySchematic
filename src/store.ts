@@ -41,6 +41,7 @@ import type {
 import type { ReactFlowInstance } from "@xyflow/react";
 import type { SignalType, ConnectorType, ScrollConfig, LineStyle, LabelCaseMode, DistanceSettings, PanMode, StubLabelPageMode, DefaultConnectionType, ProjectStatus } from "./types";
 import { defaultStubPlacement, healStubPortAlignment, nearestStubHandleSide, reconcileStubPairs, stubTagEndOf, STUB_H_EST, STUB_W_EST } from "./stubPlacement";
+import { placeClearOfContent } from "./importPlacement";
 import { estimateDeviceHeight, getPortAbsolutePositions, parentOffsetFromMap, settleTagsAfterMove, tagHostId } from "./snapUtils";
 import { stampNewDevice } from "./deviceWidth";
 import { reanchorWidthChanges } from "./deviceWidthRefit";
@@ -80,7 +81,7 @@ import { normalizeTypeDefs, type CustomTypeDefs, type CustomTypeKind } from "./c
 import { embeddedTypesFor, libraryTypesFor } from "./documentTypes";
 import { importUserTypes } from "./userTypes";
 import type { DeviceSlotSnapshot } from "./deviceEditorHistory";
-import { inferRackHeightU, inferRackForm, shelfFootprintMm, shelfInnerWidthMm } from "./rackUtils";
+import { hasRackHeight, inferRackHeightU, inferRackForm, uToMm, shelfFootprintMm, shelfInnerWidthMm } from "./rackUtils";
 import { DEVICE_TEMPLATES } from "./deviceLibrary";
 import { createDefaultLayout } from "./titleBlockLayout";
 import { sanitizeNoteHtml } from "./sanitizeHtml";
@@ -664,6 +665,9 @@ interface SchematicState {
 
   // Centralized edge routing
   routedEdges: Record<string, RoutedEdge>;
+  /** Devices and rooms the canvas should bring into view once they are drawn, then clear.
+   *  Not saved. */
+  focusNodeIds: string[] | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   routingDebugData: any;
   recomputeRoutes: (rfInstance: ReactFlowInstance) => void;
@@ -1050,6 +1054,10 @@ interface SchematicState {
   addShelfMountedDevice: (pageId: string, shelfId: string, deviceNodeId: string) => string | null;
   /** Check if a U range is available in a rack for placement */
   isRackSlotAvailable: (pageId: string, rackId: string, uPosition: number, heightU: number, face: "front" | "rear", halfRackSide?: "left" | "right", excludePlacementId?: string, excludeAccessoryId?: string) => boolean;
+  /** Set a racked device's height in whole U by writing its real height in mm, so there is
+   *  one source of truth (#267). Refuses, with the reason, when growing it would hit another
+   *  item or the top of any rack it is mounted in. One undo step; the template is untouched. */
+  setRackedDeviceHeight: (pageId: string, placementId: string, heightU: number) => { ok: true } | { ok: false; message: string };
   /** Link a schematic room to a rack-builder rack (and update both sides atomically). */
   linkRoomToRack: (roomId: string, pageId: string, rackId: string) => void;
   /** Remove the link between a room and its rack. */
@@ -2627,6 +2635,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   customTemplateGroupAssignments: _initCustomMeta.groupAssignments,
   categoryOrder: loadCategoryOrder(),
   routedEdges: {},
+  focusNodeIds: null,
   routingDebugData: null,
   deviceContextMenu: null,
   setDeviceContextMenu: (menu) => set({ deviceContextMenu: menu }),
@@ -6969,6 +6978,43 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     return true;
   },
 
+  setRackedDeviceHeight: (pageId, placementId, heightU) => {
+    const state = get();
+    const elevationPages = state.pages.filter((p): p is RackElevationPage => p.type === "rack-elevation");
+    const deviceNodeId = elevationPages.find((p) => p.id === pageId)
+      ?.placements.find((pl) => pl.id === placementId)?.deviceNodeId;
+    const device = state.nodes.find((n) => n.id === deviceNodeId)?.data as DeviceData | undefined;
+    if (!deviceNodeId || !device) return { ok: false, message: "Device not found" };
+    if (!Number.isInteger(heightU) || heightU < 1) {
+      return { ok: false, message: "Height must be a whole number of U, 1 or more" };
+    }
+    const currentU = inferRackHeightU(device);
+    // Already that tall: keep the exact height on file rather than rounding it to the U.
+    if (heightU === currentU && hasRackHeight(device)) return { ok: true };
+
+    // The height belongs to the device, so it changes everywhere the device is racked
+    // (a duplicated rack page holds a second placement). Only the U it grows into matter.
+    for (const page of elevationPages) {
+      for (const pl of page.placements) {
+        if (pl.deviceNodeId !== deviceNodeId || pl.mountedOnShelfId) continue;
+        const rack = page.racks.find((r) => r.id === pl.rackId);
+        if (!rack) continue;
+        const refuse = (why: string) => ({
+          ok: false as const,
+          message: `Can't make ${device.label} ${heightU}U: ${why} in ${rack.label}${page.id === pageId ? "" : ` (${page.label})`}`,
+        });
+        for (let u = pl.uPosition + currentU; u < pl.uPosition + heightU; u++) {
+          if (u > rack.heightU) return refuse("it would go past the top");
+          if (!state.isRackSlotAvailable(page.id, rack.id, u, 1, pl.face, pl.halfRackSide, pl.id)) {
+            return refuse(`U${u} is already taken`);
+          }
+        }
+      }
+    }
+    get().patchDeviceData(deviceNodeId, { heightMm: uToMm(heightU) });
+    return { ok: true };
+  },
+
   linkRoomToRack: (roomId, pageId, rackId) => {
     const state = get();
     pushUndo({ nodes: state.nodes, edges: state.edges });
@@ -7818,15 +7864,25 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const state = get();
     pushUndo({ nodes: state.nodes, edges: state.edges });
 
-    const mergedNodes = [...state.nodes, ...newNodes];
-    const mergedEdges = ensureUniqueEdgeIds([...state.edges, ...newEdges]);
+    // Importing alongside existing content (#338): the block goes in clear space, arrives
+    // as the selection so one drag moves it, and the canvas is asked to show it.
+    const alongside = state.nodes.length > 0;
+    snapNodesToGrid(newNodes);
+    const imported = alongside
+      ? placeClearOfContent(newNodes, state.nodes, state.edges, state.routedEdges)
+          .map((n) => ({ ...n, selected: true }) as SchematicNode)
+      : newNodes;
+    const deselect = <T extends { selected?: boolean }>(x: T): T => (x.selected ? { ...x, selected: false } : x);
+
+    const mergedNodes = [...state.nodes.map(deselect), ...imported];
+    const mergedEdges = ensureUniqueEdgeIds([...state.edges.map(deselect), ...newEdges]);
 
     syncCounters(mergedNodes, mergedEdges);
-    snapNodesToGrid(mergedNodes);
 
     set({
       nodes: renumberNodes(mergedNodes),
       edges: mergedEdges,
+      ...(alongside ? { activePage: "schematic", focusNodeIds: imported.map((n) => n.id) } : {}),
     });
     // A CSV import establishes real content the same way New / Open / Import do,
     // so it re-arms autosave too. Without this, importing after a failed initial

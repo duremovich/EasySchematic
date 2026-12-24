@@ -9,7 +9,7 @@ import type {
 } from "./types";
 import { getPaperSize, PAGE_MARGIN_IN } from "./printConfig";
 import { loadInterFont, drawElevation, drawSideView, hasInterItalic } from "./rackPdf";
-import { computeRackStats, formatStatsLine } from "./rackStats";
+import { computeRackStats, formatStatsLine, formatUnknownsLine } from "./rackStats";
 import { computeCellRects, normalizeSizes, getFieldValue } from "./titleBlockLayout";
 import { useSchematicStore } from "./store";
 
@@ -240,12 +240,8 @@ export async function exportPrintSheetPdf(opts: PrintSheetPdfOptions): Promise<v
         doc.setTextColor(68, 68, 68); // #444
         doc.text(statsLine, centerX, pos.y + size.h + 14 * PX_TO_MM, { align: "center", baseline: "top", maxWidth: size.w });
 
-        if (stats.unknownDepthCount > 0 || stats.unknownWeightCount > 0 || stats.unknownPowerCount > 0) {
-          const caveat = [
-            stats.unknownDepthCount > 0 ? `${stats.unknownDepthCount} unknown depth` : null,
-            stats.unknownWeightCount > 0 ? `${stats.unknownWeightCount} unknown weight` : null,
-            stats.unknownPowerCount > 0 ? `${stats.unknownPowerCount} unknown power` : null,
-          ].filter(Boolean).join(" · ");
+        const caveat = formatUnknownsLine(stats);
+        if (caveat) {
           doc.setFontSize(7 * PX_TO_PT); // = 5.25pt to match UI 7px
           doc.setTextColor(153, 153, 153);
           doc.text(caveat, centerX, pos.y + size.h + 26 * PX_TO_MM, { align: "center", baseline: "top", maxWidth: size.w });

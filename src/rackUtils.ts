@@ -14,6 +14,9 @@ export const MM_PER_U = 44.45;
 /** Convert millimeters to rack units (rounded to nearest whole U) */
 export const mmToU = (mm: number): number => Math.round(mm / MM_PER_U);
 
+/** Device height in mm for a whole number of rack units. */
+export const uToMm = (u: number): number => Math.round(u * MM_PER_U * 100) / 100;
+
 /**
  * Minimal device shape needed to reason about rack sizing. Satisfied by both
  * placed devices (DeviceData) and library entries (DeviceTemplate), so rack
@@ -45,6 +48,11 @@ export function inferRackHeightU(data: RackSizable): number {
   if (portCount <= 20) return 2;
   if (portCount <= 40) return 3;
   return 4;
+}
+
+/** Without a real height, inferRackHeightU is only a guess — the rack view says so (#267). */
+export function hasRackHeight(data: Pick<DeviceData, "heightMm">): boolean {
+  return !!data.heightMm;
 }
 
 /**
@@ -91,6 +99,19 @@ export function inferRackForm(device: RackSizable): RackForm {
 
   // Has heightMm but no widthMm — can't say
   return "unknown";
+}
+
+/** Library tooltip for a device with no height: what racking it will actually do, and where
+ *  its height can be set. */
+export function noHeightHint(device: RackSizable): string {
+  switch (inferRackForm(device)) {
+    case "shelf-only":
+      return "No height set — goes on a shelf; add its height in the device editor";
+    case "oversize":
+      return "No height set — too wide to rack as it is; if it's a 19-inch unit, add its height in the device editor";
+    default:
+      return "No height set — drop on a shelf, or rack it and right-click to set its height";
+  }
 }
 
 /**

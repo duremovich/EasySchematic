@@ -322,6 +322,20 @@ function SchematicCanvas() {
     rfInstance.fitView({ duration: 200, padding: 0.1 });
   }, [loadSeq, nodesInitialized, rfInstance]);
 
+  // Bring freshly imported content into view when it lands beside an existing schematic (#338).
+  const focusNodeIds = useSchematicStore((s) => s.focusNodeIds);
+  useEffect(() => {
+    if (!focusNodeIds || !nodesInitialized) return;
+    // Coming from another page, this canvas has just reloaded the schematic from the
+    // autosave, which holds no selection, so select the imported block again.
+    const focused = new Set(focusNodeIds);
+    useSchematicStore.setState((s) => ({
+      focusNodeIds: null,
+      nodes: s.nodes.map((n) => (focused.has(n.id) && !n.selected ? { ...n, selected: true } : n)),
+    }));
+    rfInstance.fitView({ nodes: focusNodeIds.map((id) => ({ id })), duration: 200, padding: 0.1 });
+  }, [focusNodeIds, nodesInitialized, rfInstance]);
+
   // Locked rooms have pointer-events: none (CSS) so right-clicks fall through.
   // React Flow's pane handler uses wrapHandler() which only fires when
   // event.target === paneDiv, so onPaneContextMenu never triggers for these.

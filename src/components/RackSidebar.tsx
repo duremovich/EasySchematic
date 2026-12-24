@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import { useSchematicStore } from "../store";
 import type { DeviceData, RackElevationPage, RackType, RackData, RoomData } from "../types";
 import { RACK_TYPE_LABELS } from "../types";
-import { inferRackHeightU } from "../rackUtils";
-import { aggregateRackStats, computeRackStats, formatStatsLine } from "../rackStats";
+import { inferRackHeightU, noHeightHint } from "../rackUtils";
+import { aggregateRackStats, computeRackStats, formatStatsLine, formatUnknownsLine } from "../rackStats";
 import { getDevicesInRoom } from "../rackLink";
 import { resolveDeviceLabel } from "../displayName";
 
@@ -89,13 +89,9 @@ export default function RackSidebar({ page }: RackSidebarProps) {
             Page Totals
           </div>
           <div className="text-neutral-700 text-[11px] leading-tight">{formatStatsLine(pageStats)}</div>
-          {(pageStats.unknownDepthCount > 0 || pageStats.unknownWeightCount > 0 || pageStats.unknownPowerCount > 0) && (
+          {formatUnknownsLine(pageStats) && (
             <div className="text-neutral-400 text-[10px] mt-0.5">
-              {[
-                pageStats.unknownDepthCount > 0 ? `${pageStats.unknownDepthCount} unknown depth` : null,
-                pageStats.unknownWeightCount > 0 ? `${pageStats.unknownWeightCount} unknown weight` : null,
-                pageStats.unknownPowerCount > 0 ? `${pageStats.unknownPowerCount} unknown power` : null,
-              ].filter(Boolean).join(" · ")}
+              {formatUnknownsLine(pageStats)}
             </div>
           )}
         </div>
@@ -224,7 +220,7 @@ export default function RackSidebar({ page }: RackSidebarProps) {
                 draggable
                 onDragStart={(e) => handleDragStart(e, node.id, heightU)}
                 onDragEnd={handleDragEnd}
-                title={needsShelf ? `No height set — drop on a shelf accessory · ${data.label}` : data.label}
+                title={needsShelf ? `${noHeightHint(data)} · ${data.label}` : data.label}
               >
                 <span className="truncate">{resolved.text}</span>
                 <span className="text-neutral-400 ml-1 shrink-0">

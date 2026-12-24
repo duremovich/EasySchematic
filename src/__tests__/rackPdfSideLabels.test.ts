@@ -12,7 +12,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { jsPDF } from "jspdf";
 import { exportRackPdf, drawSideView, loadInterFont } from "../rackPdf";
-import type { DeviceData, RackElevationPage, SchematicNode } from "../types";
+import { exportPrintSheetPdf } from "../printSheetPdf";
+import type { DeviceData, PrintSheetPage, RackElevationPage, SchematicNode } from "../types";
 
 // Every text() call on every jsPDF the export builds, in draw order. `drawn`
 // pairs each string with its rendered width and the width of the most recent
@@ -142,5 +143,33 @@ describe("rack PDF side view labels (#416)", () => {
     );
     expect(textCalls).toContain("C9300-48");
     expect(textCalls).not.toContain("Side");
+  });
+});
+
+describe("rack PDFs count devices with no height data (#267)", () => {
+  const noHeight = [...nodes, device("mystery", { label: "Mystery Box" })];
+  const withMystery: RackElevationPage = {
+    ...rackPage,
+    placements: [...rackPage.placements, { id: "p6", rackId: "rack-1", deviceNodeId: "mystery", uPosition: 2, face: "front" }],
+  };
+  const sheet: PrintSheetPage = {
+    id: "sheet-1", label: "Sheet 1", type: "print-sheet", paperId: "letter", orientation: "landscape", showTitleBlock: false,
+    viewports: [{ id: "vp-1", rackRefPageId: "rack-page-1", rackRefId: "rack-1", kind: "rack-front", positionMm: { x: 20, y: 10 }, sizeMm: { w: 60, h: 160 } }],
+  };
+  const grey = "1 unknown height · 1 unknown depth · 6 unknown weight · 6 unknown power";
+
+  it("in the rack PDF", async () => {
+    textCalls.length = 0;
+    await exportRackPdf({ pages: [withMystery], nodes: noHeight, schematicName: "Rack Test" });
+    expect(textCalls).toContain(grey);
+    textCalls.length = 0;
+    await exportRackPdf({ pages: [rackPage], nodes, schematicName: "Rack Test" });
+    expect(textCalls.join("\n")).not.toContain("unknown height");
+  });
+
+  it("in the print sheet PDF", async () => {
+    textCalls.length = 0;
+    await exportPrintSheetPdf({ pages: [withMystery, sheet], nodes: noHeight, schematicName: "Rack Test" });
+    expect(textCalls).toContain(grey);
   });
 });

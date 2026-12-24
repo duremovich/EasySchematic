@@ -4,7 +4,7 @@ import { useSchematicStore } from "../store";
 import type { DeviceData, RackElevationPage } from "../types";
 import { useContextMenuPosition } from "../hooks/useContextMenuPosition";
 import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
-import { inferRackHeightU } from "../rackUtils";
+import { hasRackHeight, inferRackHeightU } from "../rackUtils";
 import { canHideAdapter, isAdapterNodeHidden, toggleAdapterVisibility } from "../adapterVisibility";
 
 const closeMenu = () => useSchematicStore.setState({ deviceContextMenu: null });
@@ -196,7 +196,11 @@ export default function DeviceContextMenu() {
                             uPosition: u,
                             face: "front",
                           });
-                          state.addToast(`Placed ${deviceData.label} in ${rack.label} at U${u}`, "success");
+                          state.addToast(
+                            `Placed ${deviceData.label} in ${rack.label} at U${u}`
+                              + (hasRackHeight(deviceData) ? "" : `. It has no height data, so it's shown as ${heightU}U.`),
+                            "success",
+                          );
                           useSchematicStore.setState({ deviceContextMenu: null });
                           return;
                         }

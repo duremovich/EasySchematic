@@ -18,7 +18,7 @@ import {
   shelfInnerWidthMm,
   PX_PER_MM as RACK_PX_PER_MM,
 } from "./rackUtils";
-import { computeRackStats, formatStatsLine } from "./rackStats";
+import { computeRackStats, formatStatsLine, formatUnknownsLine } from "./rackStats";
 import { contrastingTextColor, CONTRAST_BLACK } from "./colorContrast";
 import { wrapLabel } from "./components/rackFaceConstants";
 import { resolveDeviceLabel, type SchematicDisplayDefaults } from "./displayName";
@@ -657,12 +657,8 @@ export function drawStatsFooter(
   doc.setTextColor(40, 40, 40);
   doc.text(line, centerXMm, yMm, { align: "center" });
 
-  if (stats.unknownDepthCount > 0 || stats.unknownWeightCount > 0 || stats.unknownPowerCount > 0) {
-    const caveat = [
-      stats.unknownDepthCount > 0 ? `${stats.unknownDepthCount} unknown depth` : null,
-      stats.unknownWeightCount > 0 ? `${stats.unknownWeightCount} unknown weight` : null,
-      stats.unknownPowerCount > 0 ? `${stats.unknownPowerCount} unknown power` : null,
-    ].filter(Boolean).join(" · ");
+  const caveat = formatUnknownsLine(stats);
+  if (caveat) {
     doc.setFont("Inter", "normal");
     doc.setFontSize(7);
     doc.setTextColor(120, 120, 120);

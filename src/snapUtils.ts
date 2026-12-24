@@ -90,7 +90,8 @@ function fallbackHeight(node: SchematicNode): number {
   return node.type === "stub-label" || node.type === "text-stub" ? STUB_H_EST : estimateDeviceHeight(node);
 }
 
-function nodeRect(node: SchematicNode): Rect {
+/** Node rect in its parent's coords. */
+export function nodeRect(node: SchematicNode): Rect {
   const w = node.measured?.width ?? (node.width as number) ?? (node.style?.width as number) ?? fallbackWidth(node);
   const h = node.measured?.height ?? (node.height as number) ?? (node.style?.height as number) ?? fallbackHeight(node);
   return {
