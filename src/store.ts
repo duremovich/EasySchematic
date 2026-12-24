@@ -42,6 +42,7 @@ import type { ReactFlowInstance } from "@xyflow/react";
 import type { SignalType, ConnectorType, ScrollConfig, LineStyle, LabelCaseMode, DistanceSettings, PanMode, StubLabelPageMode, DefaultConnectionType, ProjectStatus } from "./types";
 import { defaultStubPlacement, healStubPortAlignment, nearestStubHandleSide, reconcileStubPairs, stubTagEndOf, STUB_H_EST, STUB_W_EST } from "./stubPlacement";
 import { placeClearOfContent } from "./importPlacement";
+import { isRackRunFree } from "./rackLink";
 import { estimateDeviceHeight, getPortAbsolutePositions, parentOffsetFromMap, settleTagsAfterMove, tagHostId } from "./snapUtils";
 import { stampNewDevice } from "./deviceWidth";
 import { reanchorWidthChanges } from "./deviceWidthRefit";
@@ -1080,6 +1081,9 @@ interface SchematicState {
   addShelfMountedDevice: (pageId: string, shelfId: string, deviceNodeId: string) => string | null;
   /** Check if a U range is available in a rack for placement */
   isRackSlotAvailable: (pageId: string, rackId: string, uPosition: number, heightU: number, face: "front" | "rear", halfRackSide?: "left" | "right", excludePlacementId?: string, excludeAccessoryId?: string) => boolean;
+  /** Place several devices at slots already chosen for them, as a drop would: half-rack side
+   *  kept, shelves created. One undo step. */
+  placeDevicesInRack: (pageId: string, placements: Omit<RackDevicePlacement, "id">[]) => void;
   /** Set a racked device's height in whole U by writing its real height in mm, so there is
    *  one source of truth (#267). Refuses, with the reason, when growing it would hit another
    *  item or the top of any rack it is mounted in. One undo step; the template is untouched. */
@@ -7042,39 +7046,21 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const rack = page.racks.find((r) => r.id === rackId);
     if (!rack) return false;
 
-    // Check bounds
-    if (uPosition < 1 || uPosition + heightU - 1 > rack.heightU) return false;
+    return isRackRunFree(
+      page,
+      rack,
+      (id) => state.nodes.find((n) => n.id === id)?.data as DeviceData | undefined,
+      { uPosition, heightU, face, halfRackSide },
+      { placementId: excludePlacementId, accessoryId: excludeAccessoryId },
+    );
+  },
 
-    // Check against existing placements on this rack and face
-    for (const p of page.placements) {
-      if (p.rackId !== rackId || p.face !== face) continue;
-      if (excludePlacementId && p.id === excludePlacementId) continue;
-      // Shelf-mounted devices are passengers — the shelf already claims its U slots
-      if (p.mountedOnShelfId) continue;
-      const device = state.nodes.find((n) => n.id === p.deviceNodeId);
-      const deviceData = device?.data as DeviceData | undefined;
-      const deviceHeightU = deviceData ? inferRackHeightU(deviceData) : 1;
-      const pTop = p.uPosition + deviceHeightU - 1;
-      const newTop = uPosition + heightU - 1;
-      // Check U range overlap
-      if (p.uPosition <= newTop && uPosition <= pTop) {
-        // Ranges overlap — check width compatibility
-        if (!p.halfRackSide || !halfRackSide) return false; // either is full-width → blocked
-        if (p.halfRackSide === halfRackSide) return false;  // same side → blocked
-        // Different sides of half-rack → OK
-      }
-    }
-
-    // Check against accessories
-    for (const a of page.accessories) {
-      if (a.rackId !== rackId || a.face !== face) continue;
-      if (excludeAccessoryId && a.id === excludeAccessoryId) continue;
-      const aTop = a.uPosition + a.heightU - 1;
-      const newTop = uPosition + heightU - 1;
-      if (a.uPosition <= newTop && uPosition <= aTop) return false;
-    }
-
-    return true;
+  placeDevicesInRack: (pageId, placements) => {
+    const byDevice = new Map(placements.map((p) => [p.deviceNodeId, p]));
+    runAsSingleUndoStep([...byDevice.keys()], (id) => {
+      const p = byDevice.get(id)!;
+      get().addPlacementSmart(pageId, p.rackId, id, p.uPosition, p.face, p.halfRackSide);
+    });
   },
 
   setRackedDeviceHeight: (pageId, placementId, heightU) => {

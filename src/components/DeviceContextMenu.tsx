@@ -4,7 +4,8 @@ import { useSchematicStore } from "../store";
 import type { DeviceData, RackElevationPage } from "../types";
 import { useContextMenuPosition } from "../hooks/useContextMenuPosition";
 import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
-import { hasRackHeight, inferRackHeightU } from "../rackUtils";
+import { hasRackHeight, inferRackForm } from "../rackUtils";
+import { findRackSlot, noRackSpaceMessage, TOO_WIDE_FOR_RACK } from "../rackLink";
 import { canHideAdapter, isAdapterNodeHidden, toggleAdapterVisibility } from "../adapterVisibility";
 
 const closeMenu = () => useSchematicStore.setState({ deviceContextMenu: null });
@@ -187,25 +188,21 @@ export default function DeviceContextMenu() {
                     indent
                     onClick={() => {
                       const state = useSchematicStore.getState();
-                      const heightU = inferRackHeightU(deviceData);
-                      for (let u = 1; u <= rack.heightU - heightU + 1; u++) {
-                        if (state.isRackSlotAvailable(page.id, rack.id, u, heightU, "front")) {
-                          state.addRackPlacement(page.id, {
-                            rackId: rack.id,
-                            deviceNodeId: nodeId,
-                            uPosition: u,
-                            face: "front",
-                          });
-                          state.addToast(
-                            `Placed ${deviceData.label} in ${rack.label} at U${u}`
-                              + (hasRackHeight(deviceData) ? "" : `. It has no height data, so it's shown as ${heightU}U.`),
-                            "success",
-                          );
-                          useSchematicStore.setState({ deviceContextMenu: null });
-                          return;
-                        }
+                      const slot = findRackSlot(page, rack, deviceData, (id) =>
+                        state.nodes.find((n) => n.id === id)?.data as DeviceData | undefined);
+                      if (inferRackForm(deviceData) === "oversize") {
+                        state.addToast(TOO_WIDE_FOR_RACK, "error");
+                      } else if (!slot) {
+                        state.addToast(noRackSpaceMessage(rack, deviceData), "error");
+                      } else {
+                        state.addPlacementSmart(page.id, rack.id, nodeId, slot.uPosition, "front", slot.halfRackSide);
+                        state.addToast(
+                          `Placed ${deviceData.label} in ${rack.label} at U${slot.uPosition}`
+                            + (slot.mode === "shelf-only" ? " on a new shelf" : slot.halfRackSide ? `, ${slot.halfRackSide} half` : "")
+                            + (hasRackHeight(deviceData) ? "" : `. It has no height data, so it's shown as ${slot.heightU}U.`),
+                          "success",
+                        );
                       }
-                      state.addToast(`No space in ${rack.label} for ${heightU}U device`, "error");
                       useSchematicStore.setState({ deviceContextMenu: null });
                     }}
                   />

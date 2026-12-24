@@ -8,7 +8,6 @@ import { RACK_ACCESSORY_LABELS, RACK_TYPE_LABELS } from "../types";
 import {
   hasRackHeight,
   inferRackHeightU,
-  inferRackForm,
   autoLayoutPorts,
   PX_PER_MM,
   getRackDepthConflicts,
@@ -30,7 +29,7 @@ import FacePlateEditor from "./FacePlateEditor";
 import { RackMiniMap, RackZoomControls, type MiniMapItem } from "./RackViewControls";
 import { clampZoom, fitViewport, unionRects, type Viewport } from "../rackViewport";
 import type { FacePlateLayout } from "../types";
-import { describeProposal, getDevicesInRoom, proposeRackPlacements } from "../rackLink";
+import { describeProposal, getDevicesInRoom, proposeRackPlacements, rackSlotAt, TOO_WIDE_FOR_RACK } from "../rackLink";
 import { signalCssColor } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
 
@@ -1918,35 +1917,12 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
       }
       // Form-aware drop target — small devices auto-shelf, oversize devices reject.
       const dd = draggedDeviceNodeId ? deviceDataMap.get(draggedDeviceNodeId) : undefined;
-      const form = dd ? inferRackForm(dd) : "unknown";
-      if (form === "oversize") {
-        const clampedU = Math.max(1, Math.min(hit.uPosition, hit.rack.heightU));
-        setDropTarget({ rackId: hit.rack.id, uPosition: clampedU, heightU: 1, valid: false, mode: "oversize" });
-        return;
-      }
-      if (form === "shelf-only") {
-        // Auto-shelf is always 1U; check the slot for a 1U fit, not the device's inferred U height.
-        const clampedU = Math.max(1, Math.min(hit.uPosition, hit.rack.heightU));
-        const valid = isRackSlotAvailable(page.id, hit.rack.id, clampedU, 1, activeFace, undefined);
-        setDropTarget({ rackId: hit.rack.id, uPosition: clampedU, heightU: 1, valid, mode: "shelf-only" });
-        return;
-      }
-      const heightU = draggedDeviceHeightU;
-      const clampedU = Math.max(1, Math.min(hit.uPosition, hit.rack.heightU - heightU + 1));
-      if (form === "half") {
-        // Cursor-side preference: rack-local x against the interior centerline.
-        const rackInteriorLeft = hit.rack.position.x + RACK_PAD_X + RULER_WIDTH + DEVICE_INSET;
-        const preferred: "left" | "right" = c.x < rackInteriorLeft + FULL_WIDTH / 2 ? "left" : "right";
-        const other: "left" | "right" = preferred === "left" ? "right" : "left";
-        const preferredOk = isRackSlotAvailable(page.id, hit.rack.id, clampedU, heightU, activeFace, preferred);
-        const otherOk = !preferredOk && isRackSlotAvailable(page.id, hit.rack.id, clampedU, heightU, activeFace, other);
-        const side: "left" | "right" = preferredOk ? preferred : other;
-        const valid = preferredOk || otherOk;
-        setDropTarget({ rackId: hit.rack.id, uPosition: clampedU, heightU, valid, mode: "direct", halfRackSide: side });
-        return;
-      }
-      const valid = isRackSlotAvailable(page.id, hit.rack.id, clampedU, heightU, activeFace, undefined);
-      setDropTarget({ rackId: hit.rack.id, uPosition: clampedU, heightU, valid, mode: "direct" });
+      // Cursor-side preference: rack-local x against the interior centerline.
+      const rackInteriorLeft = hit.rack.position.x + RACK_PAD_X + RULER_WIDTH + DEVICE_INSET;
+      const preferred = c.x < rackInteriorLeft + FULL_WIDTH / 2 ? "left" : "right";
+      const slot = rackSlotAt(dd, hit.rack, hit.uPosition, draggedDeviceHeightU, preferred,
+        (u, h, side) => isRackSlotAvailable(page.id, hit.rack.id, u, h, activeFace, side));
+      setDropTarget({ rackId: hit.rack.id, ...slot });
     } else {
       setDropTarget(null);
     }
@@ -1957,7 +1933,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
     const deviceNodeId = e.dataTransfer.getData("application/x-rack-device-id");
     if (!deviceNodeId || !dropTarget) { setDropTarget(null); return; }
     if (dropTarget.mode === "oversize") {
-      addToast("Device is too wide to fit in this rack — can't be racked.", "error");
+      addToast(TOO_WIDE_FOR_RACK, "error");
       setDropTarget(null);
       return;
     }
@@ -1975,7 +1951,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
       placed = result.ok;
       onShelf = result.ok && !!result.shelfId;
       if (!result.ok && result.reason === "oversize") {
-        addToast("Device is too wide to fit in this rack — can't be racked.", "error");
+        addToast(TOO_WIDE_FOR_RACK, "error");
       }
     }
     const dd = deviceDataMap.get(deviceNodeId);
@@ -2186,7 +2162,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
                             const state = useSchematicStore.getState();
                             const roomDevices = getDevicesInRoom(rack.linkedRoomId!, state.nodes);
                             const proposal = proposeRackPlacements(rack, roomDevices, page.placements, state.nodes, page.accessories);
-                            for (const p of proposal.placements) state.addRackPlacement(page.id, p);
+                            state.placeDevicesInRack(page.id, proposal.placements);
                             state.addToast(describeProposal(proposal), "info");
                           }}
                         >
