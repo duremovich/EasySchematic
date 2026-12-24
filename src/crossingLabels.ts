@@ -18,6 +18,7 @@ import type { PageRect } from "./printPageGrid";
 import type { RoutedEdge } from "./edgeRouter";
 import type { PillLimit } from "./continuationPill";
 import type {
+  ContinuationName,
   ConnectionEdge,
   DeviceData,
   SchematicNode,
@@ -25,6 +26,7 @@ import type {
   StubLabelData,
 } from "./types";
 import { signalColor } from "./typeRegistry";
+import { shortNameOrLabel } from "./displayName";
 
 /** What a pill says: the device on the far side of the boundary, and its room. */
 export interface CrossingLabelInfo {
@@ -43,13 +45,15 @@ export interface CrossingLabelInfo {
  *
  * `transform` applies the display-case preference (#294). Pill placement is
  * width-driven since #357, so a surface that skipped the transform would not merely
- * read differently, it would put its pills somewhere else.
+ * read differently, it would put its pills somewhere else. The same goes for
+ * `nameMode`, the per-file choice of device name or short name (#400).
  */
 export function buildCrossingLabelInfo(
   nodes: readonly SchematicNode[],
   edges: readonly ConnectionEdge[],
   transform: (label: string | null | undefined) => string,
   hiddenAdapterIds?: ReadonlySet<string>,
+  nameMode: ContinuationName = "device",
 ): Map<string, CrossingLabelInfo> {
   const info = new Map<string, CrossingLabelInfo>();
 
@@ -62,7 +66,7 @@ export function buildCrossingLabelInfo(
       const parentLabel = parent ? (parent.data as { label?: string }).label : undefined;
       if (parentLabel) room = transform(parentLabel);
     }
-    info.set(n.id, { label: transform(data.label), room });
+    info.set(n.id, { label: transform(nameMode === "short" ? shortNameOrLabel(data) : data.label), room });
   }
 
   for (const n of nodes) {
@@ -136,6 +140,7 @@ export function computeCrossingLabels(
   signalColorOverrides: Partial<Record<SignalType, string>> | undefined,
   transform: (label: string | null | undefined) => string,
   hiddenAdapterIds?: ReadonlySet<string>,
+  nameMode?: ContinuationName,
 ): CrossingLabel[] {
   if (pages.length <= 1) return [];
 
@@ -153,7 +158,7 @@ export function computeCrossingLabels(
 
   // Devices, plus the stub tags proxied to their far device — the same lookup the
   // PDF builds, so neither surface can emit a pill the other skips (#361).
-  const nodeInfo = buildCrossingLabelInfo(nodes, edges, transform, hiddenAdapterIds);
+  const nodeInfo = buildCrossingLabelInfo(nodes, edges, transform, hiddenAdapterIds, nameMode);
 
   // Build edge lookup
   const edgeMap = new Map(edges.map((e) => [e.id, e]));

@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.stubGlobal("cancelAnimationFrame", cancelFrame);
   vi.stubGlobal("document", {
     visibilityState: "visible",
-    querySelector: () => ({}),
+    querySelector: () => ({ querySelectorAll: () => [] }),
     documentElement: {
       setAttribute: (n: string) => attributes.add(n),
       removeAttribute: (n: string) => attributes.delete(n),

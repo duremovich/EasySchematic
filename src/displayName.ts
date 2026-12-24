@@ -57,6 +57,13 @@ function autoNumberSuffix(label: string, baseLabel: string | undefined): string 
   return "";
 }
 
+/** The device's own short name with its auto-number, or the full name when it has none.
+ *  Never the model number: this answers an explicit "use the short name" (#400). */
+export function shortNameOrLabel(device: Pick<DeviceData, "label" | "shortName" | "baseLabel">): string {
+  const shortName = device.shortName?.trim();
+  return shortName ? shortName + autoNumberSuffix(device.label, device.baseLabel) : device.label;
+}
+
 /** Width available to the device name inside the header band: the 144-px device
  *  box, less its 1-px left/right border, less the header's `px-3` padding. */
 export const DEVICE_LABEL_AVAIL_PX = 144 - 2 - 24;

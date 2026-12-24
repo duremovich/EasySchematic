@@ -18,6 +18,8 @@ function PrintViewBar() {
   const titleBlockLayout = useSchematicStore((s) => s.titleBlockLayout);
   const printTitleBlockEnabled = useSchematicStore((s) => s.printTitleBlockEnabled);
   const setPrintTitleBlockEnabled = useSchematicStore((s) => s.setPrintTitleBlockEnabled);
+  const printContinuationName = useSchematicStore((s) => s.printContinuationName);
+  const setPrintContinuationName = useSchematicStore((s) => s.setPrintContinuationName);
   // Subscribe to node positions so page count updates when nodes move
   useSchematicStore((s) =>
     s.nodes.map((n) => `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${n.measured?.width ?? 0},${n.measured?.height ?? 0}`).join("|"),
@@ -86,7 +88,7 @@ function PrintViewBar() {
   }
 
   return (
-    <div className="h-10 bg-blue-50 border-b border-blue-200 flex items-center px-3 gap-3 shrink-0" data-print-hide>
+    <div className="min-h-10 bg-blue-50 border-b border-blue-200 flex flex-wrap items-center px-3 py-1 gap-x-3 gap-y-1 shrink-0" data-print-hide>
       {/* Paper size */}
       <label className="flex items-center gap-1.5 text-xs text-gray-600">
         Paper
@@ -223,6 +225,22 @@ function PrintViewBar() {
         Title Block
       </button>
 
+      {/* Off-page boxes — which name they carry, on screen and in the PDF (#400). */}
+      <label
+        className="flex items-center gap-1.5 text-xs text-gray-600"
+        title="Name shown in the boxes where a cable continues on another page. Devices without a short name show their device name."
+      >
+        Off-page
+        <select
+          className="text-xs bg-white border border-gray-300 rounded px-1.5 py-0.5 text-gray-800"
+          value={printContinuationName}
+          onChange={(e) => setPrintContinuationName(e.target.value as "device" | "short")}
+        >
+          <option value="device">Device name</option>
+          <option value="short">Short name</option>
+        </select>
+      </label>
+
       {/* Signal Key — the legend renders as "SIGNAL KEY" on every surface, so the
           toggle says the same (#358). The colorKey* state names are unchanged. */}
       <div className="relative" ref={ckButtonRef}>
@@ -341,11 +359,9 @@ function PrintViewBar() {
         )}
       </div>
 
-      <div className="flex-1" />
-
       {/* Export PDF */}
       <button
-        className="px-3 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700 font-medium cursor-pointer"
+        className="ml-auto px-3 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700 font-medium cursor-pointer"
         onClick={handleExportPdf}
       >
         Export PDF

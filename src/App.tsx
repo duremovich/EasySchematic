@@ -2151,13 +2151,15 @@ export default function App() {
         useSchematicStore.getState().toggleDebugEdges();
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "s") {
         e.preventDefault();
-        window.dispatchEvent(new CustomEvent("easyschematic:save-as"));
+        // A held key repeats, and each repeat would download another copy where the
+        // browser blocks the save window (#492).
+        if (!e.repeat) window.dispatchEvent(new CustomEvent("easyschematic:save-as"));
       } else if ((e.ctrlKey || e.metaKey) && k === "s") {
         e.preventDefault();
-        window.dispatchEvent(new CustomEvent("easyschematic:save"));
+        if (!e.repeat) window.dispatchEvent(new CustomEvent("easyschematic:save"));
       } else if ((e.ctrlKey || e.metaKey) && k === "o") {
         e.preventDefault();
-        window.dispatchEvent(new CustomEvent("easyschematic:open"));
+        if (!e.repeat) window.dispatchEvent(new CustomEvent("easyschematic:open"));
       } else if (e.key === "F9") {
         e.preventDefault();
         const s = useSchematicStore.getState();

@@ -1,12 +1,15 @@
 import { useCallback } from "react";
+import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore } from "../store";
 import type { RoomData } from "../types";
+import { exportRoomPdf } from "../roomExport";
 import { useContextMenuPosition } from "../hooks/useContextMenuPosition";
 import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
 
 const closeMenu = () => useSchematicStore.setState({ roomContextMenu: null });
 
 export default function RoomContextMenu() {
+  const rfInstance = useReactFlow();
   const menu = useSchematicStore((s) => s.roomContextMenu);
   const { ref: menuRef, pos: menuPos } = useContextMenuPosition(
     menu?.screenX ?? 0,
@@ -33,6 +36,12 @@ export default function RoomContextMenu() {
     useSchematicStore.getState().toggleEquipmentRack(menu.nodeId);
     useSchematicStore.setState({ roomContextMenu: null });
   }, [menu]);
+
+  const exportPdf = useCallback(() => {
+    if (!menu) return;
+    useSchematicStore.setState({ roomContextMenu: null });
+    exportRoomPdf(rfInstance, menu.nodeId);
+  }, [menu, rfInstance]);
 
   const deleteRoom = useCallback(() => {
     if (!menu) return;
@@ -73,6 +82,7 @@ export default function RoomContextMenu() {
         label={isEquipmentRack ? "Remove Equipment Rack" : "Mark as Equipment Rack"}
         onClick={toggleEquipmentRack}
       />
+      <MenuItem label="Export Room as PDF" onClick={exportPdf} />
       <div className="border-t border-gray-200 my-1" />
       <MenuItem label="Delete Room" onClick={deleteRoom} danger />
       <MenuItem label="Delete Room & Contents" onClick={deleteRoomAndContents} danger />

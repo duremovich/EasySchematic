@@ -56,6 +56,48 @@ export interface FlowRect {
   height: number;
 }
 
+/** The smallest rectangle holding `base` and every one of `rects`. */
+export function unionRects(base: FlowRect, rects: readonly FlowRect[]): FlowRect {
+  let { x, y } = base;
+  let right = x + base.width;
+  let bottom = y + base.height;
+  for (const r of rects) {
+    x = Math.min(x, r.x);
+    y = Math.min(y, r.y);
+    right = Math.max(right, r.x + r.width);
+    bottom = Math.max(bottom, r.y + r.height);
+  }
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/** Where the drawn cables and their labels are, in flow coordinates (#491). Read off the
+ *  canvas itself: label sizes exist nowhere else. Stub tags are nodes, so not included. */
+export function measureCables(viewportEl: HTMLElement): FlowRect[] {
+  const rects: FlowRect[] = [];
+  for (const path of viewportEl.querySelectorAll<SVGPathElement>(".react-flow__edge-path")) {
+    const box = path.getBBox();
+    if (!(box.width > 0 || box.height > 0)) continue; // not routed yet: nothing drawn
+    const half = (parseFloat(getComputedStyle(path).strokeWidth) || 0) / 2;
+    rects.push({ x: box.x - half, y: box.y - half, width: box.width + half * 2, height: box.height + half * 2 });
+  }
+  const labels = viewportEl.querySelectorAll<HTMLElement>("[data-cable-label]");
+  if (labels.length > 0) {
+    // On screen the viewport's own box starts at the flow origin, scaled by the zoom.
+    const origin = viewportEl.getBoundingClientRect();
+    const zoom = new DOMMatrixReadOnly(getComputedStyle(viewportEl).transform).a;
+    for (const label of labels) {
+      const r = label.getBoundingClientRect();
+      rects.push({
+        x: (r.left - origin.left) / zoom,
+        y: (r.top - origin.top) / zoom,
+        width: r.width / zoom,
+        height: r.height / zoom,
+      });
+    }
+  }
+  return rects;
+}
+
 export interface FlowCaptureOptions {
   /** Requested pixel ratio; capped by `budget` (may fall below 1 to downsample). */
   pixelRatio: number;
@@ -170,9 +212,10 @@ export async function exportImage(
 
   const nodes = reactFlowInstance.getNodes();
   if (nodes.length === 0) return;
-  if (!document.querySelector(".react-flow__viewport")) return;
+  const viewportEl = document.querySelector<HTMLElement>(".react-flow__viewport");
+  if (!viewportEl) return;
 
-  const bounds = reactFlowInstance.getNodesBounds(nodes);
+  const nodeBounds = reactFlowInstance.getNodesBounds(nodes);
 
   // Download from a Blob, never a base64 data URL: the URL doubles the image in
   // memory as a giant string, and Chrome silently drops data-URL downloads past
@@ -180,6 +223,7 @@ export async function exportImage(
   let blob: Blob | null;
   try {
     ({ blob } = await runExclusiveCapture(async () => {
+      const bounds = unionRects(nodeBounds, measureCables(viewportEl));
       const stall = stallSignal();
       try {
         return await captureFlowRegion(bounds, { pixelRatio, format, backgroundColor, signal: stall.signal });

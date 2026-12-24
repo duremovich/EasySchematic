@@ -367,6 +367,7 @@ function PageBoundaryOverlay() {
   const colorKeyColumns = useSchematicStore((s) => s.colorKeyColumns);
   const colorKeyPage = useSchematicStore((s) => s.colorKeyPage);
   const colorKeyOverrides = useSchematicStore((s) => s.colorKeyOverrides);
+  const printContinuationName = useSchematicStore((s) => s.printContinuationName);
   const printOriginOffsetX = useSchematicStore((s) => s.printOriginOffsetX);
   const printOriginOffsetY = useSchematicStore((s) => s.printOriginOffsetY);
   const setPrintOriginOffset = useSchematicStore((s) => s.setPrintOriginOffset);
@@ -400,8 +401,9 @@ function PageBoundaryOverlay() {
       // width-driven since #357, so differing text would also move the pills.
       (label) => transformLabel(label, labelCase),
       hiddenAdapterNodeIds,
+      printContinuationName,
     ),
-    [pages, routedEdges, storeEdges, storeNodes, signalColors, labelCase, hiddenAdapterNodeIds],
+    [pages, routedEdges, storeEdges, storeNodes, signalColors, labelCase, hiddenAdapterNodeIds, printContinuationName],
   );
 
   const titleBlockBands = useMemo(

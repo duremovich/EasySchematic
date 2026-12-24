@@ -4,6 +4,7 @@ import { useSchematicStore } from "../store";
 import { exportImage } from "../exportUtils";
 import { exportDxf } from "../dxfExport";
 import { exportPdf } from "../pdfExport";
+import { runPicker } from "../filePicker";
 import { exportTemplatesToFile, readTemplateArchive } from "../templateExport";
 import { userTypeLibrary } from "../userTypes";
 import { isEmptyTypeDefs } from "../customTypes/model";
@@ -240,20 +241,23 @@ export default function MenuBar() {
     URL.revokeObjectURL(url);
   }, [exportToJSON]);
 
-  // Show the native file picker and return the chosen handle
+  // Show the native file picker and return the chosen handle, or null when there is none to
+  // write to. A blocked picker downloads a copy instead (#492). The remembered file and any
+  // cloud link stay as they were: a download gives us nothing to save to next time.
   const pickFileHandle = useCallback(async (): Promise<FileSystemFileHandle | null> => {
     const store = useSchematicStore.getState();
-    try {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: `${store.schematicName.replace(/[^a-zA-Z0-9-_ ]/g, "")}.json`,
-        types: [{ description: "EasySchematic files", accept: { "application/json": [".json"] } }],
-      });
-      return handle;
-    } catch {
-      // User cancelled the picker
-      return null;
+    const picked = await runPicker(() => window.showSaveFilePicker({
+      suggestedName: `${store.schematicName.replace(/[^a-zA-Z0-9-_ ]/g, "")}.json`,
+      types: [{ description: "EasySchematic files", accept: { "application/json": [".json"] } }],
+    }));
+    if (picked.status === "picked") return picked.value;
+    if (picked.status === "blocked") {
+      downloadFile();
+      const stillSavesTo = store.fileHandle ? ` Ctrl+S still saves to ${store.fileHandle.name}.` : "";
+      store.addToast(`Your browser blocked the save window, so a copy was sent to your downloads instead.${stillSavesTo}`, "info", 8000);
     }
-  }, []);
+    return null;
+  }, [downloadFile]);
 
   // Save: reuse existing handle/cloud, or prompt for first save
   const handleSave = useCallback(async () => {
@@ -342,15 +346,18 @@ export default function MenuBar() {
 
   const handleOpen = useCallback(async () => {
     if ("showOpenFilePicker" in window) {
-      let handle: FileSystemFileHandle;
-      try {
-        [handle] = await window.showOpenFilePicker({
-          types: [{ description: "EasySchematic files", accept: { "application/json": [".json"] } }],
-          multiple: false,
-        });
-      } catch {
-        return; // user cancelled the picker
+      const picked = await runPicker(() => window.showOpenFilePicker({
+        types: [{ description: "EasySchematic files", accept: { "application/json": [".json"] } }],
+        multiple: false,
+      }));
+      if (picked.status === "cancelled") return;
+      if (picked.status === "blocked") {
+        // The plain file chooser still works where the picker doesn't (#492).
+        fileInputRef.current?.click();
+        useSchematicStore.getState().addToast("Your browser blocked the usual open window, so choose your file in the basic one instead.", "info", 8000);
+        return;
       }
+      const [handle] = picked.value;
       const file = await handle.getFile();
       if (file.size > 10 * 1024 * 1024) {
         alert("File is too large (max 10 MB). Please use a smaller schematic file.");

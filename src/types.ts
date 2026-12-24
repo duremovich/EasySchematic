@@ -403,6 +403,9 @@ export interface NoteData {
 
 export type NoteNode = Node<NoteData, "note">;
 
+/** Which name an off-page continuation box carries; "short" falls back to the device name. */
+export type ContinuationName = "device" | "short";
+
 export interface AnnotationData {
   [key: string]: unknown;
   /** Shape type for the annotation (#24) */
@@ -948,6 +951,8 @@ export interface SchematicFile {
   libraryActiveTab?: "devices" | "owned";
   /** Print view title block. Absent = shown; written only as `false` (#388). */
   printTitleBlockEnabled?: boolean;
+  /** Name shown in the off-page continuation boxes. Absent = device name (#400). */
+  printContinuationName?: ContinuationName;
   /** Color key / signal legend for print view (#70) */
   colorKeyEnabled?: boolean;
   colorKeyCorner?: "top-left" | "top-right" | "bottom-left" | "bottom-right";

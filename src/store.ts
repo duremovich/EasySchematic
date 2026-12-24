@@ -727,6 +727,8 @@ interface SchematicState {
   printOriginOffsetY: number;
   /** Print view title block shown on pages and in the PDF; hiding it gives its band to the drawing (#388). */
   printTitleBlockEnabled: boolean;
+  /** Name shown in the off-page continuation boxes, in print view and in the PDF (#400). */
+  printContinuationName: import("./types").ContinuationName;
   // Color key / signal legend for print view
   colorKeyEnabled: boolean;
   colorKeyCorner: "top-left" | "top-right" | "bottom-left" | "bottom-right";
@@ -750,6 +752,7 @@ interface SchematicState {
   clearRoomDistance: (roomIdA: string, roomIdB: string) => void;
   setDistanceSettings: (partial: Partial<DistanceSettings>) => void;
   setPrintTitleBlockEnabled: (v: boolean) => void;
+  setPrintContinuationName: (v: import("./types").ContinuationName) => void;
   setColorKeyEnabled: (v: boolean) => void;
   setColorKeyCorner: (c: "top-left" | "top-right" | "bottom-left" | "bottom-right") => void;
   setColorKeyColumns: (n: number) => void;
@@ -2673,6 +2676,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   printOriginOffsetX: 0,
   printOriginOffsetY: 0,
   printTitleBlockEnabled: true,
+  printContinuationName: "device",
   colorKeyEnabled: false,
   colorKeyCorner: "bottom-left" as "top-left" | "top-right" | "bottom-left" | "bottom-right",
   colorKeyColumns: 1,
@@ -5976,6 +5980,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   setPrintCustomHeightIn: (h) => { set({ printCustomHeightIn: Math.max(1, h) }); get().saveToLocalStorage(); },
   setPrintOriginOffset: (x, y) => { set({ printOriginOffsetX: x, printOriginOffsetY: y }); get().saveToLocalStorage(); },
   setPrintTitleBlockEnabled: (v) => { set({ printTitleBlockEnabled: v }); get().saveToLocalStorage(); },
+  setPrintContinuationName: (v) => { set({ printContinuationName: v }); get().saveToLocalStorage(); },
   setColorKeyEnabled: (v) => { set({ colorKeyEnabled: v }); get().saveToLocalStorage(); },
   setColorKeyCorner: (c) => { set({ colorKeyCorner: c }); get().saveToLocalStorage(); },
   setColorKeyColumns: (n) => { set({ colorKeyColumns: Math.max(1, Math.min(4, n)) }); get().saveToLocalStorage(); },
@@ -7393,6 +7398,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       showOwnedGearPane: state.showOwnedGearPane || undefined,
       libraryActiveTab: state.libraryActiveTab !== "devices" ? state.libraryActiveTab : undefined,
       printTitleBlockEnabled: state.printTitleBlockEnabled ? undefined : false,
+      printContinuationName: state.printContinuationName !== "device" ? state.printContinuationName : undefined,
       colorKeyEnabled: state.colorKeyEnabled || undefined,
       colorKeyCorner: state.colorKeyCorner !== "bottom-left" ? state.colorKeyCorner : undefined,
       colorKeyColumns: state.colorKeyColumns !== 1 ? state.colorKeyColumns : undefined,
@@ -7499,6 +7505,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
             showOwnedGearPane: data.showOwnedGearPane ?? false,
             libraryActiveTab: data.showOwnedGearPane ? (data.libraryActiveTab ?? "devices") : "devices",
             printTitleBlockEnabled: data.printTitleBlockEnabled ?? true,
+            printContinuationName: data.printContinuationName ?? "device",
             colorKeyEnabled: data.colorKeyEnabled ?? false,
             colorKeyCorner: data.colorKeyCorner ?? "bottom-left",
             colorKeyColumns: data.colorKeyColumns ?? 1,
@@ -7604,6 +7611,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         showOwnedGearPane: data.showOwnedGearPane ?? false,
         libraryActiveTab: data.showOwnedGearPane ? (data.libraryActiveTab ?? "devices") : "devices",
         printTitleBlockEnabled: data.printTitleBlockEnabled ?? true,
+        printContinuationName: data.printContinuationName ?? "device",
         colorKeyEnabled: data.colorKeyEnabled ?? false,
         colorKeyCorner: data.colorKeyCorner ?? "bottom-left",
         colorKeyColumns: data.colorKeyColumns ?? 1,
@@ -7710,6 +7718,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       showOwnedGearPane: state.showOwnedGearPane || undefined,
       libraryActiveTab: state.libraryActiveTab !== "devices" ? state.libraryActiveTab : undefined,
       printTitleBlockEnabled: state.printTitleBlockEnabled ? undefined : false,
+      printContinuationName: state.printContinuationName !== "device" ? state.printContinuationName : undefined,
       colorKeyEnabled: state.colorKeyEnabled || undefined,
       colorKeyCorner: state.colorKeyCorner !== "bottom-left" ? state.colorKeyCorner : undefined,
       colorKeyColumns: state.colorKeyColumns !== 1 ? state.colorKeyColumns : undefined,
@@ -7820,6 +7829,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       showOwnedGearPane: data.showOwnedGearPane ?? false,
       libraryActiveTab: data.showOwnedGearPane ? (data.libraryActiveTab ?? "devices") : "devices",
       printTitleBlockEnabled: data.printTitleBlockEnabled ?? true,
+      printContinuationName: data.printContinuationName ?? "device",
       colorKeyEnabled: data.colorKeyEnabled ?? false,
       colorKeyCorner: data.colorKeyCorner ?? "bottom-left",
       colorKeyColumns: data.colorKeyColumns ?? 1,
@@ -7922,6 +7932,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         titleBlock: { showName: "", venue: "", designer: "", engineer: "", date: "", drawingTitle: "", company: "", revision: "", logo: "", customFields: [] },
         titleBlockLayout: createDefaultLayout(),
         printTitleBlockEnabled: true,
+        printContinuationName: "device",
         hiddenSignalTypes: "",
         hiddenPinSignalTypes: "",
         hideUnconnectedPorts: false,

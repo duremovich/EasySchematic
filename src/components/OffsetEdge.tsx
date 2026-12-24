@@ -404,6 +404,7 @@ function OffsetEdgeComponent({
   }
 
   // --- Label rendering (#5, #61, #114) ---
+  // data-cable-label marks what an export has to keep in frame, and whose it is (#491).
   const signalColor = (style?.stroke as string) ?? "#6b7280";
   const labelText = cableId;
   const cableIdGap = edgeCableIdGap ?? globalCableIdGap;
@@ -521,6 +522,7 @@ function OffsetEdgeComponent({
     return (
       <div
         key={key}
+        data-cable-label={id}
         style={{
           ...labelStyle,
           transform: `translate(${anchorX}, ${anchorY}) translate(${px}px, ${py}px)`,
@@ -592,6 +594,7 @@ function OffsetEdgeComponent({
     ) : (
       <div
         key="cid-mid"
+        data-cable-label={id}
         style={{
           ...cableIdLabelStyle,
           transform: `translate(-50%, -50%) translate(${cidMidPt.x}px, ${cidMidPt.y}px)`,
@@ -617,6 +620,7 @@ function OffsetEdgeComponent({
         : (
           <div
             key="clbl-mid"
+            data-cable-label={id}
             style={{
               ...customLabelStyle,
               transform: `translate(-50%, -50%) translate(${customMidPt.x}px, ${customMidPt.y}px)`,
@@ -642,6 +646,7 @@ function OffsetEdgeComponent({
   const usbcWarningBadge = usbcShortfall != null ? (
     <div
       key="usbc-undersupply"
+      data-cable-label={id}
       title={`USB-C power undersupply: source delivers ${usbcShortfall}W less than the connected device draws`}
       style={{
         position: "absolute",
@@ -668,6 +673,7 @@ function OffsetEdgeComponent({
   const cableLengthBadge = (cableLengthLabel && routeStr) ? (
     <div
       key="cable-length"
+      data-cable-label={id}
       title="Double-click to set cable length"
       onDoubleClick={(e) => {
         e.stopPropagation();

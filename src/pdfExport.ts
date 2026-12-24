@@ -412,6 +412,7 @@ export function computePdfCrossingLabels(
     // preference just like the device label beneath it (#294).
     transformLabelNow,
     useSchematicStore.getState().hiddenAdapterNodeIds,
+    useSchematicStore.getState().printContinuationName,
   );
 
   const edgeMap = new Map(edges.map((e) => [e.id, e]));
@@ -590,6 +591,20 @@ function drawCrossingLabels(
   doc.restoreGraphicsState();
 }
 
+const COLOR_KEY = {
+  fontSize: 6, // pt
+  headerFontSize: 7, // pt
+  cellW: 0.8, // inches, like the rest
+  cellH: 6 / 72 * 1.8,
+  padding: 0.08,
+  headerH: 7 / 72 * 1.8,
+};
+
+/** The signal key's layout on the page, in inches. */
+export function colorKeyGeometryIn(entries: ColorKeyEntry[], columns: number) {
+  return layoutColorKey(entries, columns, COLOR_KEY.cellW, COLOR_KEY.cellH, COLOR_KEY.padding, COLOR_KEY.headerH);
+}
+
 /** Convert SVG dash-array string (e.g. "8 4") to inch-scaled numeric array for jsPDF. */
 function dashArrayToInches(dashStr: string | undefined, scale: number): number[] {
   if (!dashStr) return [];
@@ -608,17 +623,12 @@ function drawColorKey(
   doc.saveGraphicsState();
 
   const margin = PAGE_MARGIN_IN;
-  const fontSize = 6; // pt
-  const headerFontSize = 7; // pt
+  const { fontSize, headerFontSize, cellH, padding, headerH } = COLOR_KEY;
   const swatchLen = 0.25; // inches
   const swatchGap = 0.06;
-  const cellW = 0.8;
-  const cellH = fontSize / 72 * 1.8;
-  const padding = 0.08;
-  const headerH = headerFontSize / 72 * 1.8;
   const dashScale = swatchLen / 20; // SVG units → inches
 
-  const geo = layoutColorKey(entries, columns, cellW, cellH, padding, headerH);
+  const geo = colorKeyGeometryIn(entries, columns);
 
   // Flush with drawing border — locked into the corner like the title block
   const contentW = pageWIn - 2 * margin;
@@ -674,6 +684,50 @@ function drawColorKey(
   doc.restoreGraphicsState();
 }
 
+/** One page holding part of the schematic, in place of the print view's page grid (#498). */
+export interface PartialSheet {
+  page: PageRect;
+  /** What to draw; everything else on the canvas is left out of the capture. */
+  nodeIds: ReadonlySet<string>;
+  edgeIds: ReadonlySet<string>;
+  /** Paths to draw instead of the canvas's own, by connection id. */
+  paths: ReadonlyMap<string, string>;
+  /** Added to the file name. */
+  name: string;
+}
+
+/** html-to-image filter that keeps only the sheet's devices, connections and cable labels. */
+function sheetFilter(sheet: PartialSheet): (el: Node) => boolean {
+  return (el) => {
+    if (!(el instanceof Element)) return true;
+    const id = el.getAttribute("data-id") ?? "";
+    if (el.classList.contains("react-flow__node")) return sheet.nodeIds.has(id);
+    // html-to-image copies an <svg> whole without asking about its contents, so a
+    // connection has to be dropped with the <svg> React Flow wraps it in.
+    const edge = el.querySelector(":scope > .react-flow__edge");
+    if (edge) return sheet.edgeIds.has(edge.getAttribute("data-id") ?? "");
+    if (el.parentElement?.classList.contains("react-flow__edgelabel-renderer")) {
+      return sheet.edgeIds.has(el.getAttribute("data-cable-label") ?? "");
+    }
+    return true;
+  };
+}
+
+function swapPaths(viewportEl: HTMLElement, sheet: PartialSheet): () => void {
+  const restores: (() => void)[] = [];
+  for (const edge of viewportEl.querySelectorAll(".react-flow__edge")) {
+    const d = sheet.paths.get(edge.getAttribute("data-id") ?? "");
+    const path = edge.querySelector(".react-flow__edge-path");
+    const drawn = path?.getAttribute("d");
+    if (!d || !path || !drawn) continue;
+    path.setAttribute("d", d);
+    restores.push(() => path.setAttribute("d", drawn));
+  }
+  return () => { for (const restore of restores) restore(); };
+}
+
+const safeFileName = (name: string) => name.replace(/[^a-zA-Z0-9-_ ]/g, "");
+
 export async function exportPdf(
   rfInstance: ReactFlowInstance,
   paperSize: PaperSize,
@@ -681,6 +735,7 @@ export async function exportPdf(
   scale: number,
   titleBlock: TitleBlock,
   storedLayout: TitleBlockLayout,
+  sheet?: PartialSheet,
 ): Promise<void> {
   const nodes = rfInstance.getNodes();
   if (nodes.length === 0) return;
@@ -693,7 +748,9 @@ export async function exportPdf(
     ...storedLayout,
     heightIn: printTitleBlockHeightIn(storedLayout, printTitleBlockEnabled),
   };
-  const pages = computePageGrid(paperSize, orientation, scale, nodes, layout.heightIn, printOriginOffsetX, printOriginOffsetY);
+  const pages = sheet
+    ? [sheet.page]
+    : computePageGrid(paperSize, orientation, scale, nodes, layout.heightIn, printOriginOffsetX, printOriginOffsetY);
 
   if (pages.length === 0) return;
 
@@ -754,7 +811,8 @@ export async function exportPdf(
     const contentHPx = (pageHIn - 2 * PAGE_MARGIN_IN) * DPI;
 
     // Derive a filename from the title block
-    const fileName = (titleBlock.drawingTitle || titleBlock.showName || "Schematic").replace(/[^a-zA-Z0-9-_ ]/g, "") || "Schematic";
+    const title = safeFileName(titleBlock.drawingTitle || titleBlock.showName || "Schematic") || "Schematic";
+    const fileName = sheet ? `${title} - ${safeFileName(sheet.name).trim() || "Room"}` : title;
 
     try {
       for (let i = 0; i < pages.length; i++) {
@@ -798,6 +856,7 @@ export async function exportPdf(
         // html-to-image clone keeps the connection lines (#173).
         const restoreColors = freezeSvgColors(viewportEl);
         const restoreText = scrubXmlIllegalDom(viewportEl);
+        const restorePaths = sheet ? swapPaths(viewportEl, sheet) : undefined;
         // Capture to a Blob, not a base64 data URL — the URL held each page's raster
         // twice over as a giant string on top of jsPDF's own copy (#383).
         let pageBlob: Blob | null;
@@ -809,6 +868,7 @@ export async function exportPdf(
             height: contentHPx,
             pixelRatio,
             fontEmbedCSS: getInterFontEmbedCSS(),
+            ...(sheet ? { filter: sheetFilter(sheet) } : {}),
             style: {
               width: `${contentWPx}px`,
               height: `${contentHPx}px`,
@@ -817,6 +877,7 @@ export async function exportPdf(
           }), stall.signal);
         } finally {
           stall.done();
+          restorePaths?.();
           restoreText();
           restoreColors();
           CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
@@ -856,7 +917,8 @@ export async function exportPdf(
           const ckPage = storeState.colorKeyPage;
           const showOnThis = ckPage === "all" || (ckPage === "first" && i === 0) || (ckPage === "last" && i === pages.length - 1);
           if (showOnThis) {
-            const ckEntries = collectColorKeyEntries(storeState.edges, storeState.signalColors, storeState.signalLineStyles, storeState.colorKeyOverrides);
+            const ckEdges = sheet ? storeState.edges.filter((e) => sheet.edgeIds.has(e.id)) : storeState.edges;
+            const ckEntries = collectColorKeyEntries(ckEdges, storeState.signalColors, storeState.signalLineStyles, storeState.colorKeyOverrides);
             drawColorKey(doc, pageWIn, pageHIn, ckEntries, storeState.colorKeyCorner, storeState.colorKeyColumns);
           }
         }
