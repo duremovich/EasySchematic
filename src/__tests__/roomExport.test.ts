@@ -1,10 +1,14 @@
 /** "Export Room as PDF" (#498): what goes on the sheet, and how it is framed. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectRoomContents, fitRoomPage, redrawJumps, runStaysInside } from "../roomExport";
-import { sheetFilter, type PartialSheet } from "../pdfExport";
+import { collectRoomContents, exportRoomPdf, fitRoomPage, redrawJumps, runStaysInside } from "../roomExport";
+import { exportPdf, sheetFilter, type PartialSheet } from "../pdfExport";
+import { usePortAddressPlan } from "../portAddressStore";
+import { useSchematicStore } from "../store";
 import { PAGE_MARGIN_IN, getPaperSize } from "../printConfig";
 import type { RoutedEdge } from "../edgeRouter";
 import type { ConnectionEdge, SchematicNode } from "../types";
+
+vi.mock("../pdfExport", async (original) => ({ ...(await original<typeof import("../pdfExport")>()), exportPdf: vi.fn() }));
 
 const at = (id: string, type: string, [x, y, w, h]: number[], parentId?: string, data = {}) =>
   ({ id, type, parentId, position: { x, y }, measured: { width: w, height: h }, data }) as unknown as SchematicNode;
@@ -169,6 +173,30 @@ describe("redrawJumps", () => {
     const paths = redrawJumps(routes, new Set(["down", "over"]));
     expect(paths.get("over")).toMatch(/A/);
     expect(paths.get("down")!.match(/M/g)).toHaveLength(2); // one gap, not two
+  });
+});
+
+describe("exportRoomPdf", () => {
+  afterEach(() => {
+    useSchematicStore.setState({ nodes: [], showPortAddresses: false });
+    usePortAddressPlan.setState({ addresses: [] });
+  });
+
+  it("makes the page wide enough for port addresses reaching out of the room (#494)", async () => {
+    const nodes = [at("room", "room", [0, 0, 2000, 300]), at("d", "device", [0, 50, 144, 64], "room"), at("out", "device", [-900, 50, 144, 64])];
+    const rf = { getNodes: () => nodes, getNodesBounds: () => ({ x: 0, y: 0, width: 2000, height: 300 }) } as unknown as Parameters<typeof exportRoomPdf>[0];
+    const address = { handleId: "p", x: 0, y: 80, dir: -1 as const, text: "2001:db8::1", fontPx: 7 };
+    usePortAddressPlan.setState({ addresses: [{ ...address, nodeId: "d", end: 200 }, { ...address, nodeId: "out", end: 900 }] });
+    const leftEdge = async (showPortAddresses: boolean) => {
+      useSchematicStore.setState({ nodes, edges: [], showPortAddresses, printPaperId: "letter", printOrientation: "landscape" });
+      await exportRoomPdf(rf, "room");
+      return vi.mocked(exportPdf).mock.lastCall![6]!.page.contentX;
+    };
+    const off = await leftEdge(false);
+    const on = await leftEdge(true);
+    expect(off).toBeGreaterThan(-200);
+    expect(on).toBeLessThan(-200);
+    expect(on).toBeGreaterThan(-400); // the device outside the room doesn't count
   });
 });
 

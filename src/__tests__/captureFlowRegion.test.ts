@@ -10,7 +10,8 @@ vi.mock("html-to-image", () => ({ toBlob: (...a: unknown[]) => toBlob(...a), toS
 vi.mock("../freezeSvgColors", () => ({ freezeSvgColors: () => restored }));
 vi.mock("../exportCapturePrep", () => ({ scrubXmlIllegalDom: () => restored, describeExportError: String }));
 const addToast = vi.fn();
-vi.mock("../store", () => ({ useSchematicStore: { getState: () => ({ addToast }) } }));
+let showPortAddresses = false;
+vi.mock("../store", () => ({ useSchematicStore: { getState: () => ({ addToast, showPortAddresses }) } }));
 
 const restored = vi.fn();
 const attributes = new Set<string>();
@@ -20,6 +21,7 @@ const noFrames = () => 1;
 const cancelFrame = () => {};
 
 const { captureFlowRegion: captureNow, exportImage } = await import("../exportUtils");
+const { usePortAddressPlan } = await import("../portAddressStore");
 const { runExclusiveCapture, EXPORT_STALL_SECONDS } = await import("../captureGuards");
 const captureFlowRegion = (...args: Parameters<typeof captureNow>) => runExclusiveCapture(() => captureNow(...args));
 const bounds = { x: 0, y: 0, width: 100, height: 100 };
@@ -57,6 +59,27 @@ function expectPageRestored() {
   expect(cancelAnimationFrame).toBe(cancelFrame);
   expect(Style.prototype.getPropertyValue).toBe(nativeGet);
 }
+
+describe("exportImage", () => {
+  afterEach(() => {
+    showPortAddresses = false;
+    usePortAddressPlan.setState({ addresses: [] });
+  });
+
+  it.each([[false, 180], [true, 290]])("frames an outermost port's address while they're shown (%s) (#494)", async (shown, width) => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 16));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    showPortAddresses = shown;
+    const at = { nodeId: "d", handleId: "p", y: 50, text: "10.0.0.1", fontPx: 8 };
+    usePortAddressPlan.setState({ addresses: [{ ...at, x: 0, dir: -1, end: 50 }, { ...at, x: 100, dir: 1, end: 60 }] });
+    toBlob.mockResolvedValue(null); // the size asked for is all that matters here
+    const rf = { getNodes: () => [{ id: "d" }], getNodesBounds: () => bounds } as unknown as Parameters<typeof exportImage>[0];
+    const done = exportImage(rf);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(toBlob.mock.calls[0][1]).toMatchObject({ width, height: 180 });
+  });
+});
 
 describe("captureFlowRegion", () => {
   it.each(["visible", "hidden"])("finishes without animation frames when asked to (tab %s)", async (visibilityState) => {

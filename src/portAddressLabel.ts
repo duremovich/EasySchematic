@@ -383,6 +383,7 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
 
   const printed = new Map<PortRef, FittedAddress | null>();
   const singles = new Map<Cable, number>();
+  const facing: [PortRef, PortRef][] = [];
   for (const list of ports.values()) {
     for (const port of list) {
       const next = port.address || port.cables.some((c) => c.straight) ? nextBox(port.x, port.y, port.dir, port.nodeId) : null;
@@ -404,9 +405,9 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
             if (beyond && own + taken + SLACK > beyond.dist) max -= own + SLACK / 2;
           }
         } else {
-          const budgets = facingPorts(box.id, port.y, port.dir)
-            .filter((other) => port.address || other.address)
-            .map((other) => ({ ...facingBudget(port, other, Math.abs(other.x - port.x)), gap: Math.abs(other.x - port.x) }));
+          const others = facingPorts(box.id, port.y, port.dir).filter((other) => port.address || other.address);
+          for (const other of others) facing.push([port, other]);
+          const budgets = others.map((other) => ({ ...facingBudget(port, other, Math.abs(other.x - port.x)), gap: Math.abs(other.x - port.x) }));
           for (const { shared, gap } of budgets) if (shared) singles.set(shared, gap);
           max = budgets.length
             ? Math.min(...budgets.map((b) => b.max))
@@ -415,6 +416,13 @@ export function planPortAddresses(input: PlanInput): PortAddressPlan {
       }
       printed.set(port, port.address ? fitPortAddress(port.address, max) : null);
     }
+  }
+  // "…24" at both ends of a gap would make two different addresses look like one.
+  for (const [a, b] of facing) {
+    const text = printed.get(a)?.text;
+    if (!text || a.address === b.address || printed.get(b)?.text !== text) continue;
+    printed.set(a, null);
+    printed.set(b, null);
   }
 
   // ── Where the cable labels go ──

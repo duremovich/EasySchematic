@@ -150,6 +150,17 @@ describe("planPortAddresses", () => {
     expect(s.cables["a/p1>b/p1"].singleId!.y).toBe(64);
   });
 
+  it("hides two different facing addresses that would shorten to the same text", () => {
+    const pair = (l: string, r: string, gap: number) => {
+      const s = scene([{ id: "a", x: 0, dir: 1, ips: [l] }, { id: "b", x: W + gap, dir: -1, ips: [r] }],
+        [["a/p0", "b/p0"]], { cableId: "E001" });
+      return [s.text("a/p0"), s.text("b/p0"), s.cables["a/p0>b/p0"].singleId?.y];
+    };
+    expect(pair("192.168.200.24", "192.168.100.24", 100)).toEqual([null, null, 48]);
+    expect(pair("192.168.200.24", "192.168.100.24", 125)).toEqual(["…200.24", "…100.24", 48]);
+    expect(pair("192.168.200.24", "192.168.200.24", 100)).toEqual(["…24", "…24", 48]); // really the same
+  });
+
   it("nothing overlaps at any distance, straight or crossed, in either cable ID mode", () => {
     const pairs = [["192.168.200.201", "192.168.200.101"], ["DHCP", "10.0.0.2"], ["fe80::1ff:fe23:4567:890a", "10.10.10.10/24"], ["", "172.16.250.250"]];
     for (const [l, r] of pairs) for (const crossed of [false, true]) for (const midpoint of [false, true]) {
