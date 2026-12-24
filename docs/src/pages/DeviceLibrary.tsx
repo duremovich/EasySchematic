@@ -76,6 +76,11 @@ export default function DeviceLibraryPage() {
         Removed ports that are still connected, or still patched in the Patch Bay, are kept as orphaned ports so
         no cabling is silently lost, and a message names them; you can clean them up manually.
       </p>
+      <p>
+        Specs you changed on one device, such as a height set in the rack, a cost or a power draw, stay when the
+        template is updated. Devices you didn{"'"}t change follow the template. If a new height doesn{"'"}t fit in the
+        rack, nothing moves and a message tells you which device it is and where.
+      </p>
 
       <h3>When the library has a newer version</h3>
       <p>
