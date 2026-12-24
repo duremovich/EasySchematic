@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openTestFixture } from "./fixture";
 
 // #177 repro: right-click a connection → hover "Line Style" → the flyout submenu
 // must stay open while the mouse travels into it. Uses stepped mouse movement
@@ -67,8 +68,7 @@ async function openConnectionMenu(page: Page, opts: { dark?: boolean; edgeId?: s
   }, !!opts.dark);
   const edgeId = opts.edgeId ?? "edge-2";
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?fixture=test");
-  await expect(page.locator(".react-flow__edge").first()).toBeVisible({ timeout: 30_000 });
+  await openTestFixture(page);
   await page.waitForTimeout(1_000);
   await page.locator(".react-flow__controls-fitview").click();
   await page.waitForTimeout(600);
