@@ -285,7 +285,7 @@ function NoteNodeComponent({ id, data, selected, positionAbsoluteX, positionAbso
               execCmd(e.shiftKey ? "outdent" : "indent");
             }
           }}
-          className={`flex-1 px-2 py-1 text-[11px] text-amber-950 outline-none overflow-auto whitespace-pre-wrap break-words ${
+          className={`note-text flex-1 px-2 py-1 text-[11px] text-amber-950 outline-none overflow-auto whitespace-pre-wrap break-words ${
             editing ? "cursor-text" : "cursor-default select-none"
           }`}
           style={{ minHeight: 0 }}

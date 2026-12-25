@@ -388,6 +388,11 @@ html, body, #root {
   text-decoration: none !important;
 }
 
+/* A note with more text than fits scrolls on screen; a picture of its scrollbars is no use in an export. */
+[data-export-capturing] .note-text {
+  overflow: hidden !important;
+}
+
 /* Force light-mode colors during export capture so dark mode doesn't bleed
    into exported images (html-to-image captures computed styles) */
 [data-export-capturing] {
