@@ -27,7 +27,8 @@ const isTwoWay = (signal: SignalType | undefined) =>
 interface End { nodeId: string; handle: string }
 /** One physical cable. A stubbed connection is two drawn legs of the same cable. */
 interface Cable { edgeIds: string[]; from: End; to: End; signal?: SignalType }
-type Role = "sends" | "receives";
+/** `either` is a two-way port: the other end decides, and two of them run both ways. */
+type Role = "sends" | "receives" | "either";
 
 const keyOf = (end: End) => `${end.nodeId}|${end.handle}`;
 
@@ -99,17 +100,20 @@ export function computeSignalFlow(nodes: SchematicNode[], edges: ConnectionEdge[
     if (!port) return null;
     if (port.direction === "output") return "sends";
     if (port.direction === "input") return "receives";
+    if (port.direction === "bidirectional") return "either";
     if (port.direction !== "passthrough" || seen.has(keyOf(end))) return null;
     seen.add(keyOf(end));
+    let undecided: Role | null = null;
     for (const jack of throughPanel(end, port.id)) {
       for (const next of cablesAt.get(keyOf(jack)) ?? []) {
         if (next === cable) continue;
         const far = keyOf(next.from) === keyOf(jack) ? next.to : next.from;
         const role = roleOf(far, next, seen);
-        if (role) return role;
+        if (role === "either") undecided = role;
+        else if (role) return role;
       }
     }
-    return null;
+    return undecided;
   };
 
   const flow = new Map<string, SignalFlow>();
@@ -119,9 +123,10 @@ export function computeSignalFlow(nodes: SchematicNode[], edges: ConnectionEdge[
     const to = roleOf(cable.to, cable, new Set());
     const forward = from === "sends" || to === "receives";
     const back = to === "sends" || from === "receives";
-    // Nothing settles it (or the two ends disagree): two-way links run both ways, and
-    // anything else goes the way it was drawn.
-    const result: SignalFlow = forward !== back ? (forward ? "forward" : "back") : isTwoWay(cable.signal) ? "both" : "forward";
+    // Nothing settles it (or the two ends disagree): two-way links and links between two-way
+    // ports run both ways, and anything else goes the way it was drawn.
+    const twoWay = isTwoWay(cable.signal) || (from === "either" && to === "either");
+    const result: SignalFlow = forward !== back ? (forward ? "forward" : "back") : twoWay ? "both" : "forward";
     for (const id of cable.edgeIds) flow.set(id, result);
   }
   return flow;

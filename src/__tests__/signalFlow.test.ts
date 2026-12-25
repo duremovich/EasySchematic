@@ -33,11 +33,19 @@ describe("computeSignalFlow", () => {
     expect(flowOf([mon, io], [cable("a", "io/x-out", "mon/in")])).toEqual({ a: "forward" });
   });
 
-  it("shows two-way links both ways, and other undecided ones as drawn", () => {
+  it("shows two-way links and links between two-way ports both ways, and other undecided ones as drawn", () => {
     const a = device("a", port("x", "bidirectional")), b = device("b", port("x", "bidirectional"));
     expect(flowOf([a, b], [cable("n", "a/x-out", "b/x-in", { signalType: "ethernet" })])).toEqual({ n: "both" });
     expect(flowOf([a, b], [cable("u", "a/x-out", "b/x-in", { signalType: "usb" })])).toEqual({ u: "both" });
-    expect(flowOf([a, b], [cable("s", "a/x-out", "b/x-in")])).toEqual({ s: "forward" });
+    expect(flowOf([a, b], [cable("f", "a/x-out", "b/x-in", { signalType: "fiber" })])).toEqual({ f: "both" });
+    expect(flowOf([a, panel], [cable("s", "a/x-out", "pp/1-rear")])).toEqual({ s: "forward" });
+  });
+
+  it("runs both ways through a patch panel between two-way ports", () => {
+    const a = device("a", port("x", "bidirectional")), b = device("b", port("x", "bidirectional"));
+    const legs = [cable("l1", "a/x-out", "pp/1-rear"), cable("l2", "pp/1-front", "b/x-in")];
+    expect(flowOf([a, b, panel], legs)).toEqual({ l1: "both", l2: "both" });
+    expect(flowOf([a, mon, panel], [legs[0], cable("l2", "pp/1-front", "mon/in")])).toEqual({ l1: "forward", l2: "forward" });
   });
 
   it("follows the signal through several patch panels, on every leg", () => {
@@ -63,7 +71,7 @@ describe("computeSignalFlow", () => {
     expect(b("none", wired)).toBe("forward");
     expect(b("full", patchedSource)).toBe("forward");
     expect(b("half", patchedSource)).toBe("back");
-    expect(b("half", patchedDestination)).toBe("forward");
+    expect(b("half", patchedDestination)).toBe("both"); // io2 takes over from the camera
   });
 
   it("treats both legs of a stubbed connection as one cable", () => {
