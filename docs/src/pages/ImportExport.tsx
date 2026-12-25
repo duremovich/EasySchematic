@@ -245,7 +245,8 @@ export default function ImportExportPage() {
       <p>
         <strong>Export as PDF</strong> generates a multi-page document matching your Print View settings. Each page includes
         the title block, unless it is hidden in Print View. To export a single room, right-click it and choose{" "}
-        <strong>Export Room as PDF</strong>.
+        <strong>Export Room as PDF</strong>. Lines and text stay sharp at any size, and you can search for device names, ports and
+        cable IDs.
       </p>
 
       <p>

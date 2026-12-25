@@ -1,11 +1,9 @@
 import { type ReactFlowInstance } from "@xyflow/react";
 import { jsPDF } from "jspdf";
-import { toBlob } from "html-to-image";
-import { freezeSvgColors } from "./freezeSvgColors";
+import { buildVectorScene } from "./pdfVectorScene";
 import { ensureInterFont } from "./interFont";
-import { capExportPixelRatio } from "./exportUtils";
 import { abortable, runExclusiveCapture, stallSignal } from "./captureGuards";
-import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
+import { describeExportError } from "./exportCapturePrep";
 import {
   type PaperSize,
   type Orientation,
@@ -31,25 +29,9 @@ import {
   type TitleBlockBand,
 } from "./continuationPill";
 import { signalColor } from "./typeRegistry";
+import { resolveStubLabelPartsIgnoringMode } from "./stubLabelResolve";
 
 const DPI = 96;
-// 5 × 96 = 480 DPI — well above the 300 DPI print standard, sharp even at high
-// zoom in PDF viewers. Bumped from 1.5 to fix soft/pixelated printed output.
-// The "FAST" deflate compression on addImage below keeps PDF sizes in check
-// independently of pixelRatio — see commit 38ce285.
-const TARGET_PIXEL_RATIO = 5;
-// PDF pages get a larger raster budget than image export: the 64MP cap made
-// big custom sheets visibly fuzzy (~104 DPI on a 100×60in sheet) and the
-// 2026-09-05 test pass rejected that — "trade back memory". 16000px stays
-// under Chrome's 16384px hard canvas limit; 160MP is a ~640MB RGBA transient
-// per page — heavy but bounded, and it only engages beyond standard paper
-// (Letter/Arch keep the full 480 DPI target). The ratio may still fall below 1
-// at the 200in/side extreme — Chrome physically cannot raster larger, so the
-// old Math.max(1, …) floor there only bought broken output for more memory.
-const PDF_PAGE_RASTER_BUDGET = {
-  maxDimensionPx: 16000,
-  maxAreaPx: 160_000_000,
-};
 
 // ─── Inter font embedding for jsPDF ───
 
@@ -87,14 +69,21 @@ async function loadInterFont(doc: jsPDF) {
   doc.addFont("Inter-Bold.ttf", "Inter", "bold");
 }
 
-/** Build @font-face CSS with base64-embedded Inter for html-to-image.
- *  Bypasses html-to-image's flaky auto font-embedding so glyphs like → survive. */
-function getInterFontEmbedCSS(): string {
-  if (!interRegularB64 || !interBoldB64) return "";
-  return [
-    `@font-face { font-family: 'Inter'; font-weight: 400; font-style: normal; src: url(data:font/truetype;base64,${interRegularB64}) format('truetype'); }`,
-    `@font-face { font-family: 'Inter'; font-weight: 700; font-style: normal; src: url(data:font/truetype;base64,${interBoldB64}) format('truetype'); }`,
-  ].join("\n");
+/** Whether the fonts in the PDF have every character of a text. */
+function pdfCanDraw(doc: jsPDF) {
+  const known = new Map<string, boolean>();
+  return (text: string, bold: boolean): boolean => {
+    return [...text].every((char) => {
+      const key = `${bold}${char}`;
+      let has = known.get(key);
+      if (has === undefined) {
+        doc.setFont("Inter", bold ? "bold" : "normal");
+        const map = (doc.getFont() as unknown as { metadata: { cmap: { unicode: { codeMap: Record<number, number> } } } }).metadata.cmap.unicode.codeMap;
+        known.set(key, has = !!map[char.codePointAt(0)!]);
+      }
+      return has;
+    });
+  };
 }
 
 /** Wait for rendering to settle (edge routing debounce, etc.) */
@@ -168,7 +157,7 @@ async function drawTitleBlock(
   const cellRects = computeCellRects(layout);
   const pad = 0.05;
 
-  // Border. The block is drawn over the captured drawing raster, so a stroke-only
+  // Border. The block is drawn over the drawing, so a stroke-only
   // rect lets cables routed under the band show through it — fill it white (#359).
   doc.setDrawColor(100, 100, 100);
   doc.setFillColor(255, 255, 255);
@@ -394,7 +383,7 @@ export function computePdfCrossingLabels(
 
   // Band of canvas the page actually shows. The capture below spans the whole
   // sheet inside the print margins — `page.contentH` additionally subtracts the
-  // title-block strip, which the raster still covers (the block is drawn over it
+  // title-block strip, which the drawing still covers (the block is drawn over it
   // afterwards, and crossing labels are drawn over that). Bounding against
   // contentH dropped every label for a wire leaving the BOTTOM of a page, since
   // that label sits a title-block height below it (#317).
@@ -517,6 +506,8 @@ function drawCrossingLabels(
   titleBlockBand: TitleBlockBand | null,
   pageWIn: number,
   pageHIn: number,
+  /** Whether the sheets the labels name are in this PDF, to click through to. */
+  linkTargets: boolean,
 ) {
   if (labels.length === 0) return;
   doc.saveGraphicsState();
@@ -565,6 +556,8 @@ function drawCrossingLabels(
   labels.forEach((l, i) => {
     const displayText = texts[i];
     const box = boxes[i];
+
+    if (l.pageNum > 0 && linkTargets) doc.link(box.x, box.y, box.width, box.height, { pageNumber: l.pageNum });
 
     // White pill background with signal-colored border. The 90° rotation keeps the
     // box axis-aligned, so roundedRect draws both orientations as-is.
@@ -702,14 +695,13 @@ export interface PartialSheet {
   name: string;
 }
 
-/** html-to-image filter that keeps only the sheet's devices, connections, cable labels and port addresses. */
+/** Capture filter that keeps only the sheet's devices, connections, cable labels and port addresses. */
 export function sheetFilter(sheet: PartialSheet): (el: Node) => boolean {
   return (el) => {
     if (!(el instanceof Element)) return true;
     const id = el.getAttribute("data-id") ?? "";
     if (el.classList.contains("react-flow__node")) return sheet.nodeIds.has(id);
-    // html-to-image copies an <svg> whole without asking about its contents, so a
-    // connection has to be dropped with the <svg> React Flow wraps it in.
+    // React Flow wraps each connection in an <svg> of its own, which is what gets asked about.
     const edge = el.querySelector(":scope > .react-flow__edge");
     if (edge) return sheet.edgeIds.has(edge.getAttribute("data-id") ?? "");
     if (el.parentElement?.classList.contains("react-flow__edgelabel-renderer")) {
@@ -732,6 +724,31 @@ function swapPaths(viewportEl: HTMLElement, sheet: PartialSheet): () => void {
     restores.push(() => path.setAttribute("d", drawn));
   }
   return () => { for (const restore of restores) restore(); };
+}
+
+/** Make each stub label on this page a link to the page its other end is on. */
+function linkStubLabels(doc: jsPDF, viewportEl: HTMLElement, container: HTMLElement, pages: PageRect[], page: PageRect) {
+  if (pages.length <= 1) return;
+  const { nodes, edges, hiddenAdapterNodeIds } = useSchematicStore.getState();
+  const origin = container.getBoundingClientRect();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const el of viewportEl.querySelectorAll(".react-flow__node-stub-label")) {
+    const node = byId.get(el.getAttribute("data-id") ?? "");
+    if (node?.type !== "stub-label") continue;
+    const parts = resolveStubLabelPartsIgnoringMode(node.id, node.data, {
+      nodes, edges, hiddenAdapterIds: hiddenAdapterNodeIds, pageAt: (x, y) => pdfPageAtPoint(x, y, pages),
+    });
+    const target = Number(parts?.farPage);
+    if (!target || target === page.index + 1) continue;
+    const r = el.getBoundingClientRect();
+    const left = Math.max(r.left, origin.left), right = Math.min(r.right, origin.right);
+    const top = Math.max(r.top, origin.top), bottom = Math.min(r.bottom, origin.bottom);
+    if (right <= left || bottom <= top) continue;
+    doc.link(
+      PAGE_MARGIN_IN + (left - origin.left) / DPI, PAGE_MARGIN_IN + (top - origin.top) / DPI,
+      (right - left) / DPI, (bottom - top) / DPI, { pageNumber: target },
+    );
+  }
 }
 
 const safeFileName = (name: string) => name.replace(/[^a-zA-Z0-9-_ ]/g, "");
@@ -779,6 +796,7 @@ export async function exportPdf(
     orientation: orientation === "landscape" ? "landscape" : "portrait",
     unit: "in",
     format: [pageWIn, pageHIn],
+    compress: true,
   });
 
   // Load Inter font into jsPDF — must succeed before drawing
@@ -787,6 +805,17 @@ export async function exportPdf(
   } catch (err) {
     console.error("Failed to load Inter font for PDF:", err);
     useSchematicStore.getState().addToast("PDF export failed — couldn't load the embedded font.", "error");
+    removeLoadingOverlay();
+    return;
+  }
+
+  // Loaded before the canvas is touched, and not waited for forever on a dead connection.
+  let svg2pdf: typeof import("svg2pdf.js").svg2pdf;
+  try {
+    ({ svg2pdf } = await abortable(import("svg2pdf.js"), AbortSignal.timeout(20_000)));
+  } catch (err) {
+    console.error("Failed to load the PDF drawing code:", err);
+    useSchematicStore.getState().addToast("PDF export failed — part of the app couldn't be loaded. Check your connection and try again.", "error");
     removeLoadingOverlay();
     return;
   }
@@ -855,56 +884,18 @@ export async function exportPdf(
         const viewportEl = document.querySelector(".react-flow__viewport") as HTMLElement;
         if (!viewportEl) continue;
 
-        // Firefox returns `undefined` from getPropertyValue() for unrecognized CSS
-        // properties, but html-to-image calls .trim() on the result without a null
-        // check. Patch it to return '' instead while html-to-image runs.
-        const origGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
-        CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
-          return origGetPropertyValue.call(this, prop) ?? '';
-        };
-        const pixelRatio = capExportPixelRatio(TARGET_PIXEL_RATIO, contentWPx, contentHPx, PDF_PAGE_RASTER_BUDGET);
-        // Freeze var(--color-…) strokes to concrete colors so Chromium's
-        // html-to-image clone keeps the connection lines (#173).
-        const restoreColors = freezeSvgColors(viewportEl);
-        const restoreText = scrubXmlIllegalDom(viewportEl);
-        const restorePaths = sheet ? swapPaths(viewportEl, sheet) : undefined;
-        // Capture to a Blob, not a base64 data URL — the URL held each page's raster
-        // twice over as a giant string on top of jsPDF's own copy (#383).
-        let pageBlob: Blob | null;
         const stall = stallSignal();
+        const restorePaths = sheet ? swapPaths(viewportEl, sheet) : undefined;
         try {
-          pageBlob = await abortable(toBlob(viewportEl, {
-            backgroundColor: "#ffffff",
-            width: contentWPx,
-            height: contentHPx,
-            pixelRatio,
-            fontEmbedCSS: getInterFontEmbedCSS(),
-            ...(sheet ? { filter: sheetFilter(sheet) } : {}),
-            style: {
-              width: `${contentWPx}px`,
-              height: `${contentHPx}px`,
-              transform: `translate(${-page.contentX * scale}px, ${-page.contentY * scale}px) scale(${scale})`,
-            },
-          }), stall.signal);
+          const scene = buildVectorScene(viewportEl, container, {
+            width: contentWPx, height: contentHPx, canDraw: pdfCanDraw(doc), ...(sheet ? { filter: sheetFilter(sheet) } : {}),
+          });
+          await abortable(svg2pdf(scene, doc, { x: PAGE_MARGIN_IN, y: PAGE_MARGIN_IN, width: contentWPx / DPI, height: contentHPx / DPI }), stall.signal);
+          if (!sheet) linkStubLabels(doc, viewportEl, container, pages, page);
         } finally {
           stall.done();
           restorePaths?.();
-          restoreText();
-          restoreColors();
-          CSSStyleDeclaration.prototype.getPropertyValue = origGetPropertyValue;
         }
-        // canvas.toBlob resolves null when the browser can't encode the raster.
-        // The page was already added to the doc, so continuing here would ship a
-        // silently blank sheet in the middle of a client deliverable — abort loudly.
-        if (!pageBlob) {
-          throw new Error(`Couldn't render page ${i + 1} of ${pages.length} — the sheet is too large for this browser.`);
-        }
-        const pagePng = new Uint8Array(await pageBlob.arrayBuffer());
-
-        // Add image to PDF page (full height minus margins — title block drawn on top)
-        const imgWidthIn = pageWIn - 2 * PAGE_MARGIN_IN;
-        const imgHeightIn = pageHIn - 2 * PAGE_MARGIN_IN;
-        doc.addImage(pagePng, "PNG", PAGE_MARGIN_IN, PAGE_MARGIN_IN, imgWidthIn, imgHeightIn, undefined, "FAST");
 
         // Draw content border and title block with vector graphics
         drawContentBorder(doc, pageWIn, pageHIn);
@@ -921,6 +912,7 @@ export async function exportPdf(
           titleBlockBandInches(pageWIn, pageHIn, layout.widthIn, layout.heightIn),
           pageWIn,
           pageHIn,
+          !sheet,
         );
 
         // Draw color key / signal legend

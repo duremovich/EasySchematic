@@ -82,6 +82,16 @@ export default function PrintingPage() {
         hidden in Print View.
       </p>
       <p>
+        The drawing is stored as lines and text, so it stays sharp at any zoom and size, and you can search the PDF for a
+        device, port or cable ID. A name that is cut off with &ldquo;…&rdquo; on the drawing is cut off in the search too.
+        Characters the embedded font doesn&apos;t have, such as Chinese or emoji, are stored as small pictures and can&apos;t be
+        searched.
+      </p>
+      <p>
+        When the drawing covers several pages, the labels where a cable leaves a page are links to the page it continues on,
+        and stub labels link to the page with the other end.
+      </p>
+      <p>
         <strong>Export Rack PDF</strong> prints one landscape sheet per rack on the paper size chosen in
         Print View: the front and rear elevations side by side, the side view below them, and a stats
         line. Devices are labelled in all three views, using short names when the schematic is set to.

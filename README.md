@@ -119,7 +119,7 @@ holes, occupancy stripes, and shelf occupants at full fidelity.
 
 - **Print** — Standard, ISO A0–A4, ANSI, Architectural, or custom paper, with
   orientation, scale, and an optional, configurable title block
-- **DXF** for AutoCAD and Vectorworks, with organized layers; plus **PDF**,
+- **DXF** for AutoCAD and Vectorworks, with organized layers; plus searchable vector **PDF**,
   **PNG** (4x), and **SVG**
 - **JSON** import/export with schema versioning and migrations
 - **CSV cable schedule import** — turn an existing spreadsheet into a schematic

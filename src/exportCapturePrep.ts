@@ -1,5 +1,5 @@
 /**
- * DOM prep + error plumbing shared by the html-to-image exporters (PNG, SVG, PDF).
+ * DOM prep + error plumbing shared by the html-to-image exporters (PNG, SVG).
  *
  * html-to-image serializes the cloned viewport to XML and loads it as an
  * SVG <img>. Two ways that pipeline fails without an Error:
@@ -7,7 +7,7 @@
  * - A text node or attribute holding an XML 1.0-illegal character (vertical
  *   tab / form feed from an Excel paste, other C0 controls) makes the
  *   serialized SVG ill-formed. The SVG <img> then fires `error`, and
- *   html-to-image rejects with the raw `Event`. That breaks PNG and PDF in
+ *   html-to-image rejects with the raw `Event`. That breaks PNG in
  *   every browser and makes SVG export ship an unparseable file.
  * - Any cloned <img>/<image> that fails to load also rejects with the raw Event.
  *

@@ -394,7 +394,7 @@ html, body, #root {
 }
 
 /* Force light-mode colors during export capture so dark mode doesn't bleed
-   into exported images (html-to-image captures computed styles) */
+   into exported images (both exporters read computed styles) */
 [data-export-capturing] {
   --color-bg: #ffffff;
   --color-surface: #ffffff;
