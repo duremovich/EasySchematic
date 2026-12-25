@@ -1,7 +1,7 @@
 import type { SchematicNode, DeviceData, DhcpServerConfig, SignalType } from "./types";
 import type { ConnectionEdge } from "./types";
 import { NETWORK_SIGNAL_TYPES } from "./connectorTypes";
-import { findPortByHandle } from "./portHandles";
+import { findPortByHandle, oppositeFaceHandle } from "./portHandles";
 
 /** Returns true if `ip` is a valid IPv4 address (4 octets, each 0-255). */
 export function isValidIpv4(ip: string): boolean {
@@ -220,6 +220,76 @@ export function collapseStubEdges(
 }
 
 /**
+ * Every network link between two real devices. Stub legs are rejoined, and a run cabled
+ * through patch panels or wall plates (A → rear of jack 5, front of jack 5 → B) becomes one
+ * A→B link, however many panels it crosses. A run that ends at a jack with nothing on the
+ * other face reaches no device, so it is left out. (Patches made in the Patch Bay need
+ * nothing here: those stay one A→B edge.)
+ */
+export function networkLinks(nodes: SchematicNode[], edges: ConnectionEdge[]): LogicalEdge[] {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const isNetwork = (e: LogicalEdge) => NETWORK_SIGNAL_TYPES.has(e.signalType);
+  const key = (nodeId: string, handle: string | null | undefined) => `${nodeId}|${handle ?? ""}`;
+
+  /** The jack's other face when this end lands on a passthrough port, else undefined. */
+  const throughJack = (nodeId: string, handle: string | null | undefined) => {
+    const port = resolvePort(nodeMap.get(nodeId), handle);
+    return port?.direction === "passthrough" ? { handle: oppositeFaceHandle(port, handle!) } : undefined;
+  };
+
+  const segments = collapseStubEdges(nodes, edges);
+  const byEnd = new Map<string, LogicalEdge[]>();
+  for (const e of segments) {
+    for (const k of [key(e.source, e.sourceHandle), key(e.target, e.targetHandle)]) {
+      byEnd.set(k, [...(byEnd.get(k) ?? []), e]);
+    }
+  }
+
+  const links: LogicalEdge[] = [];
+  const joined = new Set<string>();
+  for (const first of segments) {
+    const sourceJack = throughJack(first.source, first.sourceHandle);
+    const targetJack = throughJack(first.target, first.targetHandle);
+    if (!sourceJack && !targetJack) {
+      if (isNetwork(first)) links.push(first);
+      continue;
+    }
+    if (sourceJack && targetJack) continue; // panel to panel: picked up from the run's device end
+
+    const forward = !sourceJack;
+    const start = forward
+      ? { node: first.source, handle: first.sourceHandle }
+      : { node: first.target, handle: first.targetHandle };
+    const seen = new Set<LogicalEdge>([first]);
+    let node = forward ? first.target : first.source;
+    let handle = forward ? first.targetHandle : first.sourceHandle;
+    let signal = isNetwork(first) ? first.signalType : undefined;
+    let jack = forward ? targetJack : sourceJack;
+    while (jack) {
+      const from = key(node, jack.handle);
+      const next = jack.handle ? byEnd.get(from)?.find((e) => !seen.has(e)) : undefined;
+      if (!next) break;
+      seen.add(next);
+      if (isNetwork(next)) signal ??= next.signalType;
+      const atSource = key(next.source, next.sourceHandle) === from;
+      node = atSource ? next.target : next.source;
+      handle = atSource ? next.targetHandle : next.sourceHandle;
+      jack = throughJack(node, handle);
+    }
+    if (jack || !signal) continue; // dead end, or not a network run
+
+    // Each run is walked from both of its ends; keep it once.
+    const run = [key(start.node, start.handle), key(node, handle)].sort().join("~");
+    if (joined.has(run)) continue;
+    joined.add(run);
+    const near = { source: start.node, sourceHandle: start.handle, target: node, targetHandle: handle };
+    const far = { source: node, sourceHandle: handle, target: start.node, targetHandle: start.handle };
+    links.push({ ...(forward ? near : far), signalType: signal });
+  }
+  return links;
+}
+
+/**
  * BFS from startNodeId across network-type edges only, collecting all reachable
  * device nodes that have dhcpServer.enabled === true.
  *
@@ -233,12 +303,11 @@ export function findReachableDhcpServers(
 ): ReachableDhcpServer[] {
   const nodeMap = new Map<string, SchematicNode>(nodes.map((n) => [n.id, n]));
 
-  // Build adjacency map from network-type edges, filtering by VLAN compatibility.
-  // Stub-leg edges are collapsed back to their real device endpoints first so
-  // reachability crosses stubbed connections (#220).
+  // Build adjacency map from network links, filtering by VLAN compatibility. The links
+  // cross stubbed connections (#220) and patch panels, jack by jack: two devices on the
+  // same panel aren't on the same network just because they share it.
   const adj = new Map<string, Set<string>>();
-  for (const edge of collapseStubEdges(nodes, edges)) {
-    if (!NETWORK_SIGNAL_TYPES.has(edge.signalType)) continue;
+  for (const edge of networkLinks(nodes, edges)) {
     const s = edge.source;
     const t = edge.target;
 
@@ -361,10 +430,8 @@ export function computeSubnetConflicts(
   const conflicts: SubnetConflict[] = [];
   const seen = new Set<string>();
 
-  // Collapse stub legs so both endpoint ports resolve for stubbed connections (#220)
-  for (const edge of collapseStubEdges(nodes, edges)) {
-    if (!NETWORK_SIGNAL_TYPES.has(edge.signalType)) continue;
-
+  // Links between real devices, through stubs (#220) and patch panels
+  for (const edge of networkLinks(nodes, edges)) {
     const srcPort = resolvePort(nodeMap.get(edge.source), edge.sourceHandle);
     const tgtPort = resolvePort(nodeMap.get(edge.target), edge.targetHandle);
     if (!srcPort?.networkConfig || !tgtPort?.networkConfig) continue;

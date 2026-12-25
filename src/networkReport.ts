@@ -3,7 +3,7 @@ import type { SchematicNode, DeviceData, ConnectionEdge } from "./types";
 // eslint-disable-next-line no-restricted-imports
 import { SIGNAL_GROUPS } from "./types";
 import { NETWORK_SIGNAL_TYPES } from "./connectorTypes";
-import { collapseStubEdges, findReachableDhcpServers } from "./networkValidation";
+import { collapseStubEdges, findReachableDhcpServers, networkLinks } from "./networkValidation";
 import { getRoomLabel, escapeCsv } from "./packList";
 import { findPortByHandle } from "./portHandles";
 import { transformLabelNow } from "./labelCaseUtils";
@@ -148,20 +148,28 @@ export function computeDhcpServerSummary(nodes: SchematicNode[]): DhcpServerSumm
   return rows;
 }
 
+/** "near" = over 80% used, the same line the Power Report draws for distros.
+ *  "unset" = a switch powering devices with no PoE budget entered. */
+export type PoeBudgetStatus = "ok" | "near" | "over" | "unset";
+
 export interface PoeBudgetRow {
   nodeId: string;
   deviceLabel: string;
   room: string;
+  /** 0 when the status is "unset". */
   budgetW: number;
   loadW: number;
   remainingW: number;
   overBudget: boolean;
+  status: PoeBudgetStatus;
 }
 
 const POWER_SIGNALS = new Set<string>(SIGNAL_GROUPS.Power);
+const roundW = (w: number) => Math.round(w * 100) / 100;
 
 /**
- * Compute the PoE budget summary for every PoE source (a device with poeBudgetW set).
+ * Compute the PoE budget summary for every PoE source (a device with poeBudgetW set), plus
+ * every network switch that powered devices are cabled to but that has no budget entered.
  *
  * LOAD counts each powered device once, in one place (#252; the no-double-count rule of #404):
  * - A per-port "PoE (W)" figure wins. Every powered port that connects to the source adds
@@ -170,11 +178,12 @@ const POWER_SIGNALS = new Set<string>(SIGNAL_GROUPS.Power);
  *   ports carry a figure. It is charged to exactly one PoE source. A source that is itself
  *   mains-powered (no PoE draw of its own) is preferred, so a PoE-powered switch bills its
  *   upstream switch, not its downstream one; connection order breaks remaining ties.
+ *   A source with a budget always comes before a switch without one.
  * - The fallback is skipped when the device has a connected power input (e.g. a camera
  *   whose DC barrel is wired to a PSU) — it isn't drawing from PoE.
  *
- * Stubbed connections are collapsed back to their real device endpoints first, so a
- * stubbed PoE run still lands on its switch.
+ * Stubbed connections and runs through patch panels or wall plates are followed to the
+ * device at the far end, so the load still lands on its switch.
  */
 export function computePoeBudget(nodes: SchematicNode[], edges: ConnectionEdge[]): PoeBudgetRow[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -182,7 +191,8 @@ export function computePoeBudget(nodes: SchematicNode[], edges: ConnectionEdge[]
     const n = nodeMap.get(id);
     return n?.type === "device" ? (n.data as DeviceData) : undefined;
   };
-  const isPoeSource = (id: string) => !!deviceData(id)?.poeBudgetW;
+  const hasBudget = (id: string) => !!deviceData(id)?.poeBudgetW;
+  const isPoeSource = (id: string) => hasBudget(id) || deviceData(id)?.deviceType === "network-switch";
   const logical = collapseStubEdges(nodes, edges);
 
   // Devices with a power input that is actually wired to something.
@@ -202,8 +212,7 @@ export function computePoeBudget(nodes: SchematicNode[], edges: ConnectionEdge[]
   // Candidate PoE sources (in connection order) for each device-level-powered device.
   const deviceDrawCandidates = new Map<string, string[]>();
 
-  for (const edge of logical) {
-    if (!NETWORK_SIGNAL_TYPES.has(edge.signalType)) continue;
+  for (const edge of networkLinks(nodes, edges)) {
     // Each end is a candidate powered device when the other end is a PoE source.
     const ends: [string, string | null | undefined, string][] = [
       [edge.target, edge.targetHandle, edge.source],
@@ -225,7 +234,9 @@ export function computePoeBudget(nodes: SchematicNode[], edges: ConnectionEdge[]
     }
   }
 
-  for (const [poweredId, candidates] of deviceDrawCandidates) {
+  for (const [poweredId, all] of deviceDrawCandidates) {
+    const budgeted = all.filter(hasBudget);
+    const candidates = budgeted.length > 0 ? budgeted : all;
     const chosen = candidates.find((id) => !deviceData(id)?.poeDrawW || mainsPowered.has(id)) ?? candidates[0];
     addLoad(chosen, deviceData(poweredId)!.poeDrawW!);
   }
@@ -234,16 +245,19 @@ export function computePoeBudget(nodes: SchematicNode[], edges: ConnectionEdge[]
   for (const node of nodes) {
     if (node.type !== "device") continue;
     const data = node.data as DeviceData;
-    if (!data.poeBudgetW) continue;
-    const loadW = loadBySource.get(node.id) ?? 0;
+    // Rounded: per-port figures like 12.95 W would otherwise add up to 38.849999999999994.
+    const loadW = roundW(loadBySource.get(node.id) ?? 0);
+    const budgetW = data.poeBudgetW || 0;
+    if (!budgetW && loadW <= 0) continue;
     rows.push({
       nodeId: node.id,
       deviceLabel: transformLabelNow(data.label),
       room: getRoomLabel(nodes, node.parentId),
-      budgetW: data.poeBudgetW,
+      budgetW,
       loadW,
-      remainingW: data.poeBudgetW - loadW,
-      overBudget: loadW > data.poeBudgetW,
+      remainingW: roundW(budgetW - loadW),
+      overBudget: budgetW > 0 && loadW > budgetW,
+      status: !budgetW ? "unset" : loadW > budgetW ? "over" : loadW > budgetW * 0.8 ? "near" : "ok",
     });
   }
 

@@ -3401,7 +3401,8 @@
         "budgetW": 120,
         "loadW": 0,
         "remainingW": 120,
-        "overBudget": false
+        "overBudget": false,
+        "status": "ok"
       },
       {
         "nodeId": "device-63",
@@ -3410,7 +3411,8 @@
         "budgetW": 60,
         "loadW": 0,
         "remainingW": 60,
-        "overBudget": false
+        "overBudget": false,
+        "status": "ok"
       }
     ],
     "printTables": [

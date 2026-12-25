@@ -1566,7 +1566,8 @@
         "budgetW": 120,
         "loadW": 50,
         "remainingW": 70,
-        "overBudget": false
+        "overBudget": false,
+        "status": "ok"
       }
     ],
     "printTables": [

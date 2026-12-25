@@ -166,8 +166,11 @@ export default function PackListPage() {
       <h3>PoE budget</h3>
       <p>
         Any device with a <strong>PoE Source</strong> budget gets a row in the PoE budget summary,
-        showing its budget, the load connected to it, and what remains. A powered device's draw
-        can be entered in two places, and it is only ever counted once:
+        showing its budget, the load connected to it, and what remains. The status warns when
+        more than 80% of the budget is used, and again when the load goes over it. A network
+        switch that powers devices but has no budget entered is listed too, as{" "}
+        <strong>NO BUDGET SET</strong>. A powered device's draw can be entered in two places, and
+        it is only ever counted once:
       </p>
       <ul>
         <li>
@@ -185,7 +188,8 @@ export default function PackListPage() {
       <p>
         A device whose power input port is connected to a power supply isn't counted against
         any PoE budget through its device-level draw, since it isn't drawing from PoE. Stubbed
-        connections count the same as drawn ones.
+        connections count the same as drawn ones, and so do devices connected through a patch
+        panel or wall plate.
       </p>
       <p>
         This is useful for generating IP address schedules and verifying network configuration

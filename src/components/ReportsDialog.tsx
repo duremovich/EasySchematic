@@ -2,7 +2,7 @@ import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "
 import { useSchematicStore, cableNamingOptions } from "../store";
 import { useHiddenAdapterIds } from "../hooks/useHiddenAdapterIds";
 import { useShallow } from "zustand/react/shallow";
-import { computeNetworkReport, computeDhcpServerSummary, computePoeBudget, buildNetworkReportCsv, type NetworkReportRow } from "../networkReport";
+import { computeNetworkReport, computeDhcpServerSummary, computePoeBudget, buildNetworkReportCsv, type NetworkReportRow, type PoeBudgetStatus } from "../networkReport";
 import { isValidIpv4, isValidSubnetMask, isValidVlan, findDuplicateIps, computeDhcpWarnings, computeSubnetConflicts, type DhcpWarning } from "../networkValidation";
 import {
   computePackList,
@@ -423,6 +423,13 @@ const COLUMN_LABELS: Record<string, string> = {
   notes: "Notes",
 };
 
+const POE_STATUS: Record<PoeBudgetStatus, { label: string; className: string }> = {
+  ok: { label: "OK", className: "text-green-600" },
+  near: { label: "OVER 80%", className: "text-amber-600 font-semibold" },
+  over: { label: "OVER BUDGET", className: "text-red-600 font-semibold" },
+  unset: { label: "NO BUDGET SET", className: "text-amber-600 font-semibold" },
+};
+
 function NetworkReportTab() {
   const nodes = useSchematicStore((s) => s.nodes);
   const edges = useSchematicStore((s) => s.edges);
@@ -694,11 +701,14 @@ function NetworkReportTab() {
                 <tr key={poe.nodeId} className={rowClass(i)}>
                   <td className={tdClass}>{poe.deviceLabel}</td>
                   <td className={tdClass}>{poe.room}</td>
-                  <td className={tdClass}>{poe.budgetW}</td>
+                  <td className={tdClass}>{poe.status === "unset" ? "—" : poe.budgetW}</td>
                   <td className={tdClass}>{poe.loadW}</td>
-                  <td className={tdClass}>{poe.remainingW}</td>
-                  <td className={`${tdClass} ${poe.overBudget ? "text-red-600 font-semibold" : "text-green-600"}`}>
-                    {poe.overBudget ? "OVER BUDGET" : "OK"}
+                  <td className={tdClass}>{poe.status === "unset" ? "—" : poe.remainingW}</td>
+                  <td
+                    className={`${tdClass} ${POE_STATUS[poe.status].className}`}
+                    title={poe.status === "unset" ? "Devices here run on PoE, but this switch has no PoE Source budget. Enter one in the device editor." : undefined}
+                  >
+                    {POE_STATUS[poe.status].label}
                   </td>
                 </tr>
               ))}

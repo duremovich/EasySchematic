@@ -32,3 +32,10 @@ export function findPortByHandle(data: DeviceData, handleId: string): Port | und
   const base = strippedHandleId(handleId);
   return base === undefined ? undefined : data.ports.find((p) => p.id === base);
 }
+
+/** The handle on the other face of a passthrough jack, or undefined when `handleId` names no face. */
+export function oppositeFaceHandle(port: Port, handleId: string): string | undefined {
+  if (handleId === `${port.id}-rear`) return `${port.id}-front`;
+  if (handleId === `${port.id}-front`) return `${port.id}-rear`;
+  return undefined;
+}

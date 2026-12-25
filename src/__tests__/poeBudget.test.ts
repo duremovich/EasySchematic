@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from "vitest";
 import { computePoeBudget } from "../networkReport";
+import { computeSubnetConflicts, findReachableDhcpServers } from "../networkValidation";
 import type { ConnectionEdge, Port, SchematicNode } from "../types";
 
 const device = (
@@ -189,5 +190,112 @@ describe("computePoeBudget — stubbed connections (#252)", () => {
     const s = stubbed("e1", "cam", "cam-p0", "sw", "sw-p0");
     const nodes = [poeSwitch("sw", 1), device("cam", [{}], { poeDrawW: 9 }), ...s.nodes];
     expect(loadOf(nodes, s.edges)).toBe(9);
+  });
+});
+
+/** A patch panel or wall plate with one passthrough jack per entry. */
+const panel = (id: string, jacks = 2): SchematicNode =>
+  device(id, Array.from({ length: jacks }, () => ({ direction: "passthrough" as const })));
+
+describe("computePoeBudget — patch panels and wall plates", () => {
+  it("counts a device cabled through a panel, whichever way the cables were drawn", () => {
+    const nodes = [poeSwitch("sw", 1), panel("pp"), device("cam", [{}], { poeDrawW: 13 })];
+    expect(loadOf(nodes, [
+      netEdge("e1", "sw", "sw-p0", "pp", "pp-p0-front"),
+      netEdge("e2", "pp", "pp-p0-rear", "cam", "cam-p0"),
+    ])).toBe(13);
+    expect(loadOf(nodes, [
+      netEdge("e1", "cam", "cam-p0", "pp", "pp-p0-rear"),
+      netEdge("e2", "sw", "sw-p0", "pp", "pp-p0-front"),
+    ])).toBe(13);
+  });
+
+  it("counts a per-port draw once through two panels with a stubbed cable between them", () => {
+    const s = stubbed("mid", "pp1", "pp1-p1-rear", "pp2", "pp2-p0-rear");
+    const nodes = [poeSwitch("sw", 1), panel("pp1"), panel("pp2"), device("cam", [{ poeDrawW: 25.5 }]), ...s.nodes];
+    expect(loadOf(nodes, [
+      netEdge("e1", "sw", "sw-p0", "pp1", "pp1-p1-front"),
+      ...s.edges,
+      netEdge("e3", "pp2", "pp2-p0-front", "cam", "cam-p0"),
+    ])).toBe(25.5);
+  });
+
+  it("keeps jacks apart: a device on another jack, or on a jack with nothing behind it, is not counted", () => {
+    const nodes = [poeSwitch("sw", 1), panel("pp"), device("cam", [{}], { poeDrawW: 13 })];
+    expect(loadOf(nodes, [
+      netEdge("e1", "sw", "sw-p0", "pp", "pp-p0-front"),
+      netEdge("e2", "pp", "pp-p1-rear", "cam", "cam-p0"),
+    ])).toBe(0);
+  });
+
+  it("does not hang on a cable that loops a jack back to itself", () => {
+    const nodes = [poeSwitch("sw", 1), panel("pp")];
+    expect(loadOf(nodes, [
+      netEdge("e1", "sw", "sw-p0", "pp", "pp-p0-front"),
+      netEdge("e2", "pp", "pp-p0-rear", "pp", "pp-p1-rear"),
+      netEdge("e3", "pp", "pp-p1-front", "pp", "pp-p0-rear"),
+    ])).toBe(0);
+  });
+});
+
+describe("computePoeBudget — status", () => {
+  const status = (drawW: number, extra: Record<string, unknown>) =>
+    computePoeBudget(
+      [device("sw", [{}], extra), device("cam", [{}], { poeDrawW: drawW })],
+      [netEdge("e1", "sw", "sw-p0", "cam", "cam-p0")],
+    ).map((r) => [r.nodeId, r.status, r.overBudget]);
+
+  it("warns above 80% and again above the budget", () => {
+    expect(status(80, { poeBudgetW: 100 })).toEqual([["sw", "ok", false]]);
+    expect(status(81, { poeBudgetW: 100 })).toEqual([["sw", "near", false]]);
+    expect(status(100, { poeBudgetW: 100 })).toEqual([["sw", "near", false]]);
+    expect(status(101, { poeBudgetW: 100 })).toEqual([["sw", "over", true]]);
+  });
+
+  it("lists a switch that powers devices but has no budget, and only a switch", () => {
+    expect(status(13, { deviceType: "network-switch" })).toEqual([["sw", "unset", false]]);
+    expect(status(13, { deviceType: "network-switch", poeBudgetW: 0 })).toEqual([["sw", "unset", false]]);
+    expect(status(13, { deviceType: "computer" })).toEqual([]);
+    expect(computePoeBudget([device("sw", [{}], { deviceType: "network-switch" })], [])).toEqual([]);
+  });
+
+  it("bills a source with a budget before a switch without one", () => {
+    const nodes = [
+      device("plain", [{}], { deviceType: "network-switch" }), poeSwitch("sw", 1),
+      device("cam", [{}, {}], { poeDrawW: 13 }),
+    ];
+    const rows = computePoeBudget(nodes, [
+      netEdge("e1", "plain", "plain-p0", "cam", "cam-p0"),
+      netEdge("e2", "sw", "sw-p0", "cam", "cam-p1"),
+    ]);
+    expect(rows.map((r) => [r.nodeId, r.loadW])).toEqual([["sw", 13]]);
+  });
+
+  it("adds decimals without rounding noise", () => {
+    const cams = ["a", "b", "c"].map((id) => device(id, [{ poeDrawW: 12.95 }]));
+    const edges = cams.map((c, i) => netEdge(`e${i}`, "sw", `sw-p${i}`, c.id, `${c.id}-p0`));
+    expect(loadOf([poeSwitch("sw", 3), ...cams], edges)).toBe(38.85);
+  });
+});
+
+describe("network checks through a patch panel", () => {
+  const net = (ip: string, subnetMask = "255.255.255.0") => ({ networkConfig: { ip, subnetMask } }) as Partial<Port>;
+  const dhcp = { dhcpServer: { enabled: true, rangeStart: "10.0.0.100", rangeEnd: "10.0.0.200" } };
+
+  it("finds a DHCP server through the jack, but not across unrelated jacks", () => {
+    const nodes = [device("router", [{}], dhcp), panel("pp"), device("a", [{}]), device("b", [{}])];
+    const edges = [
+      netEdge("e1", "router", "router-p0", "pp", "pp-p0-front"),
+      netEdge("e2", "pp", "pp-p0-rear", "a", "a-p0"),
+      netEdge("e3", "pp", "pp-p1-rear", "b", "b-p0"),
+    ];
+    expect(findReachableDhcpServers("a", nodes, edges).map((s) => s.nodeId)).toEqual(["router"]);
+    expect(findReachableDhcpServers("b", nodes, edges)).toEqual([]);
+  });
+
+  it("reports a subnet mismatch between devices joined by a jack", () => {
+    const nodes = [device("a", [net("10.0.0.1")]), panel("pp"), device("b", [net("192.168.1.1")])];
+    const edges = [netEdge("e1", "a", "a-p0", "pp", "pp-p0-front"), netEdge("e2", "pp", "pp-p0-rear", "b", "b-p0")];
+    expect(computeSubnetConflicts(nodes, edges).map((c) => c.nodeId)).toEqual(["a", "b"]);
   });
 });
