@@ -174,7 +174,7 @@ function ReportsDialog({ initialTab, onClose }: ReportsDialogProps) {
           className={`bg-white border border-[var(--color-border)] shadow-2xl flex flex-col transition-all duration-200 ${
             maximized
               ? "w-[calc(100%-2rem)] h-[calc(100%-2rem)] rounded-lg"
-              : "w-[900px] h-[80vh] rounded-lg"
+              : "w-[min(1400px,calc(100%-2rem))] h-[80vh] rounded-lg"
           }`}
           onClick={(e) => e.stopPropagation()}
         >
