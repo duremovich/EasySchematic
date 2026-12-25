@@ -407,6 +407,23 @@ export interface NoteData {
 
 export type NoteNode = Node<NoteData, "note">;
 
+/** A picture behind the devices and cables (#186). */
+export interface CanvasImageData {
+  [key: string]: unknown;
+  /** Which picture; see canvasImages.ts for where it is kept. */
+  imageId: string;
+  /** The picture itself, as a data URL. Only in saved files and cloud copies. */
+  src?: string;
+  /** Name of the file it came from. */
+  name?: string;
+  /** In percent, 10 to 100. Unset is 100. */
+  opacity?: number;
+  /** Can't be moved, resized or selected, so the canvas works as if it weren't there. */
+  locked?: boolean;
+}
+
+export type ImageNode = Node<CanvasImageData, "image">;
+
 /** Which name an off-page continuation box carries; "short" falls back to the device name. */
 export type ContinuationName = "device" | "short";
 
@@ -517,7 +534,7 @@ export interface BundleJunctionData {
 
 export type BundleJunctionNode = Node<BundleJunctionData, "bundle-junction">;
 
-export type SchematicNode = DeviceNode | RoomNode | NoteNode | AnnotationNode | StubLabelNode | TextStubNode | WaypointNode | BundleJunctionNode;
+export type SchematicNode = DeviceNode | RoomNode | NoteNode | ImageNode | AnnotationNode | StubLabelNode | TextStubNode | WaypointNode | BundleJunctionNode;
 
 /** One intermediate patch-panel hop on a connection's physical path (source → target order).
  *  The panel is a real device node (deviceType "patch-panel"), possibly off-canvas. */

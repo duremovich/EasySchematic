@@ -4,19 +4,20 @@ import { selectedConnectionEdges } from "../stubSelection";
 import type { SchematicNode, ConnectionEdge } from "../types";
 import BulkConnectionEditPanel from "./BulkConnectionEditPanel";
 
-type EntityKind = "device" | "room" | "stub-label" | "note" | "annotation" | "waypoint" | "edge";
+type EntityKind = "device" | "room" | "stub-label" | "note" | "image" | "annotation" | "waypoint" | "edge";
 
 const KIND_LABELS: Record<EntityKind, { singular: string; plural: string }> = {
   device: { singular: "device", plural: "devices" },
   room: { singular: "room", plural: "rooms" },
   "stub-label": { singular: "stub", plural: "stubs" },
   note: { singular: "note", plural: "notes" },
+  image: { singular: "image", plural: "images" },
   annotation: { singular: "annotation", plural: "annotations" },
   waypoint: { singular: "waypoint", plural: "waypoints" },
   edge: { singular: "connection", plural: "connections" },
 };
 
-const KIND_ORDER: EntityKind[] = ["device", "room", "edge", "waypoint", "stub-label", "note", "annotation"];
+const KIND_ORDER: EntityKind[] = ["device", "room", "edge", "waypoint", "stub-label", "note", "image", "annotation"];
 
 function classifyNode(n: SchematicNode): EntityKind | null {
   switch (n.type) {
@@ -24,6 +25,7 @@ function classifyNode(n: SchematicNode): EntityKind | null {
     case "room": return "room";
     case "stub-label": return "stub-label";
     case "note": return "note";
+    case "image": return "image";
     case "annotation": return "annotation";
     case "waypoint": return "waypoint";
     default: return null;

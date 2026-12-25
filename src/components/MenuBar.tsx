@@ -29,6 +29,8 @@ import ShowInfoPanel from "./ShowInfoPanel";
 import CsvImportWizard from "./CsvImportWizard";
 import SignalColorPanel from "./SignalColorPanel";
 import { useTheme } from "../hooks/useTheme";
+import { canvasImagesLoaded } from "../canvasImages";
+import { insertImageFiles } from "../insertImage";
 import { toggleSignalFlow, useSignalFlowView } from "../signalFlowView";
 
 // ─── Menu data types ─────────────────────────────────────────────
@@ -229,7 +231,8 @@ export default function MenuBar() {
   // ─── File actions ──────────────────────────────────────
 
   // Legacy download fallback (always triggers browser download)
-  const downloadFile = useCallback(() => {
+  const downloadFile = useCallback(async () => {
+    await canvasImagesLoaded(); // or the file would lack them
     const data = exportToJSON();
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json; charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -251,7 +254,7 @@ export default function MenuBar() {
     }));
     if (picked.status === "picked") return picked.value;
     if (picked.status === "blocked") {
-      downloadFile();
+      void downloadFile();
       const stillSavesTo = store.fileHandle ? ` Ctrl+S still saves to ${store.fileHandle.name}.` : "";
       store.addToast(`Your browser blocked the save window, so a copy was sent to your downloads instead.${stillSavesTo}`, "info", 8000);
     }
@@ -553,6 +556,18 @@ export default function MenuBar() {
     state.saveToLocalStorage();
   }, [reactFlowInstance]);
 
+  const addImage = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.onchange = () => {
+      const center = reactFlowInstance.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+      void insertImageFiles([...(input.files ?? [])], center);
+    };
+    input.click();
+  }, [reactFlowInstance]);
+
   const handleNew = useCallback(async () => {
     if (isLoggedIn && isOnline) {
       try {
@@ -623,6 +638,8 @@ export default function MenuBar() {
       { type: "item", label: "Reset All Routes", title: "Clear every manual route so the whole schematic re-auto-routes (undoable)", onClick: () => useSchematicStore.getState().clearAllManualWaypoints() },
     ],
     Insert: [
+      { type: "item", label: "Add Image...", title: "Put a picture behind the devices and cables", onClick: () => addImage() },
+      { type: "separator" },
       { type: "item", label: "Add Rectangle", onClick: () => addAnnotation("rectangle") },
       { type: "item", label: "Add Ellipse", onClick: () => addAnnotation("ellipse") },
       { type: "item", label: "Add Circle", onClick: () => addAnnotation("circle") },

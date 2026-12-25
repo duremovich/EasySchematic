@@ -1,4 +1,5 @@
 import { createSaveQueue } from "./saveQueue";
+import { canvasImagesLoaded, canvasImagesLoading } from "./canvasImages";
 import { useSchematicStore } from "./store";
 import { checkSession, saveSchematicToCloud, updateSchematicInCloud } from "./templateApi";
 
@@ -60,6 +61,7 @@ const fileSaves = createSaveQueue(isSameFile, writeFile, {
  * when it failed and the schematic on screen still needs somewhere to be saved.
  */
 export async function saveToFile(handle: FileSystemFileHandle): Promise<boolean> {
+  if (canvasImagesLoading()) await canvasImagesLoaded(); // or the file would lack them
   // Taken now rather than when the write starts: by then another schematic may be open.
   const json = currentJson();
   const outcome = await fileSaves.save(handle, json);
@@ -151,6 +153,7 @@ let creating: CloudCopy | null = null;
 
 /** Save the schematic, as it is now, to its cloud copy, creating one if it has none. */
 export async function saveToCloud(): Promise<"saved" | "superseded" | "failed" | "signed-out"> {
+  if (canvasImagesLoading()) await canvasImagesLoaded();
   const json = currentJson();
   const { cloudSchematicId: id, schematicName } = useSchematicStore.getState();
   const doc = currentDocument();

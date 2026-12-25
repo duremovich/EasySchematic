@@ -57,6 +57,30 @@ export default function NotesPage() {
         <strong>Delete Note</strong>. With several notes selected, the menu deletes all of them.
       </p>
 
+      <h2>Images</h2>
+      <p>
+        Put a floorplan, an LED wall layout or any other picture behind your schematic. Choose{" "}
+        <strong>Insert → Add Image...</strong>, or drag a picture file from your computer onto the canvas. PNG,
+        JPG, WebP and SVG files work. Big pictures are scaled down so the schematic stays easy to save.
+      </p>
+      <ul>
+        <li>Drag it to move it, or select it and drag a corner to resize it. It keeps its proportions</li>
+        <li>
+          Right-click it for <strong>Opacity</strong>, to fade a floorplan so the schematic stands out, and{" "}
+          <strong>Lock Image</strong>, so you can select and drag over it freely. Right-click a locked image to
+          unlock it
+        </li>
+        <li>
+          Images sit behind every device and cable, and cables route straight over them. One that fits inside a
+          room belongs to that room and moves with it. A bigger one, like a floorplan, sits behind the rooms
+        </li>
+        <li>Images show in prints and in PDF, PNG and SVG exports, but not in DXF</li>
+      </ul>
+      <p>
+        Pictures are saved inside the schematic file and its cloud copy. A cloud schematic can be up to 10 MB, which
+        is room for about four large pictures.
+      </p>
+
       <h2>Annotation shapes</h2>
       <p>
         In addition to text notes, you can place shapes on the canvas. The <strong>Insert</strong> menu has

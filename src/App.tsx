@@ -20,7 +20,7 @@ import {
   type Connection,
   type HandleType,
 } from "@xyflow/react";
-import { useSchematicStore, GRID_SIZE, STUB_TAG_END_MSG, setReconnectingEdgeId } from "./store";
+import { getAbsolutePosition, useSchematicStore, GRID_SIZE, STUB_TAG_END_MSG, setReconnectingEdgeId } from "./store";
 import { useShallow } from "zustand/react/shallow";
 import { normalizeShortcutKey } from "./keyUtils";
 import { warmupRoutingWorker } from "./routing/routingClient";
@@ -59,6 +59,7 @@ import DeviceContextMenu from "./components/DeviceContextMenu";
 import StubLabelContextMenu from "./components/StubLabelContextMenu";
 import TextStubContextMenu from "./components/TextStubContextMenu";
 import NoteContextMenu from "./components/NoteContextMenu";
+import ImageContextMenu from "./components/ImageContextMenu";
 import RoomEditor from "./components/RoomEditor";
 import AnnotationEditor from "./components/AnnotationEditor";
 import QuickAddDevice from "./components/QuickAddDevice";
@@ -72,6 +73,7 @@ import { computeSnap, enforceMinSpacing, detectOverlap, speculativeReparent, par
 import type { ConnectionEdge, DeviceData, DeviceTemplate, SchematicFile, SchematicNode, StubLabelData, TextStubData } from "./types";
 import { findAdaptersForSignalBridge, findAdaptersForConnectorBridge, areConnectorsCompatible } from "./connectorTypes";
 import { minZoomToFit } from "./fitZoom";
+import { insertImageFiles } from "./insertImage";
 import { withNoteLayers } from "./noteLayers";
 import { findPortByHandle } from "./portHandles";
 import {
@@ -404,7 +406,7 @@ function SchematicCanvas() {
     rfInstance.fitView({ nodes: focusNodeIds.map((id) => ({ id })), duration: 200, padding: 0.1 });
   }, [focusNodeIds, nodesInitialized, rfInstance]);
 
-  // Locked rooms have pointer-events: none (CSS) so right-clicks fall through.
+  // Locked rooms and pictures have pointer-events: none (CSS) so right-clicks fall through.
   // React Flow's pane handler uses wrapHandler() which only fires when
   // event.target === paneDiv, so onPaneContextMenu never triggers for these.
   // React Flow also calls stopPropagation() in the pane handler, blocking bubbling.
@@ -422,21 +424,24 @@ function SchematicCanvas() {
       }
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
       const state = useSchematicStore.getState();
-      const room = state.nodes.find(
+      const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+      const locked = state.nodes.filter(
         (n) => {
-          if (n.type !== "room" || !(n.data as import("./types").RoomData).locked) return false;
+          if ((n.type !== "room" && n.type !== "image") || !n.data.locked) return false;
+          const at = getAbsolutePosition(n.id, nodeMap);
           const w = n.measured?.width ?? (n.style?.width as number) ?? (n.width as number) ?? 0;
           const h = n.measured?.height ?? (n.style?.height as number) ?? (n.height as number) ?? 0;
-          return pos.x >= n.position.x && pos.x <= n.position.x + w &&
-                 pos.y >= n.position.y && pos.y <= n.position.y + h;
+          return pos.x >= at.x && pos.x <= at.x + w &&
+                 pos.y >= at.y && pos.y <= at.y + h;
         },
       );
-      if (room) {
+      // The one on top: a picture inside a room, else the room, else the picture behind it.
+      const hit = locked.find((n) => n.type === "image" && n.parentId) ?? locked.find((n) => n.type === "room") ?? locked.at(-1);
+      if (hit) {
         e.preventDefault();
         e.stopPropagation();
-        useSchematicStore.setState({
-          roomContextMenu: { nodeId: room.id, screenX: e.clientX, screenY: e.clientY },
-        });
+        const menu = { nodeId: hit.id, screenX: e.clientX, screenY: e.clientY };
+        useSchematicStore.setState(hit.type === "room" ? { roomContextMenu: menu } : { imageContextMenu: menu });
       }
     };
     el.addEventListener("contextmenu", handler, true); // capture phase
@@ -972,12 +977,19 @@ function SchematicCanvas() {
 
   const onDragOver = useCallback((event: DragEvent) => {
     event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
+    event.dataTransfer.dropEffect = event.dataTransfer.types.includes("Files") ? "copy" : "move";
   }, []);
 
   const onDrop = useCallback(
     (event: DragEvent) => {
       event.preventDefault();
+
+      // Picture files from the computer (#186)
+      const pictures = [...event.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+      if (pictures.length > 0) {
+        void insertImageFiles(pictures, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+        return;
+      }
 
       // Handle note drops
       const noteData = event.dataTransfer.getData("application/easyschematic-note");
@@ -1873,6 +1885,11 @@ function SchematicCanvas() {
       useSchematicStore.setState({
         textStubContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
       });
+    } else if (node.type === "image") {
+      event.preventDefault();
+      useSchematicStore.setState({
+        imageContextMenu: { nodeId: node.id, screenX: event.clientX, screenY: event.clientY },
+      });
     } else if (node.type === "note") {
       // While the note's text is being edited, leave the browser's own menu (spelling, paste).
       if ((event.target as HTMLElement).closest('[contenteditable="true"]')) return;
@@ -2027,7 +2044,7 @@ function SchematicCanvas() {
             pannable
             zoomable
             style={{ width: 200, height: 150 }}
-            nodeColor={(node) => node.type === "room" ? (isDark ? "#334155" : "#e5e7eb") : "#3b82f6"}
+            nodeColor={(node) => node.type === "image" ? "transparent" : node.type === "room" ? (isDark ? "#334155" : "#e5e7eb") : "#3b82f6"}
           />
           {/* ✕ to dismiss the minimap; restore via View ▸ Minimap. Sits at the
               minimap's top-right corner (both anchored bottom-left, 15px margin;
@@ -2265,6 +2282,7 @@ export default function App() {
       <StubLabelContextMenu />
       <TextStubContextMenu />
       <NoteContextMenu />
+      <ImageContextMenu />
       <PortContextMenu />
       <IncompatibleConnectionDialog />
       <SelfConnectionDialog />

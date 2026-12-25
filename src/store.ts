@@ -11,6 +11,7 @@ import {
   type Edge,
 } from "@xyflow/react";
 import type {
+  CanvasImageData,
   DeviceNode,
   DeviceData,
   SchematicNode,
@@ -68,6 +69,7 @@ import {
 import { pairKey } from "./roomDistance";
 import type { Orientation } from "./printConfig";
 import { computeAlignment, resolveAlignmentOverlaps, type AlignOperation } from "./alignUtils";
+import { addImageSrc, putImagesIn, removeUnusedImages, takeImagesOut, whenImageNotKept } from "./canvasImages";
 import { moveNoteLayers, noteLayerCables, type NoteLayerMove } from "./noteLayers";
 import { CURRENT_SCHEMA_VERSION, STUB_LABEL_Z_INDEX, migrateSchematic } from "./migrations";
 import { newBundleId, trunkAlongMembers, bundleJoiner, bundleLeaver, gcBundles, reconcileBundleNodes, bundleJunctionsFor, splitMemberWaypoints, syncBundlesFromNodes, spliceTrunkHandles, withTrunk, mapTrunk, freezeBundle, unfreezeBundle, trunkRouteId, withoutTrunkPoints } from "./bundles";
@@ -444,13 +446,13 @@ function snapNodesToGrid(nodes: SchematicNode[]): SchematicNode[] {
   return nodes;
 }
 
-/** Apply interaction flags on rooms based on lock state. Mutates in place.
+/** Apply interaction flags on rooms and pictures based on lock state. Mutates in place.
  *  Ensures flags are always consistent, even for old save files that may
  *  be missing className/selectable/draggable. */
 function applyRoomLockState(nodes: SchematicNode[]): void {
   for (const n of nodes) {
-    if (n.type === "room") {
-      const locked = (n.data as import("./types").RoomData).locked;
+    if (n.type === "room" || n.type === "image") {
+      const { locked } = n.data;
       if (locked) {
         n.draggable = false;
         n.selectable = false;
@@ -662,6 +664,10 @@ interface SchematicState {
   updateAnnotation: (nodeId: string, data: Partial<import("./types").AnnotationData>, size?: { width: number; height: number }) => void;
   toggleRoomLock: (nodeId: string) => void;
   toggleEquipmentRack: (nodeId: string) => void;
+  /** Put a picture on the canvas, behind the devices and cables (#186). */
+  addImage: (picture: { src: string; width: number; height: number; name?: string }, center: { x: number; y: number }) => void;
+  /** Change a picture. Takes no undo step of its own, so a slider can call it as it moves. */
+  patchImage: (nodeId: string, patch: Partial<CanvasImageData>) => void;
   addNote: (position: { x: number; y: number }) => void;
   updateNoteHtml: (nodeId: string, html: string) => void;
   /** Move notes in the layer order (#495), as one undo step; a move that changes nothing adds none. */
@@ -766,6 +772,7 @@ interface SchematicState {
   roomContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   stubLabelContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   textStubContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
+  imageContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   noteContextMenu: { nodeId: string; screenX: number; screenY: number } | null;
   portContextMenu: { nodeId: string; portId: string; screenX: number; screenY: number } | null;
 
@@ -2120,6 +2127,12 @@ export function findBestEnclosingRoom(
 ): SchematicNode | undefined {
   let best: SchematicNode | undefined;
   let bestArea = Infinity;
+  // A picture belongs to a room only when all of it is inside: a floorplan the room is drawn
+  // on has its centre in some room too.
+  const candidate = nodeMap.get(candidateId);
+  const whole = candidate?.type === "image";
+  const halfW = whole ? nodeCenterFromAbsolute(candidate, { x: 0, y: 0 }).x : 0;
+  const halfH = whole ? nodeCenterFromAbsolute(candidate, { x: 0, y: 0 }).y : 0;
   for (const n of nodes) {
     if (n.type !== "room") continue;
     if (n.id === candidateId) continue;
@@ -2128,8 +2141,8 @@ export function findBestEnclosingRoom(
     const rh = n.measured?.height ?? (n.style?.height as number) ?? (n.height as number) ?? 300;
     const absPos = getAbsolutePosition(n.id, nodeMap);
     if (
-      centerX >= absPos.x && centerX <= absPos.x + rw &&
-      centerY >= absPos.y && centerY <= absPos.y + rh
+      centerX - halfW >= absPos.x && centerX + halfW <= absPos.x + rw &&
+      centerY - halfH >= absPos.y && centerY + halfH <= absPos.y + rh
     ) {
       const area = rw * rh;
       if (area < bestArea) {
@@ -2941,6 +2954,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   roomContextMenu: null,
   stubLabelContextMenu: null,
   textStubContextMenu: null,
+  imageContextMenu: null,
   noteContextMenu: null,
   portContextMenu: null,
   autoRoute: true,
@@ -5309,6 +5323,37 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         } as SchematicNode;
       }),
     });
+    get().saveToLocalStorage();
+  },
+
+  addImage: (picture, center) => {
+    const state = get();
+    pushUndo({ nodes: state.nodes, edges: state.edges });
+    const scale = Math.min(1, 800 / Math.max(picture.width, picture.height));
+    const width = Math.max(40, Math.round(picture.width * scale)), height = Math.max(40, Math.round(picture.height * scale));
+    const snap = (v: number) => Math.round(v / GRID_SIZE) * GRID_SIZE;
+    const image: SchematicNode = {
+      id: uniqueId("image"),
+      type: "image",
+      position: { x: snap(center.x - width / 2), y: snap(center.y - height / 2) },
+      data: { imageId: addImageSrc(picture.src), ...(picture.name ? { name: picture.name } : {}) },
+      style: { width, height },
+      measured: { width, height },
+      selected: true,
+    };
+    set({ nodes: [...state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), image] });
+    get().reparentNode(image.id, image.position, { skipUndo: true });
+    get().saveToLocalStorage();
+  },
+
+  patchImage: (nodeId, patch) => {
+    const nodes = get().nodes.map((n) => {
+      if (n.id !== nodeId || n.type !== "image") return n;
+      const data = { ...n.data, ...patch };
+      return { ...n, data, ...(data.locked ? { selected: false } : {}) };
+    });
+    applyRoomLockState(nodes.filter((n) => n.id === nodeId));
+    set({ nodes });
     get().saveToLocalStorage();
   },
 
@@ -7840,7 +7885,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       autosaveWriteFailed = false;
       markAutosaveAsOurs(raw);
     } catch {
-      // Storage full or unavailable — silently fail
+      // Storage full or unavailable. Said once, not on every change.
+      if (!autosaveWriteFailed) {
+        get().addToast("Autosave isn't working: the browser's storage is full or blocked. Save your schematic to a file or the cloud to keep your changes.", "error", 12000);
+      }
       autosaveWriteFailed = true;
     }
   },
@@ -7977,6 +8025,8 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       }
       const parsed = JSON.parse(raw);
       const data = migrateSchematic(parsed) as SchematicFile;
+      data.nodes = takeImagesOut(data.nodes ?? []);
+      void removeUnusedImages();
       breakParentCycles(data.nodes);
       snapNodesToGrid(data.nodes);
       applyRoomLockState(data.nodes);
@@ -8107,7 +8157,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     return {
       version: CURRENT_SCHEMA_VERSION,
       name: state.schematicName,
-      nodes: state.nodes.map(({ selected: _s, ...rest }) => rest) as SchematicNode[],
+      nodes: putImagesIn(state.nodes.map(({ selected: _s, ...rest }) => rest) as SchematicNode[]),
       edges: state.edges.map(({ zIndex: _, selected: _s, ...rest }) => rest) as ConnectionEdge[],
       customTemplates: state.customTemplates.length > 0 ? state.customTemplates : undefined,
       // The embedded library templates' ports count too, so they open with their types.
@@ -8186,7 +8236,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   importFromJSON: (rawData) => {
     rawData = repairMojibake(rawData) as SchematicFile;
     const data = migrateSchematic(rawData) as SchematicFile;
-    let nodes = data.nodes ?? [];
+    let nodes = takeImagesOut(data.nodes ?? []);
     let edges = data.edges ?? [];
     // Sanitize note HTML to prevent XSS from malicious schematic files
     for (const node of nodes) {
@@ -9593,3 +9643,8 @@ if (typeof window !== "undefined") {
     if (e.persisted) reloadCustomTemplatesFromStorage();
   });
 }
+
+whenImageNotKept(() => useSchematicStore.getState().addToast(
+  "This browser couldn't store the picture, so autosave can't bring it back. Save your schematic to a file or the cloud to keep it.",
+  "error", 12000,
+));

@@ -144,6 +144,7 @@ export function buildObstacles(
     if (
       n.type === "room" ||
       n.type === "note" ||
+      n.type === "image" ||
       n.type === "stub-label" ||
       n.type === "waypoint" ||
       n.type === "bundle-junction"

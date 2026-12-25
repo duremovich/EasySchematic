@@ -521,7 +521,7 @@ export function computeSnap(
       // Child devices only align to their own parent room; top-level devices
       // see every room (placement-time alignment).
       if (draggedParentId && n.id !== draggedParentId) continue;
-    } else if (n.type === "stub-label" || n.type === "waypoint" || n.type === "bundle-junction") {
+    } else if (n.type === "stub-label" || n.type === "waypoint" || n.type === "bundle-junction" || n.type === "image") {
       // Stubs sit at sub-grid Y by design (centered on a port row); waypoints
       // are router-positioned; bundle junctions are router/heal-positioned trunk
       // anchors. Aligning a device to any of them pulls the device off the 20px
@@ -1023,7 +1023,7 @@ export function enforceMinSpacing(
   hiddenNodeIds?: Set<string>,
   snapResult?: SnapResult,
 ): { x: number; y: number } | null {
-  if (draggedNode.type === "room") return null;
+  if (draggedNode.type === "room" || draggedNode.type === "image") return null;
   // Stub labels and text stubs are visual annotations, not routing obstacles. They also center-snap
   // to the grid — the final round-to-grid below would clobber that offset.
   if (draggedNode.type === "stub-label") return null;
@@ -1046,7 +1046,7 @@ export function enforceMinSpacing(
 
   const neighbors = allNodes.filter((n) => {
     if (n.id === draggedNode.id) return false;
-    if (n.type === "room" || n.type === "note" || n.type === "stub-label") return false;
+    if (n.type === "room" || n.type === "note" || n.type === "image" || n.type === "stub-label") return false;
     if (n.parentId !== draggedNode.parentId) return false;
     if (hiddenNodeIds?.has(n.id)) return false;
     // Off-canvas devices (virtual patch panels) are invisible — never push against them.

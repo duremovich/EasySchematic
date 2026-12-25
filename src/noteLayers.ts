@@ -11,6 +11,7 @@ import { parentOffsetFromMap } from "./snapUtils";
  *   (unset)  level with devices, where notes have always been: over most cables, but under
  *            those lifted a step for their line jumps
  *   "front"  above devices, cables and stub tags
+ * Pictures (#186) are at the back too: just above the room they are in, else behind every room.
  * Notes sharing the back or front level paint in schematic order, so moving one past
  * another there reorders the list.
  */
@@ -29,19 +30,23 @@ function roomZ(room: SchematicNode, nodeMap: Map<string, SchematicNode>, seen = 
   return parentZ >= own ? parentZ + 1 : own;
 }
 
-/** The z-index of a note sent back or brought forward; undefined at the default level. */
+/** Below every room, so a floorplan can have rooms drawn on it. */
+const BEHIND_ROOMS_Z = -2;
+
+/** The z-index of a picture, or of a note sent back or brought forward; undefined at the default level. */
 function noteZ(n: SchematicNode, nodeMap: Map<string, SchematicNode>): number | undefined {
-  const layer = (n.data as NoteData).layer;
+  const isImage = n.type === "image";
+  const layer = isImage ? "back" : (n.data as NoteData).layer;
   if (layer === "front") return FRONT_Z;
   if (layer !== "back") return undefined;
   const room = n.parentId ? nodeMap.get(n.parentId) : undefined;
-  return room ? roomZ(room, nodeMap) : -1;
+  return room ? roomZ(room, nodeMap) : isImage ? BEHIND_ROOMS_Z : -1;
 }
 
 const layered = new WeakMap<SchematicNode, { z: number | undefined; node: SchematicNode }>();
 
 /**
- * Nodes as the canvas should paint them: each note's level turned into a z-index. It goes
+ * Nodes as the canvas should paint them: each note's and picture's level turned into a z-index. It goes
  * on `style` because React Flow lifts a node's own zIndex above its room's, which is
  * already level with the cables. Derived on render rather than stored, so it follows a
  * note dragged into another room. Everything else keeps its identity.
@@ -50,8 +55,8 @@ export function withNoteLayers(nodes: SchematicNode[]): SchematicNode[] {
   let nodeMap: Map<string, SchematicNode> | undefined;
   let changed = false;
   const out = nodes.map((n) => {
-    if (n.type !== "note") return n;
-    if ((n.data as NoteData).layer) nodeMap ??= new Map(nodes.map((m) => [m.id, m]));
+    if (n.type !== "note" && n.type !== "image") return n;
+    if (n.type === "image" || n.data.layer) nodeMap ??= new Map(nodes.map((m) => [m.id, m]));
     const z = nodeMap ? noteZ(n, nodeMap) : undefined;
     // React Flow can hand a painted note back to the store, so a stale z-index is dropped too.
     if (n.style?.zIndex === z) return n;
@@ -111,7 +116,7 @@ function relevel(n: SchematicNode, level: number): SchematicNode {
 
 /** The z-index an item paints at. */
 function paintZ(n: SchematicNode, nodeMap: Map<string, SchematicNode>): number {
-  return (n.type === "note" ? noteZ(n, nodeMap) : undefined) ?? roomZ(n, nodeMap);
+  return (n.type === "note" || n.type === "image" ? noteZ(n, nodeMap) : undefined) ?? roomZ(n, nodeMap);
 }
 
 /**

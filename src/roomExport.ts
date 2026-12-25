@@ -64,9 +64,9 @@ export function collectRoomContents(
   const area = (id: string) => boxes.get(id)!.width * boxes.get(id)!.height;
   const surrounding = new Set<string>();
   for (let up = room.parentId; up && !surrounding.has(up); up = byId.get(up)?.parentId) surrounding.add(up);
-  // A room or shape as big as this one is around it or beside it, wherever its centre falls.
+  // A room, shape or picture as big as this one is around it or beside it, wherever its centre falls.
   const canSitInside = (n: SchematicNode) =>
-    (n.type !== "room" && n.type !== "annotation") || area(n.id) < area(roomId);
+    (n.type !== "room" && n.type !== "annotation" && n.type !== "image") || area(n.id) < area(roomId);
   const centreIn = (id: string, containerId: string) => {
     const c = boxes.get(containerId)!;
     const x = boxes.get(id)!.x + boxes.get(id)!.width / 2;
