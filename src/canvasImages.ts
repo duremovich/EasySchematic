@@ -152,13 +152,20 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
   if ((file.type === "image/png" || file.type === "image/webp") && file.size <= MAX_BYTES && Math.max(width, height) <= MAX_EDGE) {
     return { src: original, width, height };
   }
-  for (let edge = MAX_EDGE; edge >= 700; edge *= 0.75) {
+  return fitPicture(img, width, height, MAX_EDGE, isVector);
+}
+
+/** Scales a picture down until it is small enough to keep. A vector one starts at full size. */
+export async function fitPicture(
+  picture: CanvasImageSource, width: number, height: number, maxEdge: number, isVector = false,
+): Promise<PreparedImage> {
+  for (let edge = maxEdge; edge >= 700; edge *= 0.75) {
     const scale = isVector ? edge / Math.max(width, height) : Math.min(1, edge / Math.max(width, height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
     // Where WebP can't be written this gives a PNG, which only fits when smaller.
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
     if (blob && blob.size <= MAX_BYTES) return { src: await readAsDataUrl(blob), width, height };

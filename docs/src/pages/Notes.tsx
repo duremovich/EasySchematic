@@ -59,9 +59,9 @@ export default function NotesPage() {
 
       <h2>Images</h2>
       <p>
-        Put a floorplan, an LED wall layout or any other picture behind your schematic. Choose{" "}
-        <strong>Insert → Add Image...</strong>, or drag a picture file from your computer onto the canvas. PNG,
-        JPG, WebP and SVG files work. Big pictures are scaled down so the schematic stays easy to save.
+        Put a floorplan, an LED wall layout or any other picture or PDF page behind your schematic. Choose{" "}
+        <strong>Insert → Add Image or PDF...</strong>, or drag a file from your computer onto the canvas. PNG,
+        JPG, WebP, SVG and PDF files work. If a PDF has several pages, you pick the one to add. Big pictures are scaled down so the schematic stays easy to save.
       </p>
       <ul>
         <li>Drag it to move it, or select it and drag a corner to resize it. It keeps its proportions</li>

@@ -559,7 +559,7 @@ export default function MenuBar() {
   const addImage = useCallback(() => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/*";
+    input.accept = "image/*,application/pdf,.pdf";
     input.multiple = true;
     input.onchange = () => {
       const center = reactFlowInstance.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
@@ -638,7 +638,7 @@ export default function MenuBar() {
       { type: "item", label: "Reset All Routes", title: "Clear every manual route so the whole schematic re-auto-routes (undoable)", onClick: () => useSchematicStore.getState().clearAllManualWaypoints() },
     ],
     Insert: [
-      { type: "item", label: "Add Image...", title: "Put a picture behind the devices and cables", onClick: () => addImage() },
+      { type: "item", label: "Add Image or PDF...", title: "Put a picture or a PDF page behind the devices and cables", onClick: () => addImage() },
       { type: "separator" },
       { type: "item", label: "Add Rectangle", onClick: () => addAnnotation("rectangle") },
       { type: "item", label: "Add Ellipse", onClick: () => addAnnotation("ellipse") },

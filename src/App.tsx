@@ -59,6 +59,7 @@ import DeviceContextMenu from "./components/DeviceContextMenu";
 import StubLabelContextMenu from "./components/StubLabelContextMenu";
 import TextStubContextMenu from "./components/TextStubContextMenu";
 import NoteContextMenu from "./components/NoteContextMenu";
+import PdfPageDialog from "./components/PdfPageDialog";
 import ImageContextMenu from "./components/ImageContextMenu";
 import RoomEditor from "./components/RoomEditor";
 import AnnotationEditor from "./components/AnnotationEditor";
@@ -73,7 +74,7 @@ import { computeSnap, enforceMinSpacing, detectOverlap, speculativeReparent, par
 import type { ConnectionEdge, DeviceData, DeviceTemplate, SchematicFile, SchematicNode, StubLabelData, TextStubData } from "./types";
 import { findAdaptersForSignalBridge, findAdaptersForConnectorBridge, areConnectorsCompatible } from "./connectorTypes";
 import { minZoomToFit } from "./fitZoom";
-import { insertImageFiles } from "./insertImage";
+import { insertImageFiles, isPictureFile } from "./insertImage";
 import { withNoteLayers } from "./noteLayers";
 import { findPortByHandle } from "./portHandles";
 import {
@@ -984,8 +985,8 @@ function SchematicCanvas() {
     (event: DragEvent) => {
       event.preventDefault();
 
-      // Picture files from the computer (#186)
-      const pictures = [...event.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+      // Picture and PDF files from the computer (#186)
+      const pictures = [...event.dataTransfer.files].filter(isPictureFile);
       if (pictures.length > 0) {
         void insertImageFiles(pictures, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
         return;
@@ -2283,6 +2284,7 @@ export default function App() {
       <TextStubContextMenu />
       <NoteContextMenu />
       <ImageContextMenu />
+      <PdfPageDialog />
       <PortContextMenu />
       <IncompatibleConnectionDialog />
       <SelfConnectionDialog />

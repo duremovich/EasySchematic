@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
+import { jsPDF } from "jspdf";
 import { openTestFixture } from "./fixture";
 
 /** A noisy picture of the given size, which compresses badly, like a scanned floorplan. */
@@ -12,12 +13,27 @@ const picture = async (page: Page, width: number, height: number) => Buffer.from
   return canvas.toDataURL("image/png").split(",")[1];
 }, [width, height] as const), "base64");
 
-const addImage = async (page: Page, buffer: Buffer) => {
+const chooseFile = async (page: Page, name: string, mimeType: string, buffer: Buffer) => {
   await page.getByRole("button", { name: "Insert", exact: true }).click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Add Image...", { exact: true }).click();
-  await (await chooser).setFiles({ name: "plan.png", mimeType: "image/png", buffer });
+  await page.getByText("Add Image or PDF...", { exact: true }).click();
+  await (await chooser).setFiles({ name, mimeType, buffer });
+};
+const addImage = async (page: Page, buffer: Buffer) => {
+  await chooseFile(page, "plan.png", "image/png", buffer);
   await expect(page.locator(".react-flow__node-image img")).toBeVisible();
+};
+/** An 800 x 1200 page with a red box at the bottom right, in a pattern tile three times as wide. */
+const pagePatternPdf = () => {
+  const stream = (dict: string, text: string) => `<< ${dict} /Length ${text.length} >>\nstream\n${text}\nendstream`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 1200] /Contents 4 0 R /Resources << /Pattern << /P1 5 0 R >> >> >>",
+    stream("", "/Pattern cs /P1 scn 0 0 800 1200 re f"),
+    stream("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [-400 0 2000 1200] /XStep 2400 /YStep 1200 /Resources << >>", "1 0 0 rg 600 60 160 120 re f"),
+  ];
+  return Buffer.from(`%PDF-1.4\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join("")}trailer << /Root 1 0 R /Size 6 >>\n%%EOF`);
 };
 const routes = (page: Page) => page.locator(".react-flow__edge-path").evaluateAll((els) => els.map((e) => e.getAttribute("d")).sort());
 /** The routes once they have stopped changing: the first pass can run before devices are measured. */
@@ -85,4 +101,39 @@ test("a picture can be locked, unlocked, printed to PDF and undone", async ({ pa
   await expect(image).not.toHaveClass(/locked/);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
   await expect(image).toHaveCount(0);
+});
+
+test("a page of a PDF can be picked and added; a damaged PDF says so", async ({ page }) => {
+  const pdf = new jsPDF({ orientation: "landscape", unit: "in", format: [11, 17] });
+  pdf.text("Sheet 1", 2, 2);
+  pdf.addPage([8.5, 11], "portrait");
+  pdf.text("Sheet 2", 2, 2);
+  await openTestFixture(page);
+
+  await chooseFile(page, "plans.pdf", "application/pdf", Buffer.from(pdf.output("arraybuffer")));
+  const dialog = page.getByRole("dialog", { name: "Choose a page" });
+  await expect(dialog.locator("canvas")).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByRole("button", { name: "Add page 2" }).click();
+  await expect(dialog).toHaveCount(0);
+  const image = page.locator(".react-flow__node-image img");
+  await expect(image).toBeVisible({ timeout: 15_000 });
+  await expect(image).toHaveAttribute("alt", "plans.pdf, page 2");
+  // Page 2 is the upright one.
+  expect(await image.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])).toEqual([3091, 4000]);
+
+  // Some print drivers put a logo in a pattern tile wider than the page. The reader crops
+  // such a tile unless it is given room for it.
+  await chooseFile(page, "pattern.pdf", "application/pdf", pagePatternPdf());
+  await expect(page.getByAltText("pattern.pdf", { exact: true })).toBeVisible({ timeout: 15_000 });
+  expect(await page.getByAltText("pattern.pdf", { exact: true }).evaluate((el: HTMLImageElement) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 100, height: 100 });
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(el, 0, 0, 100, 100);
+    const [r, g, b] = ctx.getImageData(85, 90, 1, 1).data;
+    return r > 200 && g < 60 && b < 60;
+  })).toBe(true);
+
+  await chooseFile(page, "bad.pdf", "application/pdf", Buffer.from("%PDF-1.4 nonsense"));
+  await expect(page.getByText("Couldn't read bad.pdf. It may be damaged.")).toBeVisible();
 });
