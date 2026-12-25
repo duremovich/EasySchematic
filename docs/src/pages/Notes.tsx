@@ -53,7 +53,8 @@ export default function NotesPage() {
 
       <h2>Deleting</h2>
       <p>
-        Select the note and press <strong>Delete</strong> or <strong>Backspace</strong>.
+        Select the note and press <strong>Delete</strong> or <strong>Backspace</strong>, or right-click it and choose{" "}
+        <strong>Delete Note</strong>. With several notes selected, the menu deletes all of them.
       </p>
 
       <h2>Annotation shapes</h2>

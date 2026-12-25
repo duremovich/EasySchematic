@@ -12,8 +12,8 @@ const MOVES: { label: string; move: NoteLayerMove }[] = [
   { label: "Send to Back", move: "back" },
 ];
 
-/** Right-click menu for notes (#495): layer order. Right-clicking a selected note moves
- *  every selected note; an unselected one moves alone. */
+/** Right-click menu for notes (#495): layer order and delete. Right-clicking a selected note
+ *  acts on every selected note; an unselected one is changed alone. */
 export default function NoteContextMenu() {
   const menu = useSchematicStore((s) => s.noteContextMenu);
   const { ref: menuRef, pos: menuPos } = useContextMenuPosition(
@@ -34,6 +34,15 @@ export default function NoteContextMenu() {
     ? nodes.filter((n) => n.type === "note" && n.selected).map((n) => n.id)
     : [menu.nodeId];
   const idSet = new Set(ids);
+
+  const deleteNotes = () => {
+    closeMenu();
+    useSchematicStore.setState((s) => ({
+      nodes: s.nodes.map((n) => ({ ...n, selected: idSet.has(n.id) })),
+      edges: s.edges.map((e) => ({ ...e, selected: false })),
+    }));
+    useSchematicStore.getState().removeSelected();
+  };
 
   return (
     <div
@@ -67,6 +76,13 @@ export default function NoteContextMenu() {
           </button>
         );
       })}
+      <div className="border-t border-gray-200 my-1" />
+      <button
+        className="block w-full text-left px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+        onClick={deleteNotes}
+      >
+        {ids.length > 1 ? `Delete ${ids.length} Notes` : "Delete Note"}
+      </button>
     </div>
   );
 }
