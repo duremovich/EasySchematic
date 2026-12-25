@@ -7866,9 +7866,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       if (!raw) {
         // Load default demo schematic for first-time visitors
         // Dynamically import to avoid bundling in the critical path
+        const { docSeq } = get();
         import("./defaultSchematic.json").then((mod) => {
-          // Only load if still empty (no race with user actions)
-          if (get().nodes.length > 0) return;
+          // Not over anything the user did meanwhile: added devices, or started a blank schematic
+          if (get().nodes.length > 0 || get().docSeq !== docSeq) return;
           const data = migrateSchematic(mod.default) as SchematicFile;
           breakParentCycles(data.nodes);
           snapNodesToGrid(data.nodes);
