@@ -10,6 +10,7 @@ import {
   hasRackHeight,
   inferRackHeightU,
 } from "./rackUtils";
+import type { DevicePower } from "./poePower";
 import { effectiveThermalBtuh } from "./thermal";
 
 export interface RackStats {
@@ -19,7 +20,7 @@ export interface RackStats {
   uUsed: number;
   /** Sum of weights in kg. Devices with no weightKg are skipped. */
   weightKg: number;
-  /** Sum of power draw in watts. Devices with no powerDrawW are skipped. */
+  /** Sum of wall power in watts; PoE is counted at the switch supplying it. */
   powerW: number;
   /** Sum of thermal load in BTU/h. Uses thermalBtuh if set, otherwise derives from powerDrawW. */
   thermalBtuh: number;
@@ -56,6 +57,8 @@ export function computeRackStats(
   placements: RackDevicePlacement[],
   accessories: RackAccessory[],
   deviceDataMap: Map<string, DeviceData>,
+  /** From computeDevicePower, so PoE is counted once. Without it, each device's listed figure. */
+  power?: Map<string, DevicePower>,
 ): RackStats {
   const stats: RackStats = { ...EMPTY, uTotal: rack.heightU };
   const usedUSlots = new Set<number>();
@@ -67,9 +70,10 @@ export function computeRackStats(
     if (!hasRackHeight(dd)) stats.unknownHeightCount++;
     if (dd.weightKg != null) stats.weightKg += dd.weightKg;
     else stats.unknownWeightCount++;
-    if (dd.powerDrawW != null) stats.powerW += dd.powerDrawW;
-    else stats.unknownPowerCount++;
-    const therm = effectiveThermalBtuh(dd);
+    const dp = power?.get(p.deviceNodeId);
+    stats.powerW += dp ? dp.wallW : dd.powerDrawW ?? 0;
+    if (dp ? !dp.known : dd.powerDrawW == null) stats.unknownPowerCount++;
+    const therm = dp ? dp.thermal : effectiveThermalBtuh(dd);
     if (therm) stats.thermalBtuh += therm.value;
     if (!p.mountedOnShelfId) {
       const heightU = inferRackHeightU(dd);

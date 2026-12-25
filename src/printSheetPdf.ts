@@ -3,12 +3,14 @@ import type {
   DeviceData,
   PrintSheetPage,
   RackElevationPage,
+  ConnectionEdge,
   SchematicNode,
   SchematicPage,
   TitleBlock,
 } from "./types";
 import { getPaperSize, PAGE_MARGIN_IN } from "./printConfig";
 import { loadInterFont, drawElevation, drawSideView, hasInterItalic } from "./rackPdf";
+import { computeDevicePower } from "./poePower";
 import { computeRackStats, formatStatsLine, formatUnknownsLine } from "./rackStats";
 import { computeCellRects, normalizeSizes, getFieldValue } from "./titleBlockLayout";
 import { useSchematicStore } from "./store";
@@ -23,6 +25,8 @@ const PX_TO_PT = 72 / 96; // = 0.75
 export interface PrintSheetPdfOptions {
   pages: SchematicPage[];
   nodes: SchematicNode[];
+  /** Used to count PoE once in each rack's power and heat. */
+  edges?: ConnectionEdge[];
   schematicName: string;
   titleBlock?: TitleBlock;
   schematicDefaults?: import("./displayName").SchematicDisplayDefaults;
@@ -174,6 +178,7 @@ export async function exportPrintSheetPdf(opts: PrintSheetPdfOptions): Promise<v
   const elevationPages = opts.pages.filter((p): p is RackElevationPage => p.type === "rack-elevation");
   const deviceDataMap = new Map<string, DeviceData>();
   for (const n of opts.nodes) if (n.type === "device") deviceDataMap.set(n.id, n.data as DeviceData);
+  const devicePower = computeDevicePower(opts.nodes, opts.edges ?? []);
 
   const firstSheet = sheetPages[0];
   const firstPaper = getPaperSize(firstSheet.paperId, firstSheet.customWidthIn, firstSheet.customHeightIn);
@@ -232,7 +237,7 @@ export async function exportPrintSheetPdf(opts: PrintSheetPdfOptions): Promise<v
         // Inline stats + caveat — match UI div positioning + sizing.
         const rackPl = srcPage.placements.filter((p) => p.rackId === rack.id);
         const rackAcc = srcPage.accessories.filter((a) => a.rackId === rack.id);
-        const stats = computeRackStats(rack, rackPl, rackAcc, deviceDataMap);
+        const stats = computeRackStats(rack, rackPl, rackAcc, deviceDataMap, devicePower);
         const statsLine = formatStatsLine(stats);
 
         doc.setFont("Inter", "normal");

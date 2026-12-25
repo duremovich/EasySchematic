@@ -10,7 +10,7 @@ import type { ReportLayout } from "./reportLayout";
 import type { ReportTableData } from "./reportPdf";
 import { csvRow, groupBy, getRoomLabel } from "./packList";
 import { transformLabelNow } from "./labelCaseUtils";
-import { effectiveThermalBtuh } from "./thermal";
+import { computeDevicePower, roundW } from "./poePower";
 
 // ─── Types ───
 
@@ -19,7 +19,12 @@ export interface PowerReportDevice {
   model: string;
   deviceType: string;
   room: string;
+  /** Watts from the wall: 0 for a device running on PoE, own use plus PoE supplied for a source. */
   powerDrawW: number;
+  /** Watts it receives over PoE (counted at the source). */
+  poeInW: number;
+  /** Watts it supplies over PoE (included in powerDrawW). */
+  poeOutW: number;
   thermalBtuh: number;
   thermalDerived: boolean;
   voltage: string;
@@ -36,8 +41,16 @@ export interface PowerReportDistro {
   status: "OK" | "Warning" | "Overloaded";
 }
 
+/** What one room takes from the wall and gives off as heat. */
+export interface PowerReportRoom {
+  room: string;
+  powerW: number;
+  thermalBtuh: number;
+}
+
 export interface PowerReportData {
   devices: PowerReportDevice[];
+  rooms: PowerReportRoom[];
   distros: PowerReportDistro[];
   totalPowerW: number;
   totalThermalBtuh: number;
@@ -69,6 +82,7 @@ export function computePowerReport(
   edges: ConnectionEdge[],
 ): PowerReportData {
   // 1. Gather all device power draws
+  const power = computeDevicePower(nodes, edges);
   const deviceMap = new Map<string, PowerReportDevice>();
   const nodeDataMap = new Map<string, { data: DeviceData; parentId?: string }>();
 
@@ -78,11 +92,11 @@ export function computePowerReport(
     if (data.isCableAccessory) continue;
     nodeDataMap.set(node.id, { data, parentId: node.parentId });
 
-    const powerDraw = data.powerDrawW ?? 0;
-    const thermal = effectiveThermalBtuh(data);
+    const { wallW: powerDraw, thermal, poeInW, poeOutW } = power.get(node.id)!;
     const model = transformLabelNow(data.model ?? data.baseLabel ?? data.label);
     const room = getRoomLabel(nodes, node.parentId);
-    const key = `${model}|${room}`;
+    // Two of the same switch with different PoE loads draw different power: separate rows.
+    const key = `${model}|${room}|${powerDraw}|${thermal?.value ?? 0}|${poeInW}|${poeOutW}`;
 
     const existing = deviceMap.get(key);
     if (existing) {
@@ -94,6 +108,8 @@ export function computePowerReport(
         deviceType: data.deviceType,
         room,
         powerDrawW: powerDraw,
+        poeInW,
+        poeOutW,
         thermalBtuh: thermal?.value ?? 0,
         thermalDerived: thermal?.isDerived ?? false,
         voltage: data.voltage ?? "",
@@ -106,8 +122,17 @@ export function computePowerReport(
     (a, b) => a.room.localeCompare(b.room) || (b.powerDrawW * b.count) - (a.powerDrawW * a.count),
   );
 
-  const totalPowerW = devices.reduce((sum, d) => sum + d.powerDrawW * d.count, 0);
+  const totalPowerW = roundW(devices.reduce((sum, d) => sum + d.powerDrawW * d.count, 0));
   const totalThermalBtuh = devices.reduce((sum, d) => sum + d.thermalBtuh * d.count, 0);
+
+  const roomMap = new Map<string, PowerReportRoom>();
+  for (const d of devices) {
+    const r = roomMap.get(d.room) ?? { room: d.room, powerW: 0, thermalBtuh: 0 };
+    r.powerW = roundW(r.powerW + d.powerDrawW * d.count);
+    r.thermalBtuh += d.thermalBtuh * d.count;
+    roomMap.set(d.room, r);
+  }
+  const rooms = [...roomMap.values()].filter((r) => r.powerW > 0 || r.thermalBtuh > 0);
 
   // 2. Identify distros and compute loading via graph walk
   const distros: PowerReportDistro[] = [];
@@ -150,7 +175,7 @@ export function computePowerReport(
   const drawById = new Map<string, number>();
   for (const node of nodes) {
     if (node.type !== "device") continue;
-    drawById.set(node.id, (node.data as DeviceData).powerDrawW ?? 0);
+    drawById.set(node.id, power.get(node.id)!.wallW);
   }
 
   // Sum every device's draw downstream of a node by following power output edges,
@@ -179,7 +204,7 @@ export function computePowerReport(
     if (data.powerCapacityW == null || data.powerCapacityW <= 0) continue;
 
     const capacityW = data.powerCapacityW;
-    const loadW = getDownstreamLoad(node.id, new Set([node.id]));
+    const loadW = roundW(getDownstreamLoad(node.id, new Set([node.id])));
     const loadPercent = capacityW > 0 ? Math.round((loadW / capacityW) * 100) : 0;
 
     distros.push({
@@ -208,22 +233,29 @@ export function computePowerReport(
     if (node.type !== "device") continue;
     const data = node.data as DeviceData;
     if (data.isCableAccessory) continue;
-    const powerDraw = data.powerDrawW ?? 0;
+    const { wallW: powerDraw, thermal } = power.get(node.id)!;
     if (powerDraw > 0 && !connectedToDistro.has(node.id)) {
       unconnectedPowerW += powerDraw;
-      const thermal = effectiveThermalBtuh(data);
       unconnectedThermalBtuh += thermal?.value ?? 0;
     }
   }
 
   return {
     devices,
+    rooms,
     distros,
     totalPowerW,
     totalThermalBtuh,
-    unconnectedPowerW,
+    unconnectedPowerW: roundW(unconnectedPowerW),
     unconnectedThermalBtuh,
   };
+}
+
+/** What PoE does to a device's figures, in words. "" when it isn't involved. */
+export function poeNote(d: Pick<PowerReportDevice, "poeInW" | "poeOutW">): string {
+  const out = d.poeOutW > 0 ? `supplies ${d.poeOutW}W` : "";
+  if (d.poeInW > 0) return `Runs on ${d.poeInW}W of PoE${out ? `, ${out}` : ""}`;
+  return out ? `Includes ${d.poeOutW}W of PoE for other devices` : "";
 }
 
 // ─── CSV Export ───
@@ -241,7 +273,7 @@ export function buildPowerReportCsv(
   lines.push("");
 
   lines.push("DEVICE POWER DRAW");
-  lines.push(csvRow(["Qty", "Device", "Type", "Room", "Power (W)", "Thermal (BTU/h)", "Total Thermal (BTU/h)", "Voltage"]));
+  lines.push(csvRow(["Qty", "Device", "Type", "Room", "Power (W)", "Thermal (BTU/h)", "Total Thermal (BTU/h)", "Voltage", "PoE"]));
   for (const d of data.devices) {
     const thermalCell = d.thermalBtuh > 0
       ? `${d.thermalDerived ? "~" : ""}${d.thermalBtuh}`
@@ -258,6 +290,7 @@ export function buildPowerReportCsv(
       thermalCell,
       totalThermalCell,
       d.voltage,
+      poeNote(d),
     ]));
   }
   lines.push("");
@@ -267,6 +300,13 @@ export function buildPowerReportCsv(
     lines.push(csvRow(["Unconnected Power", `${data.unconnectedPowerW}W`, `${data.unconnectedThermalBtuh} BTU/h`]));
   }
   lines.push("");
+
+  if (data.rooms.length > 1) {
+    lines.push("BY ROOM");
+    lines.push(csvRow(["Room", "Power (W)", "Thermal (BTU/h)"]));
+    for (const r of data.rooms) lines.push(csvRow([r.room || "No room", `${r.powerW}`, `${r.thermalBtuh}`]));
+    lines.push("");
+  }
 
   if (data.distros.length > 0) {
     lines.push("DISTRIBUTION LOADING");
@@ -318,8 +358,8 @@ export function getPowerReportTableData(
       model: d.model,
       deviceType: d.deviceType,
       room: d.room,
-      powerDrawW: d.powerDrawW > 0 ? `${d.powerDrawW}` : "—",
-      totalPowerW: d.powerDrawW > 0 ? `${d.powerDrawW * d.count}` : "—",
+      powerDrawW: d.powerDrawW > 0 ? `${d.powerDrawW}` : d.poeInW > 0 ? "PoE" : "—",
+      totalPowerW: d.powerDrawW > 0 ? `${roundW(d.powerDrawW * d.count)}` : "—",
       thermalBtuh: d.thermalBtuh > 0 ? `${prefix}${d.thermalBtuh}` : "—",
       totalThermalBtuh: d.thermalBtuh > 0 ? `${prefix}${d.thermalBtuh * d.count}` : "—",
       voltage: d.voltage || "—",

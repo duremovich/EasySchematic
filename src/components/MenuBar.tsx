@@ -508,6 +508,7 @@ export default function MenuBar() {
     await exportRackPdf({
       pages: state.pages,
       nodes: state.nodes,
+      edges: state.edges,
       schematicName: state.schematicName,
       titleBlock: state.titleBlock,
       // The paper picked in the print view, not a hardcoded Letter (#379).

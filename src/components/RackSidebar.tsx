@@ -3,6 +3,7 @@ import { useSchematicStore } from "../store";
 import type { DeviceData, RackElevationPage, RackType, RackData, RoomData } from "../types";
 import { RACK_TYPE_LABELS } from "../types";
 import { inferRackHeightU, noHeightHint } from "../rackUtils";
+import { computeDevicePower } from "../poePower";
 import { aggregateRackStats, computeRackStats, formatStatsLine, formatUnknownsLine } from "../rackStats";
 import { getDevicesInRoom } from "../rackLink";
 import { resolveDeviceLabel } from "../displayName";
@@ -19,6 +20,7 @@ interface RackSidebarProps {
 
 export default function RackSidebar({ page }: RackSidebarProps) {
   const nodes = useSchematicStore((s) => s.nodes);
+  const edges = useSchematicStore((s) => s.edges);
   const removeRack = useSchematicStore((s) => s.removeRack);
   const updateRack = useSchematicStore((s) => s.updateRack);
   const moveRackToPage = useSchematicStore((s) => s.moveRackToPage);
@@ -53,11 +55,13 @@ export default function RackSidebar({ page }: RackSidebarProps) {
     return map;
   }, [nodes]);
 
+  const devicePower = useMemo(() => computeDevicePower(nodes, edges), [nodes, edges]);
+
   const pageStats = useMemo(() => {
     if (page.racks.length === 0) return null;
-    const per = page.racks.map((r) => computeRackStats(r, page.placements, page.accessories, deviceDataMap));
+    const per = page.racks.map((r) => computeRackStats(r, page.placements, page.accessories, deviceDataMap, devicePower));
     return aggregateRackStats(per);
-  }, [page, deviceDataMap]);
+  }, [page, deviceDataMap, devicePower]);
 
   const handleDragStart = useCallback((e: React.DragEvent, nodeId: string, rackHeightU: number) => {
     e.dataTransfer.setData("application/x-rack-device-id", nodeId);

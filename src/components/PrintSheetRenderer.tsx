@@ -3,6 +3,7 @@ import { useSchematicStore } from "../store";
 import type { PrintSheetPage, PrintViewport, RackElevationPage, DeviceData, RackData, TitleBlock, TitleBlockLayout } from "../types";
 import { getPaperSize, PAGE_MARGIN_IN, TITLE_BLOCK_HEIGHT_IN } from "../printConfig";
 import { PX_PER_MM } from "../rackUtils";
+import { computeDevicePower } from "../poePower";
 import { computeRackStats, formatStatsLine, formatUnknownsLine } from "../rackStats";
 import { computeCellRects, normalizeSizes, getFieldValue } from "../titleBlockLayout";
 import { computeDragSnap, computeResizeSnap, type SheetGuide, type Rect } from "../printSheetSnap";
@@ -150,6 +151,7 @@ interface Props {
 
 export default function PrintSheetRenderer({ page }: Props) {
   const nodes = useSchematicStore((s) => s.nodes);
+  const edges = useSchematicStore((s) => s.edges);
   const allPages = useSchematicStore((s) => s.pages);
   const addViewport = useSchematicStore((s) => s.addViewport);
   const updateViewport = useSchematicStore((s) => s.updateViewport);
@@ -169,6 +171,8 @@ export default function PrintSheetRenderer({ page }: Props) {
     for (const n of nodes) if (n.type === "device") m.set(n.id, n.data as DeviceData);
     return m;
   }, [nodes]);
+
+  const devicePower = useMemo(() => computeDevicePower(nodes, edges), [nodes, edges]);
 
   const elevationPages = allPages.filter((p): p is RackElevationPage => p.type === "rack-elevation");
 
@@ -644,7 +648,7 @@ export default function PrintSheetRenderer({ page }: Props) {
             const rackPlacements = rack && elevPage ? elevPage.placements.filter((p) => p.rackId === rack.id) : [];
             const rackAccessories = rack && elevPage ? elevPage.accessories.filter((a) => a.rackId === rack.id) : [];
             const stats = rack && vp.showStats !== false
-              ? computeRackStats(rack, rackPlacements, rackAccessories, deviceDataMap)
+              ? computeRackStats(rack, rackPlacements, rackAccessories, deviceDataMap, devicePower)
               : null;
             const statsLine = stats ? formatStatsLine(stats) : null;
             const caveatLine = stats ? formatUnknownsLine(stats) : null;

@@ -45,7 +45,7 @@ import {
 } from "../patchPanelColumns";
 import { createDefaultPackListLayout, createDefaultNetworkReportLayout, createDefaultCableScheduleLayout, createDefaultPatchPanelScheduleLayout, createDefaultPowerReportLayout } from "../reportLayout";
 import { getNetworkReportTableData } from "../networkReport";
-import { computePowerReport, exportPowerReportCsv, getPowerReportTableData } from "../powerReport";
+import { computePowerReport, exportPowerReportCsv, getPowerReportTableData, poeNote } from "../powerReport";
 import ReportPreviewDialog from "./ReportPreviewDialog";
 import IpInput from "./IpInput";
 import type { DeviceData, SchematicNode, ConnectionData, OwnedGearItem } from "../types";
@@ -2906,6 +2906,33 @@ function PowerReportTab() {
         </div>
       )}
 
+      {/* By Room */}
+      {report.rooms.length > 1 && (
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)] mb-2">
+            By Room
+          </div>
+          <table className="w-full border-collapse border border-[var(--color-border)] rounded overflow-hidden">
+            <thead>
+              <tr>
+                <th className={thClass}>Room</th>
+                <th className={thClass}>Power (W)</th>
+                <th className={thClass}>Thermal (BTU/h)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.rooms.map((r, i) => (
+                <tr key={r.room} className={rowClass(i)}>
+                  <td className={tdClass}>{r.room || "No room"}</td>
+                  <td className={tdClass}>{r.powerW > 0 ? r.powerW.toLocaleString() : "—"}</td>
+                  <td className={tdClass}>{r.thermalBtuh > 0 ? r.thermalBtuh.toLocaleString() : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* Device Power Draw */}
       <div>
         <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)] mb-2">
@@ -2935,7 +2962,9 @@ function PowerReportTab() {
                   <td className={tdClass}>{d.model}</td>
                   <td className={tdClass}>{deviceTypeDisplay(d.deviceType)}</td>
                   <td className={tdClass}>{d.room}</td>
-                  <td className={tdClass}>{d.powerDrawW > 0 ? d.powerDrawW.toLocaleString() : "—"}</td>
+                  <td className={tdClass} title={poeNote(d) || undefined}>
+                    {d.powerDrawW > 0 ? d.powerDrawW.toLocaleString() : d.poeInW > 0 ? "PoE" : "—"}
+                  </td>
                   <td className={tdClass}>{d.powerDrawW > 0 ? (d.powerDrawW * d.count).toLocaleString() : "—"}</td>
                   <td className={thermalCls} title={thermalTitle}>
                     {d.thermalBtuh > 0 ? `${d.thermalDerived ? "~" : ""}${d.thermalBtuh.toLocaleString()}` : "—"}

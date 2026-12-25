@@ -182,7 +182,7 @@ export function checkInvariants(fx: ReportFixture, snap: ReportsSnapshot): strin
   // ── Power report totals (double entry) ──
   const power = snap.powerReport.data as PowerReportData;
   const summedPower = power.devices.reduce((s, d) => s + d.powerDrawW * d.count, 0);
-  if (summedPower !== power.totalPowerW) {
+  if (Math.abs(summedPower - power.totalPowerW) > 0.01) {
     problems.push(`powerReport: totalPowerW=${power.totalPowerW} but device rows sum to ${summedPower}`);
   }
 

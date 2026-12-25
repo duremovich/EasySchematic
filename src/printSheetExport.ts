@@ -16,6 +16,7 @@ export async function runPrintSheetExport(): Promise<void> {
   await exportPrintSheetPdf({
     pages: state.pages,
     nodes: state.nodes,
+    edges: state.edges,
     schematicName: state.schematicName,
     titleBlock: state.titleBlock,
     schematicDefaults: { useShortNames: state.useShortNames, wrapDeviceLabels: state.wrapDeviceLabels },

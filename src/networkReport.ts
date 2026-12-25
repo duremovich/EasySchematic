@@ -1,11 +1,8 @@
 import type { SchematicNode, DeviceData, ConnectionEdge } from "./types";
-// Power semantics are built-in behaviour, so this reads the built-in group directly.
-// eslint-disable-next-line no-restricted-imports
-import { SIGNAL_GROUPS } from "./types";
 import { NETWORK_SIGNAL_TYPES } from "./connectorTypes";
-import { collapseStubEdges, findReachableDhcpServers, networkLinks } from "./networkValidation";
+import { findReachableDhcpServers } from "./networkValidation";
+import { computePoeFeeds, roundW } from "./poePower";
 import { getRoomLabel, escapeCsv } from "./packList";
-import { findPortByHandle } from "./portHandles";
 import { transformLabelNow } from "./labelCaseUtils";
 import type { ReportLayout } from "./reportLayout";
 import type { ReportTableData } from "./reportPdf";
@@ -164,81 +161,15 @@ export interface PoeBudgetRow {
   status: PoeBudgetStatus;
 }
 
-const POWER_SIGNALS = new Set<string>(SIGNAL_GROUPS.Power);
-const roundW = (w: number) => Math.round(w * 100) / 100;
-
 /**
  * Compute the PoE budget summary for every PoE source (a device with poeBudgetW set), plus
  * every network switch that powered devices are cabled to but that has no budget entered.
- *
- * LOAD counts each powered device once, in one place (#252; the no-double-count rule of #404):
- * - A per-port "PoE (W)" figure wins. Every powered port that connects to the source adds
- *   its own draw, and the device-level figure is then ignored.
- * - The device-level "Powered by PoE" figure is the fallback for a device none of whose
- *   ports carry a figure. It is charged to exactly one PoE source. A source that is itself
- *   mains-powered (no PoE draw of its own) is preferred, so a PoE-powered switch bills its
- *   upstream switch, not its downstream one; connection order breaks remaining ties.
- *   A source with a budget always comes before a switch without one.
- * - The fallback is skipped when the device has a connected power input (e.g. a camera
- *   whose DC barrel is wired to a PSU) — it isn't drawing from PoE.
- *
- * Stubbed connections and runs through patch panels or wall plates are followed to the
- * device at the far end, so the load still lands on its switch.
+ * What counts as load, and against which source, is decided in poePower.ts.
  */
 export function computePoeBudget(nodes: SchematicNode[], edges: ConnectionEdge[]): PoeBudgetRow[] {
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  const deviceData = (id: string): DeviceData | undefined => {
-    const n = nodeMap.get(id);
-    return n?.type === "device" ? (n.data as DeviceData) : undefined;
-  };
-  const hasBudget = (id: string) => !!deviceData(id)?.poeBudgetW;
-  const isPoeSource = (id: string) => hasBudget(id) || deviceData(id)?.deviceType === "network-switch";
-  const logical = collapseStubEdges(nodes, edges);
-
-  // Devices with a power input that is actually wired to something.
-  const mainsPowered = new Set<string>();
-  for (const edge of logical) {
-    for (const [id, handle] of [[edge.source, edge.sourceHandle], [edge.target, edge.targetHandle]] as const) {
-      const data = deviceData(id);
-      if (!data || !handle) continue;
-      const port = findPortByHandle(data, handle);
-      if (port && POWER_SIGNALS.has(port.signalType) && port.direction !== "output") mainsPowered.add(id);
-    }
-  }
-
   const loadBySource = new Map<string, number>();
-  const addLoad = (sourceId: string, w: number) =>
-    loadBySource.set(sourceId, (loadBySource.get(sourceId) ?? 0) + w);
-  // Candidate PoE sources (in connection order) for each device-level-powered device.
-  const deviceDrawCandidates = new Map<string, string[]>();
-
-  for (const edge of networkLinks(nodes, edges)) {
-    // Each end is a candidate powered device when the other end is a PoE source.
-    const ends: [string, string | null | undefined, string][] = [
-      [edge.target, edge.targetHandle, edge.source],
-      [edge.source, edge.sourceHandle, edge.target],
-    ];
-    for (const [poweredId, poweredHandle, sourceId] of ends) {
-      if (!isPoeSource(sourceId)) continue;
-      const powered = deviceData(poweredId);
-      if (!powered || !poweredHandle) continue;
-
-      if (powered.ports.some((p) => p.poeDrawW)) {
-        const port = findPortByHandle(powered, poweredHandle);
-        if (port?.poeDrawW) addLoad(sourceId, port.poeDrawW);
-      } else if (powered.poeDrawW && !mainsPowered.has(poweredId)) {
-        const list = deviceDrawCandidates.get(poweredId) ?? [];
-        if (!list.includes(sourceId)) list.push(sourceId);
-        deviceDrawCandidates.set(poweredId, list);
-      }
-    }
-  }
-
-  for (const [poweredId, all] of deviceDrawCandidates) {
-    const budgeted = all.filter(hasBudget);
-    const candidates = budgeted.length > 0 ? budgeted : all;
-    const chosen = candidates.find((id) => !deviceData(id)?.poeDrawW || mainsPowered.has(id)) ?? candidates[0];
-    addLoad(chosen, deviceData(poweredId)!.poeDrawW!);
+  for (const f of computePoeFeeds(nodes, edges).feeds) {
+    loadBySource.set(f.sourceId, (loadBySource.get(f.sourceId) ?? 0) + f.watts);
   }
 
   const rows: PoeBudgetRow[] = [];

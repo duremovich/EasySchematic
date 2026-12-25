@@ -182,7 +182,8 @@ export default function PackListPage() {
           <strong>Powered by PoE</strong> — the device-level draw in the device editor. It is used
           only when none of the device's ports has a PoE figure, and it is charged to a single
           PoE source. When a device is cabled to more than one, a source that isn't itself PoE
-          powered is preferred, so a PoE-powered switch counts against the switch feeding it.
+          powered is preferred, so a PoE-powered switch counts against the switch feeding it. If
+          that switch passes on more than its own figure, the devices behind it are added too.
         </li>
       </ul>
       <p>
@@ -200,7 +201,7 @@ export default function PackListPage() {
       <h2>Power report</h2>
       <p>
         The <strong>Power Report</strong> is available from the <strong>Reports</strong> menu.
-        It has two sections:
+        It has three sections:
       </p>
       <ul>
         <li>
@@ -214,6 +215,35 @@ export default function PackListPage() {
           load percentage: <strong>OK</strong> when safely within capacity (under 80%),
           {" "}<strong>Warning</strong> when approaching limits (80–100%),
           and <strong>Overloaded</strong> when exceeding capacity.
+        </li>
+        <li>
+          <strong>By Room</strong> — the power each room takes from the wall and the heat it gives
+          off, for circuit and cooling plans. Shown when there is more than one room, in the
+          report window and the CSV.
+        </li>
+      </ul>
+      <h3>How PoE is counted</h3>
+      <p>
+        PoE power is counted once. The switch's row includes the PoE it supplies, because that is
+        where it comes out of the wall. The device running on it shows <strong>PoE</strong> instead
+        of a wattage, and its heat is counted in the room the device is in. Hover over a figure to
+        see how much of it is PoE. Rack totals work the same way.
+      </p>
+      <ul>
+        <li>
+          The switch needs a <strong>PoE Source</strong> budget. Without one, devices connected to
+          it keep their own power figure.
+        </li>
+        <li>
+          If a switch's power draw is higher than its PoE budget, it's read as a maximum with full
+          PoE included, and the budget is taken off to get the switch's own use. A lower figure is
+          read as the switch's own use.
+        </li>
+        <li>
+          A device counts as running on its own supply when its power input is connected, or when
+          it has a power input and its power draw is more than twice its PoE draw, such as an
+          amplifier with a PoE control port. Any other device on PoE is counted at its PoE draw,
+          even if its power draw says something else.
         </li>
       </ul>
       <p>

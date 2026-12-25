@@ -5,6 +5,7 @@ import type {
   RackData,
   RackDevicePlacement,
   RackElevationPage,
+  ConnectionEdge,
   SchematicNode,
   SchematicPage,
   TitleBlock,
@@ -18,6 +19,7 @@ import {
   shelfInnerWidthMm,
   PX_PER_MM as RACK_PX_PER_MM,
 } from "./rackUtils";
+import { computeDevicePower, type DevicePower } from "./poePower";
 import { computeRackStats, formatStatsLine, formatUnknownsLine } from "./rackStats";
 import { contrastingTextColor, CONTRAST_BLACK } from "./colorContrast";
 import { wrapLabel } from "./components/rackFaceConstants";
@@ -649,8 +651,9 @@ export function drawStatsFooter(
   deviceDataMap: Map<string, DeviceData>,
   centerXMm: number,
   yMm: number,
+  power?: Map<string, DevicePower>,
 ) {
-  const stats = computeRackStats(rack, placements, accessories, deviceDataMap);
+  const stats = computeRackStats(rack, placements, accessories, deviceDataMap, power);
   const line = formatStatsLine(stats);
   doc.setFont("Inter", "bold");
   doc.setFontSize(9);
@@ -672,6 +675,8 @@ export function drawStatsFooter(
 export interface RackPdfOptions {
   pages: SchematicPage[];
   nodes: SchematicNode[];
+  /** Used to count PoE once in each rack's power and heat. */
+  edges?: ConnectionEdge[];
   schematicName: string;
   titleBlock?: TitleBlock;
   /** Paper to print on, as the print view's picker resolves it. Defaults to Letter.
@@ -693,6 +698,7 @@ export async function exportRackPdf(opts: RackPdfOptions): Promise<void> {
 
   const deviceDataMap = new Map<string, DeviceData>();
   for (const n of opts.nodes) if (n.type === "device") deviceDataMap.set(n.id, n.data as DeviceData);
+  const devicePower = computeDevicePower(opts.nodes, opts.edges ?? []);
 
   const rackPages: { page: RackElevationPage; rack: RackData }[] = [];
   for (const page of opts.pages) {
@@ -735,7 +741,7 @@ export async function exportRackPdf(opts: RackPdfOptions): Promise<void> {
     const sideW = widthMm - 2 * PAGE_MARGIN_MM;
     drawSideView(doc, rack, page.placements, page.accessories, deviceDataMap, sideX, sideTop, sideW, bottomRowH - 4, true, opts.schematicDefaults);
 
-    drawStatsFooter(doc, rack, page.placements, page.accessories, deviceDataMap, widthMm / 2, statsY);
+    drawStatsFooter(doc, rack, page.placements, page.accessories, deviceDataMap, widthMm / 2, statsY, devicePower);
   });
 
   const safeName = opts.schematicName.replace(/[^a-zA-Z0-9-_ ]/g, "").trim() || "Untitled";

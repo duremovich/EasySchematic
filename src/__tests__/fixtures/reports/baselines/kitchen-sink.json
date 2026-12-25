@@ -1731,6 +1731,8 @@
           "deviceType": "custom",
           "room": "Control Room",
           "powerDrawW": 350,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 1194,
           "thermalDerived": true,
           "voltage": "120V",
@@ -1742,6 +1744,8 @@
           "deviceType": "custom",
           "room": "Control Room",
           "powerDrawW": 150,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 512,
           "thermalDerived": true,
           "voltage": "",
@@ -1752,7 +1756,9 @@
           "model": "NetHub 8",
           "deviceType": "custom",
           "room": "Control Room",
-          "powerDrawW": 60,
+          "powerDrawW": 110,
+          "poeInW": 0,
+          "poeOutW": 50,
           "thermalBtuh": 205,
           "thermalDerived": true,
           "voltage": "",
@@ -1764,6 +1770,8 @@
           "deviceType": "patch-panel",
           "room": "Control Room",
           "powerDrawW": 0,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 0,
           "thermalDerived": false,
           "voltage": "",
@@ -1775,6 +1783,8 @@
           "deviceType": "adapter",
           "room": "Control Room",
           "powerDrawW": 0,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 0,
           "thermalDerived": false,
           "voltage": "",
@@ -1786,6 +1796,8 @@
           "deviceType": "power",
           "room": "Control Room",
           "powerDrawW": 0,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 0,
           "thermalDerived": false,
           "voltage": "",
@@ -1797,6 +1809,8 @@
           "deviceType": "custom",
           "room": "Stage",
           "powerDrawW": 90,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 307,
           "thermalDerived": true,
           "voltage": "",
@@ -1808,7 +1822,22 @@
           "deviceType": "custom",
           "room": "Stage",
           "powerDrawW": 120,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 409,
+          "thermalDerived": true,
+          "voltage": "",
+          "count": 1
+        },
+        {
+          "nodeId": "legacy",
+          "model": "Encoder X",
+          "deviceType": "custom",
+          "room": "Stage",
+          "powerDrawW": 30,
+          "poeInW": 0,
+          "poeOutW": 0,
+          "thermalBtuh": 102,
           "thermalDerived": true,
           "voltage": "",
           "count": 1
@@ -1818,22 +1847,13 @@
           "model": "ProCam 4K",
           "deviceType": "custom",
           "room": "Stage",
-          "powerDrawW": 45,
-          "thermalBtuh": 154,
+          "powerDrawW": 0,
+          "poeInW": 25,
+          "poeOutW": 0,
+          "thermalBtuh": 85,
           "thermalDerived": true,
           "voltage": "",
           "count": 2
-        },
-        {
-          "nodeId": "legacy",
-          "model": "Encoder X",
-          "deviceType": "custom",
-          "room": "Stage",
-          "powerDrawW": 30,
-          "thermalBtuh": 102,
-          "thermalDerived": true,
-          "voltage": "",
-          "count": 1
         },
         {
           "nodeId": "house-pa",
@@ -1841,10 +1861,24 @@
           "deviceType": "custom",
           "room": "Stage",
           "powerDrawW": 0,
+          "poeInW": 0,
+          "poeOutW": 0,
           "thermalBtuh": 0,
           "thermalDerived": false,
           "voltage": "",
           "count": 1
+        }
+      ],
+      "rooms": [
+        {
+          "room": "Control Room",
+          "powerW": 610,
+          "thermalBtuh": 1911
+        },
+        {
+          "room": "Stage",
+          "powerW": 330,
+          "thermalBtuh": 1295
         }
       ],
       "distros": [
@@ -1858,12 +1892,12 @@
           "status": "OK"
         }
       ],
-      "totalPowerW": 980,
-      "totalThermalBtuh": 3344,
-      "unconnectedPowerW": 480,
-      "unconnectedThermalBtuh": 1638
+      "totalPowerW": 940,
+      "totalThermalBtuh": 3206,
+      "unconnectedPowerW": 440,
+      "unconnectedThermalBtuh": 1330
     },
-    "csv": "﻿Power Report — kitchen-sink\nGenerated 2026-01-01\n\nDEVICE POWER DRAW\nQty,Device,Type,Room,Power (W),Thermal (BTU/h),Total Thermal (BTU/h),Voltage\n1,VS-800,custom,Control Room,350,~1194,~1194,120V\n1,Show PC,custom,Control Room,150,~512,~512,\n1,NetHub 8,custom,Control Room,60,~205,~205,\n1,HDMI Panel 8,patch-panel,Control Room,0,,,\n1,SDI2HDMI,adapter,Control Room,0,,,\n1,PD-2000,power,Control Room,0,,,\n2,MixDesk 24,custom,Stage,90,~307,~614,\n1,BigScreen 85,custom,Stage,120,~409,~409,\n2,ProCam 4K,custom,Stage,45,~154,~308,\n1,Encoder X,custom,Stage,30,~102,~102,\n1,House PA,custom,Stage,0,,,\n\nTotal System Power,980W,8.2A @120V,4.7A @208V\nTotal System Thermal,3344 BTU/h,≈ 0.3 ton AC\nUnconnected Power,480W,1638 BTU/h\n\nDISTRIBUTION LOADING\nDistro,Room,Capacity (W),Load (W),Load %,Status\nPower Distro,Control Room,2000,500,25%,OK",
+    "csv": "﻿Power Report — kitchen-sink\nGenerated 2026-01-01\n\nDEVICE POWER DRAW\nQty,Device,Type,Room,Power (W),Thermal (BTU/h),Total Thermal (BTU/h),Voltage,PoE\n1,VS-800,custom,Control Room,350,~1194,~1194,120V,\n1,Show PC,custom,Control Room,150,~512,~512,,\n1,NetHub 8,custom,Control Room,110,~205,~205,,Includes 50W of PoE for other devices\n1,HDMI Panel 8,patch-panel,Control Room,0,,,,\n1,SDI2HDMI,adapter,Control Room,0,,,,\n1,PD-2000,power,Control Room,0,,,,\n2,MixDesk 24,custom,Stage,90,~307,~614,,\n1,BigScreen 85,custom,Stage,120,~409,~409,,\n1,Encoder X,custom,Stage,30,~102,~102,,\n2,ProCam 4K,custom,Stage,0,~85,~170,,Runs on 25W of PoE\n1,House PA,custom,Stage,0,,,,\n\nTotal System Power,940W,7.8A @120V,4.5A @208V\nTotal System Thermal,3206 BTU/h,≈ 0.3 ton AC\nUnconnected Power,440W,1330 BTU/h\n\nBY ROOM\nRoom,Power (W),Thermal (BTU/h)\nControl Room,610,1911\nStage,330,1295\n\nDISTRIBUTION LOADING\nDistro,Room,Capacity (W),Load (W),Load %,Status\nPower Distro,Control Room,2000,500,25%,OK",
     "printTables": [
       {
         "id": "powerDevices",
@@ -1895,8 +1929,8 @@
             "model": "NetHub 8",
             "deviceType": "custom",
             "room": "Control Room",
-            "powerDrawW": "60",
-            "totalPowerW": "60",
+            "powerDrawW": "110",
+            "totalPowerW": "110",
             "thermalBtuh": "~205",
             "totalThermalBtuh": "~205",
             "voltage": "—"
@@ -1957,17 +1991,6 @@
             "voltage": "—"
           },
           {
-            "count": "2x",
-            "model": "ProCam 4K",
-            "deviceType": "custom",
-            "room": "Stage",
-            "powerDrawW": "45",
-            "totalPowerW": "90",
-            "thermalBtuh": "~154",
-            "totalThermalBtuh": "~308",
-            "voltage": "—"
-          },
-          {
             "count": "1x",
             "model": "Encoder X",
             "deviceType": "custom",
@@ -1976,6 +1999,17 @@
             "totalPowerW": "30",
             "thermalBtuh": "~102",
             "totalThermalBtuh": "~102",
+            "voltage": "—"
+          },
+          {
+            "count": "2x",
+            "model": "ProCam 4K",
+            "deviceType": "custom",
+            "room": "Stage",
+            "powerDrawW": "PoE",
+            "totalPowerW": "—",
+            "thermalBtuh": "~85",
+            "totalThermalBtuh": "~170",
             "voltage": "—"
           },
           {
@@ -1995,10 +2029,10 @@
             "deviceType": "",
             "room": "",
             "powerDrawW": "",
-            "totalPowerW": "980",
+            "totalPowerW": "940",
             "thermalBtuh": "",
-            "totalThermalBtuh": "3344",
-            "voltage": "8.2A @120V / 4.7A @208V",
+            "totalThermalBtuh": "3206",
+            "voltage": "7.8A @120V / 4.5A @208V",
             "_isFooter": "true"
           }
         ]

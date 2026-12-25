@@ -22,6 +22,7 @@ import {
   computeShelfSnaps,
 } from "../rackUtils";
 import type { ShelfSnapGuides } from "../rackUtils";
+import { computeDevicePower } from "../poePower";
 import { computeRackStats, formatStatsLine, formatUnknownsLine } from "../rackStats";
 import { ConnectorIcon, getConnectorSpec } from "./connectorIcons";
 import { draggedDeviceHeightU, draggedDeviceNodeId } from "./RackSidebar";
@@ -1351,6 +1352,7 @@ function SlotMenu({
 
 export default function RackRenderer({ page }: { page: RackElevationPage }) {
   const nodes = useSchematicStore((s) => s.nodes);
+  const edges = useSchematicStore((s) => s.edges);
   const addRackPlacement = useSchematicStore((s) => s.addRackPlacement);
   const addPlacementSmart = useSchematicStore((s) => s.addPlacementSmart);
   const removeRackPlacement = useSchematicStore((s) => s.removeRackPlacement);
@@ -1480,6 +1482,8 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
     }
     return map;
   }, [nodes]);
+
+  const devicePower = useMemo(() => computeDevicePower(nodes, edges), [nodes, edges]);
 
   const handleDeviceContextMenu = useCallback((e: React.MouseEvent, placement: RackDevicePlacement) => {
     const dd = deviceDataMap.get(placement.deviceNodeId);
@@ -2074,7 +2078,7 @@ export default function RackRenderer({ page }: { page: RackElevationPage }) {
             const unknownDepth = countUnknownDepthDevices(rack, allPlacements, deviceDataMap);
             const oversized = getOversizedDevices(rack, allPlacements, deviceDataMap);
             const maxOversize = oversized.reduce((m, d) => Math.max(m, d.overhangMm), 0);
-            const stats = computeRackStats(rack, allPlacements, rackAccessories, deviceDataMap);
+            const stats = computeRackStats(rack, allPlacements, rackAccessories, deviceDataMap, devicePower);
             const totalH = rack.heightU * PX_PER_U;
             const statsLine = formatStatsLine(stats);
 
