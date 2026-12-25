@@ -16,7 +16,14 @@ try {
   gitHash = execSync('git rev-parse --short HEAD', { encoding: 'utf-8' }).trim()
 } catch { /* not a git repo or git not available */ }
 
+// The live site only lets pictures, fonts, styles and workers load from where public/_headers
+// says. The dev server sends those rules too, or a breach works here and fails once deployed
+// (#186). Not its script and connection rules, which don't fit the dev server.
+const liveCsp = /Content-Security-Policy: (.+)/.exec(readFileSync('./public/_headers', 'utf-8'))![1]
+const devCsp = liveCsp.split(';').map((rule) => rule.trim()).filter((rule) => /^(img|font|style|worker)-src/.test(rule)).join('; ')
+
 export default defineConfig({
+  server: { headers: { 'Content-Security-Policy': devCsp } },
   // Resolve TypeScript sources before .js so stale emitted .js shadows can't silently win.
   resolve: {
     extensions: ['.mjs', '.mts', '.ts', '.tsx', '.js', '.jsx', '.json'],

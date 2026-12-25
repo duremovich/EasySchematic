@@ -141,30 +141,27 @@ export interface PreparedImage { src: string; width: number; height: number }
 
 /** Reads a picture file, scaled down if it is too big to keep in a drawing. */
 export async function prepareImage(file: File): Promise<PreparedImage> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    // A drawing without a size of its own (some SVGs) comes out as 0.
-    const width = img.naturalWidth || 1000, height = img.naturalHeight || 1000;
-    const isVector = file.type === "image/svg+xml";
-    if ((file.type === "image/png" || file.type === "image/webp") && file.size <= MAX_BYTES && Math.max(width, height) <= MAX_EDGE) {
-      return { src: await readAsDataUrl(file), width, height };
-    }
-    for (let edge = MAX_EDGE; edge >= 700; edge *= 0.75) {
-      const scale = isVector ? edge / Math.max(width, height) : Math.min(1, edge / Math.max(width, height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      // Where WebP can't be written this gives a PNG, which only fits when smaller.
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
-      if (blob && blob.size <= MAX_BYTES) return { src: await readAsDataUrl(blob), width, height };
-    }
-    throw new Error("too big");
-  } finally {
-    URL.revokeObjectURL(url);
+  // Not an object URL: the live site's security header only lets pictures load from data URLs.
+  const original = await readAsDataUrl(file);
+  const img = new Image();
+  img.src = original;
+  await img.decode();
+  // A drawing without a size of its own (some SVGs) comes out as 0.
+  const width = img.naturalWidth || 1000, height = img.naturalHeight || 1000;
+  const isVector = file.type === "image/svg+xml";
+  if ((file.type === "image/png" || file.type === "image/webp") && file.size <= MAX_BYTES && Math.max(width, height) <= MAX_EDGE) {
+    return { src: original, width, height };
   }
+  for (let edge = MAX_EDGE; edge >= 700; edge *= 0.75) {
+    const scale = isVector ? edge / Math.max(width, height) : Math.min(1, edge / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    // Where WebP can't be written this gives a PNG, which only fits when smaller.
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
+    if (blob && blob.size <= MAX_BYTES) return { src: await readAsDataUrl(blob), width, height };
+  }
+  throw new Error("too big");
 }
