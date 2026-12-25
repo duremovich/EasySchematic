@@ -253,6 +253,12 @@ export default function GettingStartedPage() {
           <strong>Show face-plate detail (advanced)</strong> — draw connectors on devices in the{" "}
           <a href="/racks">Rack Builder</a>
         </li>
+        <li>
+          <strong>Show Signal Flow</strong> — in the <strong>View</strong> menu, runs dots along each
+          connection in the direction of its signal, following it through patch panels. Network, USB and
+          other two-way links show dots both ways. It is off when you open the app and never appears in
+          exports or prints
+        </li>
       </ul>
       <p>
         The canvas <strong>minimap</strong> is switched on and off with <strong>View → Minimap</strong> in the

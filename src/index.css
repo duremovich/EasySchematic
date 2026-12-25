@@ -544,6 +544,42 @@ html, body, #root {
   }
 }
 
+/* View ▸ Show Signal Flow. CSS only, so nothing re-renders while it runs. */
+.signal-flow {
+  pointer-events: none;
+}
+.signal-flow .signal-flow-dots {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 23.9;
+  animation: signal-flow 0.8s linear infinite;
+}
+.signal-flow-back .signal-flow-dots,
+.signal-flow .signal-flow-return {
+  animation-direction: reverse;
+}
+/* On two-way links the size tells the two directions apart. */
+.signal-flow .signal-flow-return {
+  stroke-width: 3.5;
+}
+.signal-flow .signal-flow-arrow {
+  fill: currentColor;
+  stroke: none;
+  offset-distance: 50%;
+  offset-rotate: auto;
+}
+@keyframes signal-flow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signal-flow .signal-flow-dots {
+    animation: none;
+  }
+}
+
 @media (max-width: 767px) {
   [data-mobile-hide],
   .react-flow__minimap,

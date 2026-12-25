@@ -44,6 +44,7 @@ import UpdatePlacedDialog from "./components/UpdatePlacedDialog";
 import PortEditConflictDialog from "./components/PortEditConflictDialog";
 import DeviceSwapDialog from "./components/DeviceSwapDialog";
 import MobileGate from "./components/MobileGate";
+import { SignalFlowDriver } from "./components/SignalFlowOverlay";
 import ToastContainer from "./components/ToastContainer";
 import CustomTypeDialogHost from "./components/CustomTypeDialog";
 import PendingSubmissionBanner from "./components/PendingSubmissionBanner";
@@ -2240,6 +2241,7 @@ export default function App() {
           </div>
           <div className="flex-1">
             <SchematicCanvas />
+            <SignalFlowDriver />
           </div>
           <div data-print-hide className="hidden md:flex">
             <ViewOptionsPanel />
