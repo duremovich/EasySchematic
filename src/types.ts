@@ -557,7 +557,7 @@ export interface ConnectionData {
    *  trunk (a snake/multicore) that gathers at one end and fans out at the other. Each
    *  member stays its own cable in the schedule. */
   bundleId?: string;
-  /** The handles this connection had before it joined its bundle, with the pins it ran between.
+  /** The handles this connection had before it joined its bundle, with where its two devices were.
    *  They are out of the way while it follows the trunk, and come back when it leaves. */
   unbundledHandles?: {
     points: { x: number; y: number }[];

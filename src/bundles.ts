@@ -452,17 +452,19 @@ type Routes = Record<string, { waypoints: Pt[] } | undefined>;
 
 /** The way a new bundle's trunk should go so that it follows the path its members already take:
  *  through the handles of the most typical member when at least half of them have been shaped by
- *  hand, otherwise from anchors level with the members' main run. `unfrozen` is set when those
- *  handles only froze an auto-routed path. Null until every member has been routed. Pure. */
+ *  hand (a member of another bundle has the handles on that trunk), otherwise from anchors level
+ *  with the members' main run. `unfrozen` is set when some of those handles only froze an
+ *  auto-routed path. Members with no route on screen have no say. Null when none has one. Pure. */
 export function trunkAlongMembers(
-  members: ConnectionEdge[],
+  all: ConnectionEdge[],
   nodes: SchematicNode[],
   routes: Routes,
+  bundles: Record<string, BundleMeta> = {},
 ): { in: Pt; out: Pt; trunk?: Pt[]; unfrozen?: Pt[] } | null {
-  const paths = members.map((m) => routes[m.id]?.waypoints);
-  if (paths.some((w) => !w || w.length < 2)) return null;
-  const drawn = paths as Pt[][];
-  const at = estimateBundleJunctionPositions(members, nodes);
+  const members = all.filter((m) => (routes[m.id]?.waypoints.length ?? 0) >= 2);
+  if (members.length === 0) return null;
+  const drawn = members.map((m) => routes[m.id]!.waypoints);
+  const at = estimateBundleJunctionPositions(all, nodes);
   if (!at) return null;
 
   /** How far a path strays from the other members' paths. */
@@ -482,7 +484,9 @@ export function trunkAlongMembers(
     out: { x: at.out.x, y: level(targetYs, lastY) },
   });
 
-  const handlesOf = (i: number) => members[i].data?.manualWaypoints ?? [];
+  const oldTrunk = (i: number): BundleMeta | undefined => bundles[members[i].data?.bundleId ?? ""];
+  const handlesOf = (i: number) =>
+    oldTrunk(i)?.trunkWaypoints?.slice(1, -1) ?? members[i].data?.manualWaypoints ?? [];
   const shaped = members.map((_, i) => i).filter((i) => handlesOf(i).length > 0);
   if (shaped.length * 2 >= members.length) {
     const pick = typical(shaped, handlesOf);
@@ -491,10 +495,13 @@ export function trunkAlongMembers(
     const inner = points.filter((p) =>
       !(p.x === ends.in.x && p.y === ends.in.y) && !(p.x === ends.out.x && p.y === ends.out.y));
     if (inner.length === 0) return ends;
+    const own = oldTrunk(pick)?.trunkWaypoints
+      ? oldTrunk(pick)!.unfrozenTrunkWaypoints?.slice(1, -1)
+      : members[pick].data?.autoRouteWaypoints ? [] : undefined;
     return {
       ...ends,
       trunk: [ends.in, ...inner, ends.out],
-      ...(members[pick].data?.autoRouteWaypoints ? { unfrozen: [ends.in, ends.out] } : {}),
+      ...(own ? { unfrozen: [ends.in, ...own, ends.out] } : {}),
     };
   }
 
@@ -507,61 +514,66 @@ export function trunkAlongMembers(
   return anchors(run.y, run.y);
 }
 
-/** A connection joining a bundle: it follows the trunk from now on, so handles that shaped its
- *  own way across are put aside. */
-export function joinBundle(edge: ConnectionEdge, bundleId: string, routes: Routes): ConnectionEdge {
-  const { manualWaypoints, autoRouteWaypoints, ...rest } = edge.data!;
-  const path = routes[edge.id]?.waypoints;
-  if (!manualWaypoints?.length || !path || path.length < 2) {
-    return { ...edge, data: { ...edge.data!, bundleId } };
-  }
-  const own = {
-    points: manualWaypoints, from: { ...path[0] }, to: { ...path[path.length - 1] },
-    ...(autoRouteWaypoints ? { auto: true } : {}),
+/** Where a connection's two devices are, or null if either is missing. */
+function endPositions(edge: ConnectionEdge, nodeMap: Map<string, SchematicNode>): { from: Pt; to: Pt } | null {
+  const at = (id: string): Pt | null => {
+    const n = nodeMap.get(id);
+    if (!n) return null;
+    const { dx, dy } = parentOffsetFromMap(n, nodeMap);
+    return { x: n.position.x + dx, y: n.position.y + dy };
   };
-  // Moving from one bundle to another keeps the handles from before the first.
-  return { ...edge, data: { ...rest, bundleId, unbundledHandles: rest.unbundledHandles ?? own } };
+  const from = at(edge.source), to = at(edge.target);
+  return from && to ? { from, to } : null;
 }
 
-/** A connection leaving its bundle, back on the handles it had before joining. They move along
- *  when both of its ports have moved together since, and are dropped when only one has: they
- *  would no longer make a sensible path. `routes` is null for a connection being pasted, whose
- *  handles were moved with it (see shiftUnbundledHandles). */
-export function leaveBundle(edge: ConnectionEdge, routes: Routes | null, autoRoute: boolean): ConnectionEdge {
-  const { bundleId: _b, unbundledHandles: own, ...rest } = edge.data!;
-  const path = routes ? routes[edge.id]?.waypoints : own && [own.from, own.to];
-  if (own && path && path.length >= 2 && !(own.auto && autoRoute)) {
-    const last = path[path.length - 1];
-    const dx = path[0].x - own.from.x, dy = path[0].y - own.from.y;
-    if (Math.abs(last.x - own.to.x - dx) < 1 && Math.abs(last.y - own.to.y - dy) < 1) {
-      const { autoRouteWaypoints: _a, ...data } = rest;
-      return {
-        ...edge,
-        data: {
-          ...data,
-          manualWaypoints: own.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
-          ...(own.auto ? { autoRouteWaypoints: true } : {}),
-        } as ConnectionEdge["data"],
-      };
+/** Puts connections into a bundle: they follow its trunk from now on, so handles that shaped
+ *  their own way across are put aside. */
+export function bundleJoiner(bundleId: string, nodes: SchematicNode[]) {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n] as const));
+  return (edge: ConnectionEdge): ConnectionEdge => {
+    const { manualWaypoints, autoRouteWaypoints, ...rest } = edge.data!;
+    const ends = endPositions(edge, nodeMap);
+    if (!manualWaypoints?.length || !ends) return { ...edge, data: { ...edge.data!, bundleId } };
+    const own = { points: manualWaypoints, ...ends, ...(autoRouteWaypoints ? { auto: true } : {}) };
+    // Moving from one bundle to another keeps the handles from before the first.
+    return { ...edge, data: { ...rest, bundleId, unbundledHandles: rest.unbundledHandles ?? own } };
+  };
+}
+
+/** Takes connections out of their bundle, back on the handles they had before joining. Those move
+ *  along when both devices have moved together since, and are dropped when only one has: they
+ *  would no longer make a sensible path. */
+export function bundleLeaver(nodes: SchematicNode[], autoRoute: boolean) {
+  let nodeMap: Map<string, SchematicNode> | undefined;
+  return (edge: ConnectionEdge): ConnectionEdge => {
+    const { bundleId: _b, unbundledHandles: own, ...rest } = edge.data!;
+    if (own && !(own.auto && autoRoute)) {
+      nodeMap ??= new Map(nodes.map((n) => [n.id, n] as const));
+      const ends = endPositions(edge, nodeMap);
+      const dx = ends ? ends.from.x - own.from.x : NaN, dy = ends ? ends.from.y - own.from.y : NaN;
+      if (ends && Math.abs(ends.to.x - own.to.x - dx) < 1 && Math.abs(ends.to.y - own.to.y - dy) < 1) {
+        const { autoRouteWaypoints: _a, ...data } = rest;
+        return {
+          ...edge,
+          data: {
+            ...data,
+            manualWaypoints: own.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+            ...(own.auto ? { autoRouteWaypoints: true } : {}),
+          } as ConnectionEdge["data"],
+        };
+      }
     }
-  }
-  return { ...edge, data: rest as ConnectionEdge["data"] };
-}
-
-/** Connection data with any handles set aside by its bundle moved, for copy and paste. */
-export function shiftUnbundledHandles<T extends ConnectionEdge["data"]>(data: T, move: (p: Pt) => Pt): T {
-  const own = data?.unbundledHandles;
-  if (!own) return data;
-  return { ...data, unbundledHandles: { ...own, points: own.points.map(move), from: move(own.from), to: move(own.to) } };
+    return { ...edge, data: rest as ConnectionEdge["data"] };
+  };
 }
 
 /** Drop bundleId from edges whose bundle has <2 members or no meta, and delete those
  *  bundles. Returns the cleaned edges + bundles (pure; callers set()). `leave` takes a
- *  connection out of its bundle (see leaveBundle). */
+ *  connection out of its bundle (see bundleLeaver). */
 export function gcBundles(
   edges: ConnectionEdge[],
   bundles: Record<string, BundleMeta>,
-  leave: (edge: ConnectionEdge) => ConnectionEdge = (e) => leaveBundle(e, null, true),
+  leave: (edge: ConnectionEdge) => ConnectionEdge,
 ): { edges: ConnectionEdge[]; bundles: Record<string, BundleMeta> } {
   const counts = new Map<string, number>();
   for (const e of edges) {

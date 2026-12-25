@@ -69,7 +69,7 @@ import type { Orientation } from "./printConfig";
 import { computeAlignment, resolveAlignmentOverlaps, type AlignOperation } from "./alignUtils";
 import { moveNoteLayers, noteLayerCables, type NoteLayerMove } from "./noteLayers";
 import { CURRENT_SCHEMA_VERSION, STUB_LABEL_Z_INDEX, migrateSchematic } from "./migrations";
-import { newBundleId, trunkAlongMembers, joinBundle, leaveBundle, shiftUnbundledHandles, gcBundles, reconcileBundleNodes, bundleJunctionsFor, splitMemberWaypoints, syncBundlesFromNodes, spliceTrunkHandles, withTrunk, mapTrunk, freezeBundle, unfreezeBundle, trunkRouteId, withoutTrunkPoints } from "./bundles";
+import { newBundleId, trunkAlongMembers, bundleJoiner, bundleLeaver, gcBundles, reconcileBundleNodes, bundleJunctionsFor, splitMemberWaypoints, syncBundlesFromNodes, spliceTrunkHandles, withTrunk, mapTrunk, freezeBundle, unfreezeBundle, trunkRouteId, withoutTrunkPoints } from "./bundles";
 import { computeBundleTrunk, type BundleEndpoint } from "./routing/bundleRoute";
 import { buildHandleSnapshot } from "./routing/handleSnapshot";
 import { requestRoutes, setRoutingResultHandler, cancelRouting as cancelRoutingClient, type RoutingResult } from "./routing/routingClient";
@@ -325,10 +325,6 @@ import { GRID_SIZE } from "./gridConstants";
  *  Stub labels are skipped — they store sub-grid Y to center the box on a
  *  port row (box height ≈13–14px, half of which would round away). Snapping
  *  them shifted the label down a few px on every load. */
-/** Takes a connection out of its bundle, against the routes on screen. */
-const unbundler = (state: { routedEdges: Record<string, RoutedEdge>; autoRoute: boolean }) =>
-  (e: ConnectionEdge) => leaveBundle(e, state.routedEdges, state.autoRoute);
-
 /** Member-endpoint Y resolver for bundle junction placement: the live routed waypoints'
  *  first/last points are the exact pins. Returns null per end when the edge isn't routed
  *  (reconcile falls back to device-box centerY). */
@@ -742,6 +738,9 @@ interface SchematicState {
   _edgeWaypointStash: Record<string, { manualWaypoints: { x: number; y: number }[]; autoRouteWaypoints?: boolean } | null> | null;
   /** The bundles as they were then, for their trunks; same lifetime. */
   _bundleStash: Record<string, BundleMeta> | null;
+  /** The bundle each bundled connection was in when `_edgeWaypointStash` was taken. The stash no
+   *  longer applies to one that has joined or left a bundle since. */
+  _stashMembership: Record<string, string> | null;
   /** When true, the auto-route-off confirmation dialog is shown */
   autoRouteConfirmPending: boolean;
   /** Complete the pending toggle-off with the user's choice (true = keep A* routes, false = restore previous) */
@@ -1418,6 +1417,7 @@ function differentDocument() {
     creatingNodeId: null,
     _edgeWaypointStash: null,
     _bundleStash: null,
+    _stashMembership: null,
     autoRouteConfirmPending: false,
   };
 }
@@ -2499,7 +2499,8 @@ function isUnconfirmedSelfLoop(
  *  dissolved if that leaves a single member. Untouched when nothing is being replaced. */
 function withoutReplaced(edges: ConnectionEdge[], bundles: Record<string, BundleMeta>, replaceEdgeId: string | undefined) {
   if (!replaceEdgeId) return { edges, bundles };
-  return gcBundles(edges.filter((e) => e.id !== replaceEdgeId), bundles, unbundler(useSchematicStore.getState()));
+  const { nodes, autoRoute } = useSchematicStore.getState();
+  return gcBundles(edges.filter((e) => e.id !== replaceEdgeId), bundles, bundleLeaver(nodes, autoRoute));
 }
 
 /** What the user recorded on a cable, as opposed to what follows from its ports and route. */
@@ -2834,6 +2835,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   autoRoute: true,
   _edgeWaypointStash: null,
   _bundleStash: null,
+  _stashMembership: null,
   autoRouteConfirmPending: false,
   edgeHitboxSize: 10,
   panMode: DEFAULT_PAN_MODE,
@@ -3410,7 +3412,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     }
 
     // Deleting members may drop a bundle below 2 — GC dangling membership + empty bundles.
-    const gc = gcBundles(stubHealed.edges, state.bundles, unbundler(state));
+    const gc = gcBundles(stubHealed.edges, state.bundles, bundleLeaver(state.nodes, state.autoRoute));
     // Drop junction anchors orphaned by a dissolved bundle (and re-heal a live bundle whose
     // anchor was itself in the deleted selection).
     const bundles = spliceTrunkHandles(gc.bundles, selectedWaypoints);
@@ -3805,7 +3807,6 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       // Manual waypoints are absolute canvas points: they move with the pasted devices, or
       // the copy's wiring is routed back up through the original's bends.
       if (data?.manualWaypoints?.length) data = { ...data, manualWaypoints: data.manualWaypoints.map(shiftPoint) };
-      data = shiftUnbundledHandles(data, shiftPoint);
       // A pasted connection is a NEW physical cable — it must get its own cable ID,
       // not inherit the original's (IDs are permanent and label-printable).
       if (data?.cableId) {
@@ -3886,7 +3887,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
           id: newId,
         };
       }
-      const gc = gcBundles(mergedEdges, cloned, (e) => leaveBundle(e, null, state.autoRoute));
+      const gc = gcBundles(mergedEdges, cloned, bundleLeaver(mergedNodes, state.autoRoute));
       finalEdges = gc.edges;
       finalBundles = gc.bundles;
     }
@@ -3902,13 +3903,11 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // above: a node riding a copied parent stays put relative to it.
     clipboard = {
       nodes: clipboard.nodes.map((n) => (ridesParent(n) ? n : { ...n, position: shiftPoint(n.position) })),
-      edges: clipboard.edges.map((e) => {
-        if (!e.data?.manualWaypoints?.length && !e.data?.unbundledHandles) return e;
-        const data = shiftUnbundledHandles(e.data, shiftPoint);
-        return data.manualWaypoints?.length
-          ? { ...e, data: { ...data, manualWaypoints: data.manualWaypoints.map(shiftPoint) } }
-          : { ...e, data };
-      }),
+      edges: clipboard.edges.map((e) =>
+        e.data?.manualWaypoints?.length
+          ? { ...e, data: { ...e.data, manualWaypoints: e.data.manualWaypoints.map(shiftPoint) } }
+          : e,
+      ),
       bundles: Object.fromEntries(
         Object.entries(clipboard.bundles).map(([id, b]) => [
           id,
@@ -6173,10 +6172,13 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
     pushUndo({ nodes: state.nodes, edges: state.edges });
     if (action === "disconnect") {
-      const newEdges = state.edges.filter((e) => e.id !== edgeId);
+      const { edges, bundles } = gcBundles(
+        state.edges.filter((e) => e.id !== edgeId), state.bundles, bundleLeaver(state.nodes, state.autoRoute),
+      );
       set({
-        edges: newEdges,
-        nodes: reconcileWaypointNodes(state.nodes, newEdges),
+        edges,
+        bundles,
+        nodes: reconcileBundleNodes(reconcileWaypointNodes(state.nodes, edges), edges, bundles),
         pendingPortEditConflicts: rest,
       });
     } else {
@@ -6204,10 +6206,13 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     pushUndo({ nodes: state.nodes, edges: state.edges });
     const byEdgeId = new Map(conflicts.map((c) => [c.edgeId, c]));
     if (action === "disconnect") {
-      const newEdges = state.edges.filter((e) => !byEdgeId.has(e.id));
+      const { edges, bundles } = gcBundles(
+        state.edges.filter((e) => !byEdgeId.has(e.id)), state.bundles, bundleLeaver(state.nodes, state.autoRoute),
+      );
       set({
-        edges: newEdges,
-        nodes: reconcileWaypointNodes(state.nodes, newEdges),
+        edges,
+        bundles,
+        nodes: reconcileBundleNodes(reconcileWaypointNodes(state.nodes, edges), edges, bundles),
         pendingPortEditConflicts: null,
       });
     } else {
@@ -8579,7 +8584,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     pushUndo({ nodes: state.nodes, edges: state.edges });
     const newEdges = [...state.edges.filter((e) => e.id !== edgeId), srcLeg, tgtLeg];
     // Removing this member may drop its bundle below 2 — GC dangling membership + bundles.
-    const gc = gcBundles(newEdges, state.bundles, unbundler(state));
+    const gc = gcBundles(newEdges, state.bundles, bundleLeaver(state.nodes, state.autoRoute));
     set({
       // Stubbing a member can dissolve its bundle — drop the now-orphan junction anchors.
       nodes: reconcileBundleNodes(
@@ -8811,9 +8816,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const id = newBundleId();
     // The trunk takes over the path the members were on, and their own handles step aside: left
     // in place they would send every cable out along its old path and back to the trunk.
-    const way = trunkAlongMembers(state.edges.filter((e) => ids.includes(e.id)), state.nodes, state.routedEdges);
+    const way = trunkAlongMembers(state.edges.filter((e) => ids.includes(e.id)), state.nodes, state.routedEdges, state.bundles);
+    const join = bundleJoiner(id, state.nodes);
     const joined = state.edges.map((e) =>
-      ids.includes(e.id) ? joinBundle(e, id, state.routedEdges) : e,
+      ids.includes(e.id) ? join(e) : e,
     );
     const meta: BundleMeta = {
       id,
@@ -8821,7 +8827,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       ...(way?.unfrozen ? { unfrozenTrunkWaypoints: way.unfrozen } : {}),
     };
     // Taking members out of another bundle can leave that one with a single cable.
-    const { edges, bundles } = gcBundles(joined, { ...state.bundles, [id]: meta }, unbundler(state));
+    const { edges, bundles } = gcBundles(joined, { ...state.bundles, [id]: meta }, bundleLeaver(state.nodes, state.autoRoute));
     // Spawn the bundle's break-in/break-out anchors. The members are already routed, so their
     // waypoint endpoints give the exact pin Ys — the anchors land on the cables, not at the
     // (possibly very tall) device's vertical center.
@@ -8839,10 +8845,8 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const state = get();
     if (!state.bundles[bundleId]) return;
     pushUndo({ nodes: state.nodes, edges: state.edges });
-    const edges = state.edges.map((e) => {
-      if (e.data?.bundleId !== bundleId) return e;
-      return leaveBundle(e, state.routedEdges, state.autoRoute);
-    });
+    const leave = bundleLeaver(state.nodes, state.autoRoute);
+    const edges = state.edges.map((e) => (e.data?.bundleId === bundleId ? leave(e) : e));
     const { [bundleId]: _gone, ...bundles } = state.bundles;
     // Drop the dissolved bundle's now-orphan junction anchors.
     const nodes = reconcileBundleNodes(reconcileWaypointNodes(state.nodes, edges), edges, bundles);
@@ -8853,27 +8857,26 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const state = get();
     if (!state.bundles[bundleId]) return;
     pushUndo({ nodes: state.nodes, edges: state.edges });
-    const edges = state.edges.map((e) =>
-      edgeIds.includes(e.id) && e.data?.signalType && e.data.bundleId !== bundleId
-        ? joinBundle(e, bundleId, state.routedEdges) : e,
+    const join = bundleJoiner(bundleId, state.nodes);
+    const joined = state.edges.map((e) =>
+      edgeIds.includes(e.id) && e.data?.signalType && e.data.bundleId !== bundleId ? join(e) : e,
     );
+    const { edges, bundles } = gcBundles(joined, state.bundles, bundleLeaver(state.nodes, state.autoRoute));
     // Anchors already exist for a live bundle (no-op); reconcile only spawns if somehow missing.
     const nodes = reconcileBundleNodes(
-      reconcileWaypointNodes(state.nodes, edges), edges, state.bundles, routedEndpointY(state.routedEdges),
+      reconcileWaypointNodes(state.nodes, edges), edges, bundles, routedEndpointY(state.routedEdges),
     );
-    set({ edges, nodes });
+    set({ edges, bundles, nodes });
     get().saveToLocalStorage();
   },
   removeFromBundle: (edgeIds) => {
     const state = get();
     if (!state.edges.some((e) => edgeIds.includes(e.id) && e.data?.bundleId)) return;
     pushUndo({ nodes: state.nodes, edges: state.edges });
-    const edges = state.edges.map((e) => {
-      if (!edgeIds.includes(e.id) || !e.data?.bundleId) return e;
-      return leaveBundle(e, state.routedEdges, state.autoRoute);
-    });
+    const leave = bundleLeaver(state.nodes, state.autoRoute);
+    const edges = state.edges.map((e) => (edgeIds.includes(e.id) && e.data?.bundleId ? leave(e) : e));
     // Auto-dissolve any bundle that dropped below 2 members, then drop its orphan anchors.
-    const gc = gcBundles(edges, state.bundles, unbundler(state));
+    const gc = gcBundles(edges, state.bundles, bundleLeaver(state.nodes, state.autoRoute));
     const nodes = reconcileBundleNodes(reconcileWaypointNodes(state.nodes, gc.edges), gc.edges, gc.bundles);
     set({ edges: gc.edges, bundles: gc.bundles, nodes });
     get().saveToLocalStorage();
@@ -9282,6 +9285,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         nodes: reconcileBundleNodes(reconcileWaypointNodes(state.nodes, updatedEdges), updatedEdges, bundles),
         _edgeWaypointStash: stash,
         _bundleStash: state.bundles,
+        _stashMembership: Object.fromEntries(state.edges.flatMap((e) => e.data?.bundleId ? [[e.id, e.data.bundleId]] : [])),
       });
     }
   },
@@ -9315,13 +9319,15 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         nodes: reconcileBundleNodes(reconcileWaypointNodes(state.nodes, updatedEdges), updatedEdges, bundles),
         _edgeWaypointStash: null,
         _bundleStash: null,
+        _stashMembership: null,
         autoRouteConfirmPending: false,
       });
     } else {
       // Restore previous — use stash
       const stash = state._edgeWaypointStash;
       const updatedEdges = state.edges.map((e) => {
-        if (stash && e.id in stash) {
+        const sameBundle = !state._stashMembership || state._stashMembership[e.id] === e.data?.bundleId;
+        if (stash && e.id in stash && sameBundle) {
           const saved = stash[e.id];
           if (saved === null) {
             if (!e.data) return e;
@@ -9355,6 +9361,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         nodes: reconcileBundleNodes(reconcileWaypointNodes(state.nodes, updatedEdges), updatedEdges, bundles),
         _edgeWaypointStash: null,
         _bundleStash: null,
+        _stashMembership: null,
         autoRouteConfirmPending: false,
         routedEdges: {},
       });

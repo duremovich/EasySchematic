@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  gcBundles,
+  gcBundles, bundleLeaver,
   bundleMembers,
   newBundleId,
   reconcileBundleJunctions,
@@ -26,14 +26,14 @@ const device = (id: string, x: number, y: number, w = 180, h = 60) =>
 describe("gcBundles", () => {
   it("keeps bundles with >=2 members, dissolves the rest", () => {
     const edges = [edge("e1", "b1"), edge("e2", "b1"), edge("e3", "b2")];
-    const { edges: out, bundles } = gcBundles(edges, { b1: { id: "b1" }, b2: { id: "b2" } });
+    const { edges: out, bundles } = gcBundles(edges, { b1: { id: "b1" }, b2: { id: "b2" } }, bundleLeaver([], true));
     expect(Object.keys(bundles)).toEqual(["b1"]);
     expect(bundleMembers(out, "b1").length).toBe(2);
     expect(out.find((e) => e.id === "e3")!.data?.bundleId).toBeUndefined();
   });
   it("drops bundleId referencing a bundle with no meta", () => {
     const edges = [edge("e1", "ghost"), edge("e2", "ghost")];
-    const { edges: out, bundles } = gcBundles(edges, {});
+    const { edges: out, bundles } = gcBundles(edges, {}, bundleLeaver([], true));
     expect(bundles).toEqual({});
     expect(out.every((e) => e.data?.bundleId === undefined)).toBe(true);
   });
