@@ -1,3 +1,5 @@
+import type { SortLevel } from "./reportSort";
+
 /**
  * The Patch Panel Schedule's column list, in the order the on-screen table renders them,
  * plus the shape the tab uses to publish what it is currently showing.
@@ -95,6 +97,8 @@ export interface PatchPanelTableView {
   /** Column key the rows are sorted by; "position" means the natural rear-then-front order. */
   sortBy: string;
   sortDir: "asc" | "desc";
+  /** The columns Shift-clicked after it. */
+  thenBy?: SortLevel[];
   /** Group-by column key, or null for no grouping. */
   groupBy: string | null;
 }

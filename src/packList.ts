@@ -13,6 +13,7 @@ import { findPortByHandle } from "./portHandles";
 import type { ReportLayout } from "./reportLayout";
 import type { ReportTableData } from "./reportPdf";
 import { deviceTypeDisplay, signalLabel } from "./typeRegistry";
+import { sortByLevels, tableSortLevels } from "./reportSort";
 
 export type CableCategory = "Video" | "Audio" | "Control" | "Data" | "Power" | "Custom";
 
@@ -842,22 +843,8 @@ export function getPackListTableData(
   }
 
   // Apply sorting
-  const sortRows = (rows: Record<string, string>[], sortBy: string | null | undefined, sortDir: "asc" | "desc" | undefined) => {
-    if (!sortBy) return rows;
-    const dir = sortDir === "desc" ? -1 : 1;
-    return [...rows].sort((a, b) => {
-      const va = a[sortBy] ?? "";
-      const vb = b[sortBy] ?? "";
-      // Try numeric comparison for Qty column
-      const na = parseFloat(va);
-      const nb = parseFloat(vb);
-      if (!isNaN(na) && !isNaN(nb)) return (na - nb) * dir;
-      return va.localeCompare(vb) * dir;
-    });
-  };
-
-  const sortedDeviceRows = sortRows(deviceRows, devicesTableDef?.sortBy, devicesTableDef?.sortDir);
-  const sortedCableRows = sortRows(cableRows, cablesTableDef?.sortBy, cablesTableDef?.sortDir);
+  const sortedDeviceRows = sortByLevels(deviceRows, tableSortLevels(devicesTableDef));
+  const sortedCableRows = sortByLevels(cableRows, tableSortLevels(cablesTableDef));
 
   // Re-group after sorting if needed
   let sortedDeviceGrouped = deviceGroupedRows;
@@ -893,7 +880,7 @@ export function getPackListTableData(
     room: a.room,
   }));
 
-  const sortedAccessoryRows = sortRows(accessoryRows, accessoriesTableDef?.sortBy, accessoriesTableDef?.sortDir);
+  const sortedAccessoryRows = sortByLevels(accessoryRows, tableSortLevels(accessoriesTableDef));
 
   let accessoryGroupedRows: Map<string, Record<string, string>[]> | undefined;
   if (accessoriesTableDef?.groupBy === "room") {
@@ -911,7 +898,7 @@ export function getPackListTableData(
     unitCost: r.unitCost > 0 ? `$${r.unitCost.toFixed(2)}` : "",
     extCost: r.unitCost > 0 ? `$${(r.unitCost * r.count).toFixed(2)}` : "",
   }));
-  const sortedRackRows = sortRows(rackRows, racksTableDef?.sortBy, racksTableDef?.sortDir);
+  const sortedRackRows = sortByLevels(rackRows, tableSortLevels(racksTableDef));
   let rackGroupedRows: Map<string, Record<string, string>[]> | undefined;
   if (racksTableDef?.groupBy === "room") {
     rackGroupedRows = groupBy(sortedRackRows, (r) => r.room);

@@ -284,7 +284,7 @@ describe("schedule order", () => {
 
   it("sorts cable IDs by number in the patch panel schedule", () => {
     const rows = stored.map((cableId) => ({ cableId })) as unknown as PatchPanelScheduleRow[];
-    expect(sortPatchPanelScheduleRows(rows, "cableId", true).map((r) => r.cableId)).toEqual(["C1", "C2", "C10", "C100"]);
-    expect(sortPatchPanelScheduleRows(rows, "cableId", false).map((r) => r.cableId)).toEqual(["C100", "C10", "C2", "C1"]);
+    expect(sortPatchPanelScheduleRows(rows, [{ key: "cableId", dir: "asc" }]).map((r) => r.cableId)).toEqual(["C1", "C2", "C10", "C100"]);
+    expect(sortPatchPanelScheduleRows(rows, [{ key: "cableId", dir: "desc" }]).map((r) => r.cableId)).toEqual(["C100", "C10", "C2", "C1"]);
   });
 });

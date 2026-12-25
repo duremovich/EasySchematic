@@ -86,6 +86,14 @@ export default function PackListPage() {
         patch / field.
       </p>
 
+      <h3>Sorting on screen</h3>
+      <p>
+        Click a column header to sort by it, and click again to reverse the order. To sort by more than one
+        column, hold <kbd>Shift</kbd> and click the next one: the arrows are numbered to show the order. Shift-click
+        a column again to reverse it, and once more to take it out. This works in the Cable Schedule, Patch Panels,
+        Network, and Devices reports.
+      </p>
+
       <h3>Choosing columns</h3>
       <p>
         Click <strong>Columns ▾</strong> above the table, or right-click a column header, to pick which columns
@@ -302,7 +310,9 @@ export default function PackListPage() {
       <h3>Sorting</h3>
       <p>
         Each table has a <strong>Sort by</strong> dropdown — pick any visible column to sort by,
-        then toggle ascending/descending with the arrow button.
+        then toggle ascending/descending with the arrow button. Once it is set, a <strong>Then by</strong>{" "}
+        dropdown appears under it for sorting rows that tie, such as by source room and then by cable ID. Add as
+        many levels as you need, and set one to <strong>None</strong> to remove it.
       </p>
 
       <h3>Multi-page preview</h3>

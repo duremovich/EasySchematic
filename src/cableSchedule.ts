@@ -26,6 +26,7 @@ import {
   type CableNaming,
   type CableNamingOptions,
 } from "./cableIdFormat";
+import { sortByLevels, tableSortLevels } from "./reportSort";
 
 export interface CableScheduleDistanceContext {
   roomDistances?: Record<string, number>;
@@ -553,17 +554,7 @@ export function getCableScheduleTableData(
   }));
 
   // Sorting
-  const sortBy = tableDef?.sortBy;
-  const sortDir = tableDef?.sortDir;
-  let sorted = tableRows;
-  if (sortBy) {
-    const dir = sortDir === "desc" ? -1 : 1;
-    sorted = [...tableRows].sort((a, b) => {
-      const va = a[sortBy as keyof typeof a] ?? "";
-      const vb = b[sortBy as keyof typeof b] ?? "";
-      return compareScheduleText(va, vb) * dir;
-    });
-  }
+  const sorted = sortByLevels(tableRows, tableSortLevels(tableDef));
 
   // Grouping
   const groupByKey = tableDef?.groupBy;

@@ -18,6 +18,7 @@ import {
   getFieldValue,
   getFieldLabel,
 } from "../titleBlockLayout";
+import { tableSortLevels, type SortLevel } from "../reportSort";
 
 // ─── Page Break Computation ───
 // Heights in mm — must match the PDF renderer constants in reportPdf.ts
@@ -154,6 +155,46 @@ interface ReportPreviewDialogProps {
 }
 
 // ─── Main Component ───
+
+/** Sort by, then a Then by for each further level, with an empty one at the end to add another. */
+function SortLevelPicker({ table, onChange }: { table: ReportTableDef; onChange: (levels: SortLevel[]) => void }) {
+  const levels = tableSortLevels(table);
+  const used = new Set(levels.map((l) => l.key));
+  const free = table.columns.filter((c) => c.visible && !used.has(c.key));
+  const rows: (SortLevel | null)[] = free.length > 0 || levels.length === 0 ? [...levels, null] : levels;
+  return rows.map((level, i) => {
+    const others = levels.filter((_, j) => j !== i);
+    const own = level && table.columns.find((c) => c.key === level.key);
+    return (
+      <div key={i} className="flex items-center gap-1 mt-0.5">
+        {i > 0 && <span className="text-[10px] text-[var(--color-text-muted)] whitespace-nowrap">Then by</span>}
+        <select
+          aria-label={i === 0 ? "Sort by" : `Then by ${i}`}
+          value={level?.key ?? ""}
+          onChange={(e) => {
+            const key = e.target.value;
+            onChange(key ? [...levels.slice(0, i), { key, dir: level?.dir ?? "asc" }, ...levels.slice(i + 1)] : others);
+          }}
+          className="flex-1 min-w-0 px-2 py-1 text-xs border border-[var(--color-border)] rounded bg-white text-[var(--color-text)] cursor-pointer"
+        >
+          <option value="">None</option>
+          {table.columns.filter((c) => c === own || free.includes(c)).map((c) => (
+            <option key={c.key} value={c.key}>{c.header}{c.visible ? "" : " (hidden)"}</option>
+          ))}
+        </select>
+        {level && (
+          <button
+            onClick={() => onChange(levels.map((l) => (l === level ? { ...l, dir: l.dir === "asc" ? "desc" : "asc" } : l)))}
+            className="px-2 py-1 text-xs border border-[var(--color-border)] rounded bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
+            title={level.dir === "asc" ? "Ascending" : "Descending"}
+          >
+            {level.dir === "asc" ? "\u2191" : "\u2193"}
+          </button>
+        )}
+      </div>
+    );
+  });
+}
 
 function ReportPreviewDialog({
   reportKey,
@@ -499,33 +540,14 @@ function ReportPreviewDialog({
                   <label className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">
                     Sort by
                   </label>
-                  <div className="flex gap-1 mt-0.5">
-                    <select
-                      value={tableDef.sortBy ?? ""}
-                      onChange={(e) =>
-                        updateTable(tableDef.id, { sortBy: e.target.value || null })
-                      }
-                      className="flex-1 px-2 py-1 text-xs border border-[var(--color-border)] rounded bg-white text-[var(--color-text)] cursor-pointer"
-                    >
-                      <option value="">None</option>
-                      {tableDef.columns.filter((c) => c.visible).map((col) => (
-                        <option key={col.key} value={col.key}>{col.header}</option>
-                      ))}
-                    </select>
-                    {tableDef.sortBy && (
-                      <button
-                        onClick={() =>
-                          updateTable(tableDef.id, {
-                            sortDir: tableDef.sortDir === "asc" ? "desc" : "asc",
-                          })
-                        }
-                        className="px-2 py-1 text-xs border border-[var(--color-border)] rounded bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
-                        title={tableDef.sortDir === "asc" ? "Ascending" : "Descending"}
-                      >
-                        {tableDef.sortDir === "asc" ? "\u2191" : "\u2193"}
-                      </button>
-                    )}
-                  </div>
+                  <SortLevelPicker
+                    table={tableDef}
+                    onChange={(levels) => updateTable(tableDef.id, {
+                      sortBy: levels[0]?.key ?? null,
+                      sortDir: levels[0]?.dir ?? "asc",
+                      thenBy: levels.length > 1 ? levels.slice(1) : undefined,
+                    })}
+                  />
                 </div>
                 <div className="mt-2">
                   <label className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">

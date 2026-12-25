@@ -11,6 +11,7 @@ import type { ReportTableData } from "./reportPdf";
 import { csvRow, groupBy, getRoomLabel } from "./packList";
 import { transformLabelNow } from "./labelCaseUtils";
 import { computeDevicePower, roundW } from "./poePower";
+import { sortByLevels, tableSortLevels } from "./reportSort";
 
 // ─── Types ───
 
@@ -380,19 +381,8 @@ export function getPowerReportTableData(
     _isFooter: "true",
   });
 
-  const sortBy = devicesTableDef?.sortBy ?? null;
-  const sortDir = devicesTableDef?.sortDir ?? "asc";
-  const sortedDeviceRows = sortBy
-    ? [...deviceRows.filter((r) => !r._isFooter)].sort((a, b) => {
-        const va = a[sortBy] ?? "";
-        const vb = b[sortBy] ?? "";
-        const na = parseFloat(va);
-        const nb = parseFloat(vb);
-        const dir = sortDir === "desc" ? -1 : 1;
-        if (!isNaN(na) && !isNaN(nb)) return (na - nb) * dir;
-        return va.localeCompare(vb) * dir;
-      }).concat(deviceRows.filter((r) => r._isFooter))
-    : deviceRows;
+  const sortedDeviceRows = sortByLevels(deviceRows.filter((r) => !r._isFooter), tableSortLevels(devicesTableDef))
+    .concat(deviceRows.filter((r) => r._isFooter));
 
   let deviceGroupedRows: Map<string, Record<string, string>[]> | undefined;
   if (devicesTableDef?.groupBy === "room") {
@@ -412,19 +402,7 @@ export function getPowerReportTableData(
     status: d.status,
   }));
 
-  const distroSortBy = distrosTableDef?.sortBy ?? null;
-  const distroSortDir = distrosTableDef?.sortDir ?? "asc";
-  const sortedDistroRows = distroSortBy
-    ? [...distroRows].sort((a, b) => {
-        const va = a[distroSortBy] ?? "";
-        const vb = b[distroSortBy] ?? "";
-        const na = parseFloat(va);
-        const nb = parseFloat(vb);
-        const dir = distroSortDir === "desc" ? -1 : 1;
-        if (!isNaN(na) && !isNaN(nb)) return (na - nb) * dir;
-        return va.localeCompare(vb) * dir;
-      })
-    : distroRows;
+  const sortedDistroRows = sortByLevels(distroRows, tableSortLevels(distrosTableDef));
 
   return [
     {

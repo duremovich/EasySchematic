@@ -7,6 +7,7 @@ import { transformLabelNow } from "./labelCaseUtils";
 import type { ReportLayout } from "./reportLayout";
 import type { ReportTableData } from "./reportPdf";
 import { signalLabel } from "./typeRegistry";
+import { sortByLevels, tableSortLevels } from "./reportSort";
 
 export interface NetworkReportRow {
   nodeId: string;
@@ -218,15 +219,7 @@ export function getNetworkReportTableData(
     poeDrawW:       r.poeDrawW,
   }));
 
-  const sortBy  = tableDef?.sortBy ?? null;
-  const sortDir = tableDef?.sortDir ?? "asc";
-  const sorted  = sortBy
-    ? [...flatRows].sort((a, b) => {
-        const va = a[sortBy as keyof typeof a] ?? "";
-        const vb = b[sortBy as keyof typeof b] ?? "";
-        return (va.localeCompare(vb)) * (sortDir === "desc" ? -1 : 1);
-      })
-    : flatRows;
+  const sorted = sortByLevels(flatRows, tableSortLevels(tableDef));
 
   const groupBy = tableDef?.groupBy ?? null;
   let groupedRows: Map<string, Record<string, string>[]> | undefined;

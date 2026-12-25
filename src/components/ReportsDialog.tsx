@@ -17,7 +17,6 @@ import {
   cableCostKey,
 } from "../packList";
 import {
-  compareScheduleText,
   computeCableSchedule,
   computeCableScheduleForCsv,
   exportCableScheduleCsv,
@@ -69,6 +68,7 @@ import type { SpreadsheetColumn } from "../spreadsheet/types";
 import FillSeriesDialog from "../spreadsheet/FillSeriesDialog";
 import { deviceTypeDisplay } from "../typeRegistry";
 import { localDateStamp } from "../localDate";
+import { clickSort, compareReportCells, sortArrow, sortByLevels, SORT_HINT, type SortLevel } from "../reportSort";
 
 export type ReportsTab = "network" | "devices" | "packList" | "cableSchedule" | "patchPanel" | "power";
 
@@ -347,6 +347,12 @@ export default memo(ReportsDialog);
 
 // ─── Shared styling ────────────────────────────────────────────
 
+/** Sorting by clicking a table's headers. */
+function useReportSort<K extends string>(first: K) {
+  const [levels, setLevels] = useState<SortLevel<K>[]>([{ key: first, dir: "asc" }]);
+  return { levels, toggleSort: (key: K, e: React.MouseEvent) => setLevels((l) => clickSort(l, key, e.shiftKey)) };
+}
+
 const thClass =
   "text-left text-[10px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide py-1.5 px-2 border-b border-[var(--color-border)] cursor-pointer hover:text-[var(--color-text)] select-none";
 const tdClass = "py-1 px-2 text-xs text-[var(--color-text)]";
@@ -436,8 +442,7 @@ function NetworkReportTab() {
   const patchDeviceData = useSchematicStore((s) => s.patchDeviceData);
 
   const [filter, setFilter] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("deviceLabel");
-  const [sortAsc, setSortAsc] = useState(true);
+  const { levels, toggleSort } = useReportSort<SortKey>("deviceLabel");
 
   const rows = useMemo(() => computeNetworkReport(nodes, edges), [nodes, edges]);
   const duplicateIps = useMemo(() => findDuplicateIps(nodes), [nodes]);
@@ -475,32 +480,11 @@ function NetworkReportTab() {
     );
   }, [rows, filter]);
 
-  const sorted = useMemo(() => {
-    const copy = [...filtered];
-    copy.sort((a, b) => {
-      let cmp: number;
-      if (sortKey === "dhcp") {
-        cmp = (a.dhcp ? 1 : 0) - (b.dhcp ? 1 : 0);
-      } else if (sortKey === "dhcpServerLabel") {
-        cmp = a.dhcpServerLabel.localeCompare(b.dhcpServerLabel);
-      } else {
-        cmp = (a[sortKey] ?? "").localeCompare(b[sortKey] ?? "");
-      }
-      return sortAsc ? cmp : -cmp;
-    });
-    return copy;
-  }, [filtered, sortKey, sortAsc]);
-
-  const toggleSort = (key: SortKey) => {
-    if (sortKey === key) setSortAsc(!sortAsc);
-    else {
-      setSortKey(key);
-      setSortAsc(true);
-    }
-  };
-
-  const sortArrow = (key: SortKey) =>
-    sortKey === key ? (sortAsc ? " ▴" : " ▾") : "";
+  const sorted = useMemo(
+    () => sortByLevels(filtered, levels, (a, b, key) =>
+      key === "dhcp" ? Number(a.dhcp) - Number(b.dhcp) : compareReportCells(a[key] ?? "", b[key] ?? "")),
+    [filtered, levels],
+  );
 
   const updatePortNetworkField = useCallback(
     (row: NetworkReportRow, field: string, value: string | number | boolean | undefined) => {
@@ -626,7 +610,7 @@ function NetworkReportTab() {
   useEffect(() => {
     spreadsheet.clearSelection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortKey, sortAsc, filter]);
+  }, [levels, filter]);
 
   if (rows.length === 0) {
     return (
@@ -748,48 +732,48 @@ function NetworkReportTab() {
       <div {...spreadsheet.getContainerProps()}>
         <table className="w-full border-collapse">
           <thead>
-            <tr>
-              <th className={thClass} onClick={() => toggleSort("deviceLabel")}>
-                Device{sortArrow("deviceLabel")}
+            <tr title={SORT_HINT}>
+              <th className={thClass} onClick={(e) => toggleSort("deviceLabel", e)}>
+                Device{sortArrow(levels, "deviceLabel")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("portLabel")}>
-                Port{sortArrow("portLabel")}
+              <th className={thClass} onClick={(e) => toggleSort("portLabel", e)}>
+                Port{sortArrow(levels, "portLabel")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("room")}>
-                Room{sortArrow("room")}
+              <th className={thClass} onClick={(e) => toggleSort("room", e)}>
+                Room{sortArrow(levels, "room")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("signalType")}>
-                Signal{sortArrow("signalType")}
+              <th className={thClass} onClick={(e) => toggleSort("signalType", e)}>
+                Signal{sortArrow(levels, "signalType")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("hostname")}>
-                Hostname{sortArrow("hostname")}
+              <th className={thClass} onClick={(e) => toggleSort("hostname", e)}>
+                Hostname{sortArrow(levels, "hostname")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("ip")}>
-                IP{sortArrow("ip")}
+              <th className={thClass} onClick={(e) => toggleSort("ip", e)}>
+                IP{sortArrow(levels, "ip")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("subnetMask")}>
-                Subnet{sortArrow("subnetMask")}
+              <th className={thClass} onClick={(e) => toggleSort("subnetMask", e)}>
+                Subnet{sortArrow(levels, "subnetMask")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("gateway")}>
-                Gateway{sortArrow("gateway")}
+              <th className={thClass} onClick={(e) => toggleSort("gateway", e)}>
+                Gateway{sortArrow(levels, "gateway")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("vlan")}>
-                VLAN{sortArrow("vlan")}
+              <th className={thClass} onClick={(e) => toggleSort("vlan", e)}>
+                VLAN{sortArrow(levels, "vlan")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("linkSpeed")}>
-                Speed{sortArrow("linkSpeed")}
+              <th className={thClass} onClick={(e) => toggleSort("linkSpeed", e)}>
+                Speed{sortArrow(levels, "linkSpeed")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("poeDrawW")}>
-                PoE (W){sortArrow("poeDrawW")}
+              <th className={thClass} onClick={(e) => toggleSort("poeDrawW", e)}>
+                PoE (W){sortArrow(levels, "poeDrawW")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("dhcp")}>
-                DHCP{sortArrow("dhcp")}
+              <th className={thClass} onClick={(e) => toggleSort("dhcp", e)}>
+                DHCP{sortArrow(levels, "dhcp")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("dhcpServerLabel")}>
-                DHCP Server{sortArrow("dhcpServerLabel")}
+              <th className={thClass} onClick={(e) => toggleSort("dhcpServerLabel", e)}>
+                DHCP Server{sortArrow(levels, "dhcpServerLabel")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("notes")}>
-                Notes{sortArrow("notes")}
+              <th className={thClass} onClick={(e) => toggleSort("notes", e)}>
+                Notes{sortArrow(levels, "notes")}
               </th>
             </tr>
           </thead>
@@ -1117,8 +1101,7 @@ function DeviceReportTab() {
   const patchDeviceData = useSchematicStore((s) => s.patchDeviceData);
 
   const [filter, setFilter] = useState("");
-  const [sortKey, setSortKey] = useState<DeviceSortKey>("label");
-  const [sortAsc, setSortAsc] = useState(true);
+  const { levels, toggleSort } = useReportSort<DeviceSortKey>("label");
   const showInventoryColumns = showOwnedGearPane || ownedGear.length > 0;
 
   const rows = useMemo(() => computeDeviceReport(nodes, ownedGear), [nodes, ownedGear]);
@@ -1138,33 +1121,14 @@ function DeviceReportTab() {
     );
   }, [rows, filter]);
 
-  const sorted = useMemo(() => {
-    const copy = [...filtered];
-    copy.sort((a, b) => {
-      let cmp: number;
-      if (sortKey === "owned" || sortKey === "need") {
-        cmp = groups.get(a.groupKey)![sortKey] - groups.get(b.groupKey)![sortKey];
-      } else if (sortKey === "portCount" || sortKey === "unitCost") {
-        cmp = a[sortKey] - b[sortKey];
-      } else {
-        cmp = (a[sortKey] as string).localeCompare(b[sortKey] as string);
-      }
-      return sortAsc ? cmp : -cmp;
-    });
-    return copy;
-  }, [filtered, groups, sortKey, sortAsc]);
+  const sorted = useMemo(
+    () => sortByLevels(filtered, levels, (a, b, key) =>
+      key === "owned" || key === "need" ? groups.get(a.groupKey)![key] - groups.get(b.groupKey)![key]
+        : key === "portCount" || key === "unitCost" ? a[key] - b[key]
+        : compareReportCells(a[key], b[key])),
+    [filtered, groups, levels],
+  );
   const figureRows = useMemo(() => deviceReportFigureRows(sorted), [sorted]);
-
-  const toggleSort = (key: DeviceSortKey) => {
-    if (sortKey === key) setSortAsc(!sortAsc);
-    else {
-      setSortKey(key);
-      setSortAsc(true);
-    }
-  };
-
-  const sortArrow = (key: DeviceSortKey) =>
-    sortKey === key ? (sortAsc ? " ▴" : " ▾") : "";
 
   const handleColorChange = useCallback(
     (nodeId: string, color: string) => {
@@ -1246,7 +1210,7 @@ function DeviceReportTab() {
   useEffect(() => {
     spreadsheet.clearSelection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortKey, sortAsc, filter]);
+  }, [levels, filter]);
 
   if (rows.length === 0) {
     return (
@@ -1289,51 +1253,51 @@ function DeviceReportTab() {
       <div {...spreadsheet.getContainerProps()}>
         <table className="w-full border-collapse">
           <thead>
-            <tr>
-              <th className={thClass} onClick={() => toggleSort("label")}>
-                Device{sortArrow("label")}
+            <tr title={SORT_HINT}>
+              <th className={thClass} onClick={(e) => toggleSort("label", e)}>
+                Device{sortArrow(levels, "label")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("shortName")}>
-                Short Name{sortArrow("shortName")}
+              <th className={thClass} onClick={(e) => toggleSort("shortName", e)}>
+                Short Name{sortArrow(levels, "shortName")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("deviceType")}>
-                Type{sortArrow("deviceType")}
+              <th className={thClass} onClick={(e) => toggleSort("deviceType", e)}>
+                Type{sortArrow(levels, "deviceType")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("manufacturer")}>
-                Manufacturer{sortArrow("manufacturer")}
+              <th className={thClass} onClick={(e) => toggleSort("manufacturer", e)}>
+                Manufacturer{sortArrow(levels, "manufacturer")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("model")}>
-                Model{sortArrow("model")}
+              <th className={thClass} onClick={(e) => toggleSort("model", e)}>
+                Model{sortArrow(levels, "model")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("modelNumber")}>
-                Model #{sortArrow("modelNumber")}
+              <th className={thClass} onClick={(e) => toggleSort("modelNumber", e)}>
+                Model #{sortArrow(levels, "modelNumber")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("room")}>
-                Room{sortArrow("room")}
+              <th className={thClass} onClick={(e) => toggleSort("room", e)}>
+                Room{sortArrow(levels, "room")}
               </th>
-              <th className={thClass} onClick={() => toggleSort("portCount")}>
-                Ports{sortArrow("portCount")}
+              <th className={thClass} onClick={(e) => toggleSort("portCount", e)}>
+                Ports{sortArrow(levels, "portCount")}
               </th>
               {showInventoryColumns && (
                 <th
                   className={thClass}
-                  onClick={() => toggleSort("owned")}
+                  onClick={(e) => toggleSort("owned", e)}
                   title="Owned stock counted towards this device in this room. Stock is used up room by room, in the same order as the CSV; any left over is counted in the last room."
                 >
-                  Owned{sortArrow("owned")}
+                  Owned{sortArrow(levels, "owned")}
                 </th>
               )}
               {showInventoryColumns && (
                 <th
                   className={thClass}
-                  onClick={() => toggleSort("need")}
+                  onClick={(e) => toggleSort("need", e)}
                   title="How many of this device this room still needs after owned stock. Shown once per device and room, so the column adds up to the total."
                 >
-                  Need{sortArrow("need")}
+                  Need{sortArrow(levels, "need")}
                 </th>
               )}
-              <th className={thClass} onClick={() => toggleSort("unitCost")}>
-                Unit Cost{sortArrow("unitCost")}
+              <th className={thClass} onClick={(e) => toggleSort("unitCost", e)}>
+                Unit Cost{sortArrow(levels, "unitCost")}
               </th>
               <th className={thClass} style={{ width: 40 }}>Color</th>
             </tr>
@@ -1546,8 +1510,7 @@ function CableScheduleTabInline() {
   }, []);
 
   const [filter, setFilter] = useState("");
-  const [sortKey, setSortKey] = useState<CableSortKey>("cableId");
-  const [sortAsc, setSortAsc] = useState(true);
+  const { levels, toggleSort } = useReportSort<CableSortKey>("cableId");
   const [groupByKey, setGroupByKey] = useState<CableGroupBy>("");
   const [colMenu, setColMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -1599,25 +1562,7 @@ function CableScheduleTabInline() {
     );
   }, [rows, filter]);
 
-  const sorted = useMemo(() => {
-    const copy = [...filtered];
-    copy.sort((a, b) => {
-      const cmp = compareScheduleText(a[sortKey] ?? "", b[sortKey] ?? "");
-      return sortAsc ? cmp : -cmp;
-    });
-    return copy;
-  }, [filtered, sortKey, sortAsc]);
-
-  const toggleSort = (key: CableSortKey) => {
-    if (sortKey === key) setSortAsc(!sortAsc);
-    else {
-      setSortKey(key);
-      setSortAsc(true);
-    }
-  };
-
-  const sortArrow = (key: CableSortKey) =>
-    sortKey === key ? (sortAsc ? " ▴" : " ▾") : "";
+  const sorted = useMemo(() => sortByLevels(filtered, levels), [filtered, levels]);
 
   const onBatchChange = useCallback(
     (changes: { rowIndex: number; columnId: string; value: string }[]) => {
@@ -1736,7 +1681,7 @@ function CableScheduleTabInline() {
   useEffect(() => {
     spreadsheet.clearSelection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortKey, sortAsc, filter]);
+  }, [levels, filter]);
 
   if (rows.length === 0) {
     return (
@@ -1802,75 +1747,75 @@ function CableScheduleTabInline() {
       <div {...spreadsheet.getContainerProps()}>
         <table className="w-full border-collapse">
           <thead>
-            <tr onContextMenu={(e) => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }); }}>
+            <tr title={SORT_HINT} onContextMenu={(e) => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }); }}>
               {!hiddenCols.has("label") && (
                 <th className={thClass} style={{ width: 28, textAlign: "center" }} title="Show label on schematic">Label</th>
               )}
               {!hiddenCols.has("cableId") && (
-                <th className={thClass} onClick={() => toggleSort("cableId")}>Cable ID{sortArrow("cableId")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("cableId", e)}>Cable ID{sortArrow(levels, "cableId")}</th>
               )}
               {!hiddenCols.has("sourceDevice") && (
-                <th className={thClass} onClick={() => toggleSort("sourceDevice")}>Source{sortArrow("sourceDevice")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("sourceDevice", e)}>Source{sortArrow(levels, "sourceDevice")}</th>
               )}
               {!hiddenCols.has("sourceSlot") && (
-                <th className={thClass} onClick={() => toggleSort("sourceSlot")} title="Slot whose card the port is on">Src Slot{sortArrow("sourceSlot")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("sourceSlot", e)} title="Slot whose card the port is on">Src Slot{sortArrow(levels, "sourceSlot")}</th>
               )}
               {!hiddenCols.has("sourcePort") && (
-                <th className={thClass} onClick={() => toggleSort("sourcePort")}>Src Port{sortArrow("sourcePort")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("sourcePort", e)}>Src Port{sortArrow(levels, "sourcePort")}</th>
               )}
               {!hiddenCols.has("sourceConnector") && (
-                <th className={thClass} onClick={() => toggleSort("sourceConnector")}>Src Conn{sortArrow("sourceConnector")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("sourceConnector", e)}>Src Conn{sortArrow(levels, "sourceConnector")}</th>
               )}
               {!hiddenCols.has("targetDevice") && (
-                <th className={thClass} onClick={() => toggleSort("targetDevice")}>Target{sortArrow("targetDevice")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("targetDevice", e)}>Target{sortArrow(levels, "targetDevice")}</th>
               )}
               {!hiddenCols.has("targetSlot") && (
-                <th className={thClass} onClick={() => toggleSort("targetSlot")} title="Slot whose card the port is on">Tgt Slot{sortArrow("targetSlot")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("targetSlot", e)} title="Slot whose card the port is on">Tgt Slot{sortArrow(levels, "targetSlot")}</th>
               )}
               {!hiddenCols.has("targetPort") && (
-                <th className={thClass} onClick={() => toggleSort("targetPort")}>Tgt Port{sortArrow("targetPort")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("targetPort", e)}>Tgt Port{sortArrow(levels, "targetPort")}</th>
               )}
               {!hiddenCols.has("targetConnector") && (
-                <th className={thClass} onClick={() => toggleSort("targetConnector")}>Tgt Conn{sortArrow("targetConnector")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("targetConnector", e)}>Tgt Conn{sortArrow(levels, "targetConnector")}</th>
               )}
               {!hiddenCols.has("cableType") && (
-                <th className={thClass} onClick={() => toggleSort("cableType")}>Cable Type{sortArrow("cableType")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("cableType", e)}>Cable Type{sortArrow(levels, "cableType")}</th>
               )}
               {!hiddenCols.has("signalType") && (
-                <th className={thClass} onClick={() => toggleSort("signalType")}>Signal{sortArrow("signalType")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("signalType", e)}>Signal{sortArrow(levels, "signalType")}</th>
               )}
               {!hiddenCols.has("cableLength") && (
-                <th className={thClass} onClick={() => toggleSort("cableLength")}>Length{sortArrow("cableLength")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("cableLength", e)}>Length{sortArrow(levels, "cableLength")}</th>
               )}
               {!hiddenCols.has("computedLength") && (
-                <th className={thClass} onClick={() => toggleSort("computedLength")} title="Estimated length from room-to-room distance + slack">Est. Length{sortArrow("computedLength")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("computedLength", e)} title="Estimated length from room-to-room distance + slack">Est. Length{sortArrow(levels, "computedLength")}</th>
               )}
               {!hiddenCols.has("gaugeAwg") && (
-                <th className={thClass} onClick={() => toggleSort("gaugeAwg")} title="Conductor gauge (AWG)">Gauge{sortArrow("gaugeAwg")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("gaugeAwg", e)} title="Conductor gauge (AWG)">Gauge{sortArrow(levels, "gaugeAwg")}</th>
               )}
               {!hiddenCols.has("cableAlias") && (
-                <th className={thClass} onClick={() => toggleSort("cableAlias")} title="Alternate / contractor cable name">Alias{sortArrow("cableAlias")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("cableAlias", e)} title="Alternate / contractor cable name">Alias{sortArrow(levels, "cableAlias")}</th>
               )}
               {!hiddenCols.has("tested") && (
-                <th className={thClass} style={{ textAlign: "center" }} onClick={() => toggleSort("tested")} title="Tested / certified">Tested{sortArrow("tested")}</th>
+                <th className={thClass} style={{ textAlign: "center" }} onClick={(e) => toggleSort("tested", e)} title="Tested / certified">Tested{sortArrow(levels, "tested")}</th>
               )}
               {!hiddenCols.has("cableUse") && (
-                <th className={thClass} style={{ minWidth: 64 }} onClick={() => toggleSort("cableUse")} title="Patch lead vs fixed field / infrastructure cable">Use{sortArrow("cableUse")}</th>
+                <th className={thClass} style={{ minWidth: 64 }} onClick={(e) => toggleSort("cableUse", e)} title="Patch lead vs fixed field / infrastructure cable">Use{sortArrow(levels, "cableUse")}</th>
               )}
               {!hiddenCols.has("sourceRoom") && (
-                <th className={thClass} onClick={() => toggleSort("sourceRoom")}>Src Room{sortArrow("sourceRoom")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("sourceRoom", e)}>Src Room{sortArrow(levels, "sourceRoom")}</th>
               )}
               {!hiddenCols.has("targetRoom") && (
-                <th className={thClass} onClick={() => toggleSort("targetRoom")}>Tgt Room{sortArrow("targetRoom")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("targetRoom", e)}>Tgt Room{sortArrow(levels, "targetRoom")}</th>
               )}
               {!hiddenCols.has("multicableLabel") && (
-                <th className={thClass} onClick={() => toggleSort("multicableLabel")}>Snake{sortArrow("multicableLabel")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("multicableLabel", e)}>Snake{sortArrow(levels, "multicableLabel")}</th>
               )}
               {!hiddenCols.has("notes") && (
-                <th className={thClass} onClick={() => toggleSort("notes")}>Notes{sortArrow("notes")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("notes", e)}>Notes{sortArrow(levels, "notes")}</th>
               )}
               {!hiddenCols.has("portNotes") && (
-                <th className={thClass} onClick={() => toggleSort("portNotes")}>Port Notes{sortArrow("portNotes")}</th>
+                <th className={thClass} onClick={(e) => toggleSort("portNotes", e)}>Port Notes{sortArrow(levels, "portNotes")}</th>
               )}
             </tr>
           </thead>
@@ -2166,8 +2111,7 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
   const hiddenAdapterIds = useHiddenAdapterIds();
 
   const [filter, setFilter] = useState("");
-  const [sortKey, setSortKey] = useState<PatchPanelSortKey>("panel");
-  const [sortAsc, setSortAsc] = useState(true);
+  const { levels, toggleSort } = useReportSort<PatchPanelSortKey>("panel");
   const [groupByKey, setGroupByKey] = useState<PatchPanelGroupBy>("panel");
   const [hideUnconnected, setHideUnconnected] = useState(false);
 
@@ -2195,11 +2139,14 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
 
   // Sorting by a column that is currently hidden would leave the rows ordered by an
   // invisible field with no arrow on any header; fall back to the panel column.
-  const effectiveSortKey: PatchPanelSortKey = hiddenCols.has(sortKey) ? "panel" : sortKey;
+  const shownLevels = useMemo(() => {
+    const shown = levels.filter((l) => !hiddenCols.has(l.key));
+    return shown.length > 0 ? shown : [{ key: "panel", dir: "asc" as const }];
+  }, [levels, hiddenCols]);
 
   const sorted = useMemo(
-    () => sortPatchPanelScheduleRows(filtered, effectiveSortKey, sortAsc),
-    [filtered, effectiveSortKey, sortAsc],
+    () => sortPatchPanelScheduleRows(filtered, shownLevels),
+    [filtered, shownLevels],
   );
 
   // Columns the table is actually rendering, in order — the PDF is built from this same
@@ -2215,11 +2162,12 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
       filter,
       hideUnconnected,
       hiddenColumns: [...hiddenCols],
-      sortBy: effectiveSortKey,
-      sortDir: sortAsc ? "asc" : "desc",
+      sortBy: shownLevels[0].key,
+      sortDir: shownLevels[0].dir,
+      thenBy: shownLevels.slice(1),
       groupBy: groupByKey || null,
     });
-  }, [onViewChange, filter, hideUnconnected, hiddenCols, effectiveSortKey, sortAsc, groupByKey]);
+  }, [onViewChange, filter, hideUnconnected, hiddenCols, shownLevels, groupByKey]);
 
   const toggleCol = useCallback((id: string) => {
     const next = new Set(hiddenCols);
@@ -2228,14 +2176,6 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
   }, [hiddenCols, setReportHiddenColumns]);
   const showAllCols = useCallback(() => setReportHiddenColumns("patchPanel", storedPatchPanelHiddenColumns([])), [setReportHiddenColumns]);
   const resetCols = useCallback(() => setReportHiddenColumns("patchPanel", undefined), [setReportHiddenColumns]);
-
-  const toggleSort = (key: PatchPanelSortKey) => {
-    if (sortKey === key) setSortAsc(!sortAsc);
-    else { setSortKey(key); setSortAsc(true); }
-  };
-
-  const sortArrow = (key: PatchPanelSortKey) =>
-    effectiveSortKey === key ? (sortAsc ? " ▴" : " ▾") : "";
 
   if (rows.length === 0) {
     return (
@@ -2321,7 +2261,7 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
 
       <table className="w-full border-collapse">
         <thead>
-          <tr onContextMenu={(e) => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }); }}>
+          <tr title={SORT_HINT} onContextMenu={(e) => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }); }}>
             {/* Rendered straight off the shared column list, minus whatever is hidden —
                 the single-face columns hide themselves when no legacy paired-port row is
                 in view (#311), and the PDF prints exactly this set (#362). */}
@@ -2330,9 +2270,9 @@ function PatchPanelScheduleTabInline({ onViewChange }: { onViewChange: (v: Patch
                 key={col.key}
                 className={thClass}
                 title={col.title}
-                onClick={col.sortable === false ? undefined : () => toggleSort(col.key)}
+                onClick={col.sortable === false ? undefined : (e) => toggleSort(col.key, e)}
               >
-                {col.header}{col.sortable === false ? "" : sortArrow(col.key)}
+                {col.header}{col.sortable === false ? "" : sortArrow(shownLevels, col.key)}
               </th>
             ))}
           </tr>

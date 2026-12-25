@@ -6,6 +6,7 @@ import {
   type PatchPanelTableView,
 } from "./patchPanelColumns";
 import { getFieldValue as tbGetFieldValue, getFieldLabel as tbGetFieldLabel } from "./titleBlockLayout";
+import type { SortLevel } from "./reportSort";
 
 // ─── Types ───
 
@@ -26,6 +27,8 @@ export interface ReportTableDef {
   groupByOptions: { key: string; label: string }[];
   sortBy: string | null;
   sortDir: "asc" | "desc";
+  /** Further columns to sort by, each ordering the rows the ones before it leave tied. */
+  thenBy?: SortLevel[];
   borderStyle?: TableBorderStyle;
 }
 
@@ -417,6 +420,7 @@ export function createDefaultPatchPanelScheduleLayout(
         ],
         sortBy: view.sortBy,
         sortDir: view.sortDir,
+        thenBy: view.thenBy,
       },
     ],
     orientation: "landscape",
@@ -543,6 +547,7 @@ export function resolveLayout(
         groupBy: mirrorScreen ? defaultTable.groupBy : savedTable.groupBy,
         sortBy: mirrorScreen ? defaultTable.sortBy : savedTable.sortBy,
         sortDir: mirrorScreen ? defaultTable.sortDir : savedTable.sortDir,
+        thenBy: mirrorScreen ? defaultTable.thenBy : savedTable.thenBy,
         borderStyle: savedTable.borderStyle,
       };
     }),

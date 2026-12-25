@@ -3,7 +3,7 @@ import type {
   ConnectionEdge,
   DeviceData,
 } from "./types";
-import { compareScheduleText, computeCableSchedule, type CableScheduleDistanceContext } from "./cableSchedule";
+import { computeCableSchedule, type CableScheduleDistanceContext } from "./cableSchedule";
 import type { CableNaming } from "./cableIdFormat";
 import { resolvePort, resolvePortLabel, getRoomLabel, escapeCsv, csvRow } from "./packList";
 import { PATCH_PANEL_SCHEDULE_COLUMNS } from "./patchPanelColumns";
@@ -16,6 +16,7 @@ import type { ReportLayout } from "./reportLayout";
 import type { ReportTableData } from "./reportPdf";
 import { connectorLabel, signalLabel } from "./typeRegistry";
 import { normalLinks, type NormalLink } from "./normalling";
+import { compareRowCells, sortByLevels, tableSortLevels, type SortLevel } from "./reportSort";
 
 export interface PatchPanelScheduleRow {
   /** Device node id, for stable secondary sort only. */
@@ -594,29 +595,15 @@ export function filterPatchPanelScheduleRows(
   );
 }
 
-/** Rows in the tab's clicked sort order. "position" (or no sort) is the natural
- *  rear-then-front-by-index order from compute(), reversed for descending. */
+/** Rows in the tab's clicked sort order. "position" is the natural rear-then-front-by-index
+ *  order from compute(), which is also what no sort leaves. */
 export function sortPatchPanelScheduleRows(
   rows: PatchPanelScheduleRow[],
-  sortBy: string | null | undefined,
-  ascending: boolean,
+  levels: readonly SortLevel[],
 ): PatchPanelScheduleRow[] {
-  const copy = [...rows];
-  if (!sortBy || sortBy === "position") {
-    if (!ascending) copy.reverse();
-    return copy;
-  }
-  // sortBy is a plain string (a column key), so guard the read: the row also carries a
-  // numeric _sortKey, and a non-string field would otherwise blow up in localeCompare.
-  const cell = (r: PatchPanelScheduleRow): string => {
-    const v = (r as unknown as Record<string, unknown>)[sortBy];
-    return typeof v === "string" ? v : "";
-  };
-  copy.sort((a, b) => {
-    const cmp = compareScheduleText(cell(a), cell(b));
-    return ascending ? cmp : -cmp;
-  });
-  return copy;
+  const position = new Map(rows.map((r, i) => [r, i]));
+  return sortByLevels(rows, levels, (a, b, key) =>
+    key === "position" ? position.get(a)! - position.get(b)! : compareRowCells(a, b, key));
 }
 
 /** Rows bucketed by the tab's Group by dropdown, in first-seen order. Undefined when the
@@ -657,7 +644,7 @@ export function getPatchPanelScheduleTableData(
     : PATCH_PANEL_SCHEDULE_COLUMNS.map((c) => c.key);
 
   const inView = filterPatchPanelScheduleRows(rows, view);
-  const sorted = sortPatchPanelScheduleRows(inView, tableDef?.sortBy, tableDef?.sortDir !== "desc");
+  const sorted = sortPatchPanelScheduleRows(inView, tableSortLevels(tableDef));
   const grouped = groupPatchPanelScheduleRows(sorted, tableDef?.groupBy);
 
   const project = (r: PatchPanelScheduleRow): Record<string, string> => {
