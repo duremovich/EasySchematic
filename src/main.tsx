@@ -4,8 +4,10 @@ import { ReactFlowProvider } from "@xyflow/react";
 import "./index.css";
 import ErrorBoundary from "./components/ErrorBoundary.tsx";
 import { initServiceWorkerUpdates } from "./sw-register";
+import { ensureInterFont } from "./interFont";
 
 initServiceWorkerUpdates();
+void ensureInterFont();
 
 const App = lazy(() => import("./App.tsx"));
 const LandingPage = lazy(() => import("./components/LandingPage.tsx"));

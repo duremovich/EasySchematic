@@ -1,6 +1,7 @@
 import { type ReactFlowInstance, getViewportForBounds } from "@xyflow/react";
 import { toBlob, toSvg } from "html-to-image";
 import { freezeSvgColors } from "./freezeSvgColors";
+import { ensureInterFont } from "./interFont";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import { useSchematicStore } from "./store";
 import { boundsWithPortAddresses } from "./portAddressLabel";
@@ -142,6 +143,9 @@ export async function captureFlowRegion(
     ".react-flow__viewport",
   ) as HTMLElement | null;
   if (!viewportEl) throw new Error("The schematic canvas is not mounted.");
+
+  // The canvas has to be laid out in the font the capture draws with.
+  await abortable(ensureInterFont(), signal);
 
   const effectivePixelRatio = capExportPixelRatio(options.pixelRatio, width, height, budget);
 

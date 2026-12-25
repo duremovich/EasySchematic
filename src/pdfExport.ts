@@ -2,6 +2,7 @@ import { type ReactFlowInstance } from "@xyflow/react";
 import { jsPDF } from "jspdf";
 import { toBlob } from "html-to-image";
 import { freezeSvgColors } from "./freezeSvgColors";
+import { ensureInterFont } from "./interFont";
 import { capExportPixelRatio } from "./exportUtils";
 import { abortable, runExclusiveCapture, stallSignal } from "./captureGuards";
 import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
@@ -789,6 +790,9 @@ export async function exportPdf(
     removeLoadingOverlay();
     return;
   }
+
+  // The canvas has to be laid out in the font the capture draws with.
+  await ensureInterFont();
 
   // Everything from here moves or restyles the canvas.
   await runExclusiveCapture(async () => {
