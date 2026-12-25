@@ -104,7 +104,8 @@ export default function ImportExportPage() {
       <p>
         If the file has a different version of a device that is already in your library, you choose between{" "}
         <strong>Replace</strong>, which overwrites yours, and <strong>Keep mine</strong>. New devices are added with
-        either choice, closing the question imports nothing, and devices already placed in schematics don{"'"}t change. So you can edit an archive and import it again
+        either choice, closing the question imports nothing. If you replace devices that are on the open schematic, you{"'"}re then asked whether to update those
+        too: cables stay connected, and names and specs you changed on a device are kept. Cards already installed in a device aren{"'"}t updated. So you can edit an archive and import it again
         to update your library.
       </p>
       <p>

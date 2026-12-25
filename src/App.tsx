@@ -40,6 +40,7 @@ import MenuBar from "./components/MenuBar";
 import EdgeContextMenu from "./components/EdgeContextMenu";
 import IncompatibleConnectionDialog from "./components/IncompatibleConnectionDialog";
 import SelfConnectionDialog from "./components/SelfConnectionDialog";
+import UpdatePlacedDialog from "./components/UpdatePlacedDialog";
 import PortEditConflictDialog from "./components/PortEditConflictDialog";
 import DeviceSwapDialog from "./components/DeviceSwapDialog";
 import MobileGate from "./components/MobileGate";
@@ -2265,6 +2266,7 @@ export default function App() {
       <PortContextMenu />
       <IncompatibleConnectionDialog />
       <SelfConnectionDialog />
+      <UpdatePlacedDialog />
       <PortEditConflictDialog />
       <DeviceSwapDialog />
       <MobileGate />

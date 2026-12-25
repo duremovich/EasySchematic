@@ -60,7 +60,7 @@ describe("mergeTemplates", () => {
     const old = tpl(undefined, "Edited", { deviceType: "custom-1" });
     const { merged, counts } = mergeTemplates([tpl("custom-1", "Mine", { deviceType: "custom-1" })], [old], true);
     expect(counts).toEqual({ added: 0, changed: 1, unchanged: 0 });
-    expect(merged).toEqual([{ ...old, id: "custom-1" }]);
+    expect(merged).toEqual([{ ...old, id: "custom-1", version: 1 }]);
   });
 
   it("doesn't see a change in ids the importer makes up on every read", () => {

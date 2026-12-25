@@ -74,3 +74,31 @@ test("doesn't ask when nothing differs", async ({ page }) => {
   await expect(page.getByText("Added 1 device, 1 already up to date")).toBeVisible();
   expect(await library(page)).toEqual(["Mine", "Same", "New"]);
 });
+
+/** The user's device from the library, on a new schematic, with a name of the app's giving. */
+async function placeMine(page: Page) {
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("button", { name: /^New/ }).first().click();
+  await expect(page.locator(".react-flow__node-device")).toHaveCount(0);
+  await page.getByText("USER TEMPLATES").click();
+  await page.getByText("Mine", { exact: true }).dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 400, y: 200 } });
+  await expect(page.locator(".react-flow__node-device")).toContainText("Mine");
+}
+
+for (const [answer, name] of [["Update", "Edited"], ["Leave as they are", "Mine"]] as const) {
+  test(`asks about the device on the schematic after replacing: ${answer}`, async ({ page }) => {
+    await placeMine(page);
+    await importFile(page, edited);
+    await page.getByRole("button", { name: "Replace", exact: true }).click();
+    await expect(page.getByText("Update the one on this schematic too?")).toBeVisible();
+    await expect(page.locator(".react-flow__node-device")).toContainText("Mine");
+    await page.getByRole("button", { name: answer, exact: true }).click();
+    await expect(page.getByText("Update the one on this schematic too?")).toBeHidden();
+    await expect(page.locator(".react-flow__node-device")).toContainText(name);
+    expect(await library(page)).toEqual(["Edited", "Same", "New"]);
+    if (answer === "Update") {
+      await page.keyboard.press("Control+z");
+      await expect(page.locator(".react-flow__node-device")).toContainText("Mine");
+    }
+  });
+}

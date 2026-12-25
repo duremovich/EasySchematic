@@ -27,7 +27,41 @@ function canonical(value: unknown): string {
       : v;
   });
 }
-const withoutId = (t: DeviceTemplate) => canonical({ ...t, id: undefined });
+const withoutId = (t: DeviceTemplate) => canonical({ ...t, id: undefined, version: undefined });
+/** The version only counts edits: replacing raises it, so the same file has a lower one after. */
+const sameContents = (a: DeviceTemplate, b: DeviceTemplate) =>
+  canonical({ ...a, version: undefined }) === canonical({ ...b, version: undefined });
+
+/** Give ports and slots whose ids were made up on reading the ids they have in the library, where
+ *  the name says which is which. Placed devices are linked to those: with new ids an update
+ *  would take every port for a removed one and add it again. */
+function keepIds(previous: DeviceTemplate, incoming: DeviceTemplate): DeviceTemplate {
+  const idsFor = <T extends { id: string }>(old: T[], now: T[], keyOf: (x: T) => string) => {
+    const only = (list: T[], key: string) => {
+      const hits = list.filter((x) => keyOf(x) === key);
+      return hits.length === 1 ? hits[0] : undefined;
+    };
+    const taken = new Set(now.map((x) => x.id));
+    const ids = new Map<string, string>();
+    for (const x of now) {
+      const match = GENERATED_ID.test(x.id) && only(now, keyOf(x)) ? only(old, keyOf(x)) : undefined;
+      if (match && !taken.has(match.id)) ids.set(x.id, match.id);
+    }
+    return (id: string) => ids.get(id) ?? id;
+  };
+  const portId = idsFor(previous.ports, incoming.ports, (p) => `${p.direction}|${p.label.trim()}`);
+  const slotId = idsFor(previous.slots ?? [], incoming.slots ?? [], (s) => `${s.slotFamily}|${s.label.trim()}`);
+  return {
+    ...incoming,
+    ports: incoming.ports.map((p) => ({
+      ...p, id: portId(p.id), ...(p.normalledTo ? { normalledTo: portId(p.normalledTo) } : {}),
+    })),
+    ...(incoming.slots ? { slots: incoming.slots.map((s) => ({ ...s, id: slotId(s.id) })) } : {}),
+  };
+}
+
+/** A library template before and after an import replaced it. */
+export interface ReplacedTemplate { previous: DeviceTemplate; template: DeviceTemplate }
 
 /** Merge imported templates into a library. New ones go at the end; one that is already there
  *  keeps its place, and its contents too unless `replaceExisting`. If the import has the
@@ -37,7 +71,7 @@ export function mergeTemplates(
   existing: DeviceTemplate[],
   incoming: DeviceTemplate[],
   replaceExisting: boolean,
-): { merged: DeviceTemplate[]; added: DeviceTemplate[]; counts: TemplateImportCounts } {
+): { merged: DeviceTemplate[]; added: DeviceTemplate[]; replaced: ReplacedTemplate[]; counts: TemplateImportCounts } {
   const byId = new Map<string, DeviceTemplate>();
   const contents = new Set(existing.map(withoutId));
   let unchanged = 0;
@@ -57,13 +91,22 @@ export function mergeTemplates(
   for (const [id, t] of byId) {
     const mine = current.get(id);
     if (!mine) added.push(t);
-    else if (canonical(mine) !== canonical(t)) changed.set(id, t);
+    else if (!sameContents(mine, t)) changed.set(id, t);
     else unchanged++;
   }
-  const kept = replaceExisting ? existing.map((t) => (t.id && changed.get(t.id)) || t) : existing;
+  const replaced: ReplacedTemplate[] = [];
+  const kept = !replaceExisting ? existing : existing.map((previous) => {
+    const incomingVersion = previous.id ? changed.get(previous.id) : undefined;
+    if (!incomingVersion) return previous;
+    // Raised so that placed devices left as they are read as behind their template.
+    const template = { ...keepIds(previous, incomingVersion), version: Math.max((previous.version ?? 0) + 1, incomingVersion.version ?? 0) };
+    replaced.push({ previous, template });
+    return template;
+  });
   return {
     merged: [...kept, ...added],
     added,
+    replaced,
     counts: {
       added: added.length,
       changed: changed.size,
@@ -80,8 +123,19 @@ export function replacePrompt({ added, changed }: TemplateImportCounts): { title
     title: changed === 1 ? "Replace a device you already have?" : `Replace ${devices(changed)} you already have?`,
     message:
       `${changed === 1 ? "1 device in this import is" : `${devices(changed)} in this import are`} already in your library with different details. `
-      + `Replacing overwrites your version${changed === 1 ? "" : "s"}. Devices already placed in schematics don't change.`
+      + `Replacing overwrites your version${changed === 1 ? "" : "s"}. Devices already placed stay as they are unless you choose to update them.`
       + (added > 0 ? ` The ${added === 1 ? "new device is" : `${added} new devices are`} added with either choice.` : ""),
+  };
+}
+
+/** The question after replacing, when some of those devices are on the open schematic. */
+export function updatePlacedPrompt(count: number): { title: string; message: string } {
+  const one = count === 1;
+  return {
+    title: one ? "Update the one on this schematic too?" : `Update the ${count} on this schematic too?`,
+    message:
+      `${one ? "1 device" : `${count} devices`} on this schematic ${one ? "is" : "are"} from what you just replaced. `
+      + "Updating changes name, ports and specs. Cables stay connected, and names and specs you changed are kept. You can undo it.",
   };
 }
 

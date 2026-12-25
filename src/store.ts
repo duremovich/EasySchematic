@@ -1,4 +1,4 @@
-import { mergeTemplates, templateKey, type TemplateImportCounts } from "./templateMerge";
+import { mergeTemplates, templateKey, type ReplacedTemplate, type TemplateImportCounts } from "./templateMerge";
 import { create } from "zustand";
 import {
   applyNodeChanges,
@@ -90,7 +90,7 @@ import { sanitizeNoteHtml } from "./sanitizeHtml";
 import { getTemplateById } from "./templateApi";
 import { applySlotOverride, dropBakedCardPorts, splitSlotOverrides } from "./slotDefinitions";
 import { DEFAULT_BRIDGE_PORT } from "./mcp/protocol";
-import { syncDeviceWithTemplate, type KeptPorts, type SyncResult } from "./templateSync";
+import { syncChangesDevice, syncDeviceWithTemplate, type KeptPorts, type SyncResult } from "./templateSync";
 import { chooseNewHandleSuffix, printedJackNumber, type SwapPlan, type NewPortRef } from "./deviceSwap";
 import { getSignalColorOverrides, applySignalColors, loadSignalColors, saveSignalColors } from "./signalColors";
 import { computeCableSchedule, planCableRenumber } from "./cableSchedule";
@@ -1136,6 +1136,20 @@ interface SchematicState {
     customTypes?: CustomTypeDefs,
     replaceExisting?: boolean,
   ) => TemplateImportCounts;
+  /** Set after an import replaced templates that devices on the open schematic come from:
+   *  waits for "update those too?". `docSeq` ties it to that schematic. */
+  pendingPlacedUpdate: { replaced: ReplacedTemplate[]; count: number; docSeq: number } | null;
+  /** Update those devices, as one undo step. A device still carrying its template's name gets
+   *  the new one; anything the user changed on a device stays, as in the device editor. */
+  confirmPlacedUpdate: () => {
+    updated: number;
+    kept: KeptPorts[];
+    rackClashes: string[];
+    /** Devices from an older version than the one replaced: what they had from it can't be told
+     *  from the user's own changes, so it was kept, and the device editor still offers it. */
+    toReview: number;
+  };
+  dismissPlacedUpdate: () => void;
   /** What importing these would do to the library as it is now, without doing it. */
   previewTemplateImport: (templates: DeviceTemplate[]) => TemplateImportCounts;
 
@@ -1998,6 +2012,48 @@ export function isAutoNamedDevice(
   if (!data.label.startsWith(`${model} `)) return false;
   const suffix = data.label.slice(model.length + 1);
   return suffix.length > 0 && /^\d+$/.test(suffix);
+}
+
+/** A placed device with the names of its replaced template. A name the user typed stays, but
+ *  reports list the device under its template's name (`model`) all the same. */
+function renamedWithTemplate(data: DeviceData, previous: DeviceTemplate, template: DeviceTemplate): DeviceData {
+  const next = { ...data, model: template.label };
+  // Not compared with `previous`: the device may have missed an earlier replacement.
+  const oldName = data.baseLabel ?? data.model;
+  if (oldName && isAutoNamedDevice(data)) {
+    // Carries over the number of "Amp 2". With a baseLabel, renumberNodes sets it by position.
+    next.label = template.label + (data.label.startsWith(oldName) ? data.label.slice(oldName.length) : "");
+    if (data.baseLabel) next.baseLabel = template.label;
+  }
+  if ((data.shortName ?? "") === (previous.shortName ?? "")) {
+    if (template.shortName) next.shortName = template.shortName;
+    else delete next.shortName;
+  }
+  return next;
+}
+
+/** The devices on the schematic that an update to this replaced template would change. */
+function placedToUpdate(nodes: SchematicNode[], edges: ConnectionEdge[], { previous, template }: ReplacedTemplate): DeviceNode[] {
+  // A built-in device with the same id wins wherever ids are looked up, so these are its.
+  if (!template.id || getTemplateById(template.id)) return [];
+  return nodes.filter((n): n is DeviceNode => {
+    if (n.type !== "device" || (n.data as DeviceData).templateId !== template.id) return false;
+    const data = n.data as DeviceData;
+    const named = renamedWithTemplate(data, previous, template);
+    return named.label !== data.label || named.model !== data.model || (named.shortName ?? "") !== (data.shortName ?? "")
+      || syncChangesDevice(syncDeviceWithTemplate(data, template, n.id, edges, previous, true).preview)
+      || leavesDifferences(data, template, n.id, edges, previous);
+  });
+}
+
+/** Is this device from an older version than `previous`, with details that differ from the
+ *  template even after the update? */
+function leavesDifferences(
+  data: DeviceData, template: DeviceTemplate, id: string, edges: ConnectionEdge[], previous: DeviceTemplate,
+): boolean {
+  if ((data.templateVersion || 0) === (previous.version || 0)) return false;
+  const { specsKept, portNamesKept } = syncDeviceWithTemplate(data, template, id, edges, previous, true).preview;
+  return specsKept.length > 0 || portNamesKept.length > 0;
 }
 
 /** Ensure parent nodes appear before their children in the array (topological sort). */
@@ -6871,6 +6927,52 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     return structuredClone(get().customTemplates);
   },
 
+  pendingPlacedUpdate: null,
+  dismissPlacedUpdate: () => set({ pendingPlacedUpdate: null }),
+
+  confirmPlacedUpdate: () => {
+    const pending = get().pendingPlacedUpdate;
+    set({ pendingPlacedUpdate: null });
+    const result = { updated: 0, kept: [] as KeptPorts[], rackClashes: [] as string[], toReview: 0 };
+    if (!pending || pending.docSeq !== get().docSeq) return result;
+    const before = get().nodes;
+    const byId = new Map(pending.replaced.map((r) => [r.template.id!, r]));
+    runAsSingleUndoStep([...byId.keys()], (id) => {
+      const { previous, template } = byId.get(id)!;
+      const old = get().nodes;
+      const targets = placedToUpdate(old, get().edges, byId.get(id)!);
+      if (targets.length === 0) return;
+      const oldVersions = new Map(targets
+        .filter((n) => leavesDifferences(n.data, template, n.id, get().edges, previous))
+        .map((n) => [n.id, n.data.templateVersion]));
+      set({
+        nodes: renumberNodes(old.map((n) =>
+          n.type === "device" && (n.data as DeviceData).templateId === id
+            ? ({ ...n, data: renamedWithTemplate(n.data as DeviceData, previous, template) } as DeviceNode)
+            : n)),
+      });
+      settleFitWidthChanges(old);
+      result.kept.push(...get().propagateTemplateToInstances(id, template, undefined, previous).kept);
+      result.updated += targets.length;
+      result.toReview += oldVersions.size;
+      if (oldVersions.size > 0) {
+        // Not marked current, so that the device editor offers the rest.
+        set({
+          nodes: get().nodes.map((n) => oldVersions.has(n.id)
+            ? ({ ...n, data: { ...n.data, templateVersion: oldVersions.get(n.id) } } as DeviceNode)
+            : n),
+        });
+        get().saveToLocalStorage();
+      }
+    });
+    const deviceIn = (nodes: SchematicNode[]) => {
+      const nodeById = new Map(nodes.map((n) => [n.id, n]));
+      return (id: string) => nodeById.get(id)?.data as DeviceData | undefined;
+    };
+    result.rackClashes = rackHeightClashes(get().pages, deviceIn(before), deviceIn(get().nodes));
+    return result;
+  },
+
   previewTemplateImport: (templates) =>
     mergeTemplates(withStoredCustomTemplates(get().customTemplates), templates, false).counts,
 
@@ -6878,13 +6980,16 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // An archive's own types join the library first, so its templates render right away.
     if (customTypes) importUserTypes(customTypes);
     const existing = withStoredCustomTemplates(get().customTemplates);
-    const { merged, added, counts } = mergeTemplates(existing, templates, replaceExisting);
+    const { merged, added, replaced, counts } = mergeTemplates(existing, templates, replaceExisting);
     if (added.length > 0 || (replaceExisting && counts.changed > 0)) {
       const order = [...withStoredCustomTemplateOrder(get().customTemplateOrder), ...added.map((t) => templateKey(t))];
       set({ customTemplates: merged, customTemplateOrder: order });
       saveCustomTemplates(merged);
       saveCustomTemplateMeta({ groups: get().customTemplateGroups, order, groupAssignments: get().customTemplateGroupAssignments });
     }
+    const { nodes, edges, docSeq } = get();
+    const count = replaced.reduce((sum, r) => sum + placedToUpdate(nodes, edges, r).length, 0);
+    set({ pendingPlacedUpdate: count > 0 ? { replaced, count, docSeq } : null });
     return counts;
   },
 
