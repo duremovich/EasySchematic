@@ -25,6 +25,7 @@ import SchematicBrowser from "./SchematicBrowser";
 import LoginDialog from "./LoginDialog";
 import { checkSession } from "../templateApi";
 import ViewOptionsPanel from "./ViewOptionsPanel";
+import { toggleCheckPanel, useCheckView } from "../checkView";
 import ShowInfoPanel from "./ShowInfoPanel";
 import CsvImportWizard from "./CsvImportWizard";
 import SignalColorPanel from "./SignalColorPanel";
@@ -662,6 +663,13 @@ export default function MenuBar() {
           const s = useSchematicStore.getState();
           s.setShowOwnedGearPane(!s.showOwnedGearPane);
         },
+      },
+      {
+        type: "item",
+        label: "Check Schematic",
+        title: "List cable runs that are too long or incomplete",
+        checked: useCheckView.getState().open,
+        onClick: toggleCheckPanel,
       },
       {
         type: "item",
