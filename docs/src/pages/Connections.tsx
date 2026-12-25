@@ -181,6 +181,10 @@ export default function ConnectionsPage() {
           <strong>Right-click</strong> a bundled connection for <strong>Select Bundle Members</strong>,
           <strong> Remove from Bundle</strong>, and <strong>Dissolve Bundle</strong>.
         </li>
+        <li>
+          A new bundle follows the path its connections were already on. If you had shaped them with handles, the
+          bundle takes over a typical one's handles, and each connection gets its own back when it leaves the bundle.
+        </li>
       </ul>
       <p>
         Bundling never changes your <strong>cable counts</strong>: every connection in a bundle is still its own row in

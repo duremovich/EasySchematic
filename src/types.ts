@@ -557,6 +557,15 @@ export interface ConnectionData {
    *  trunk (a snake/multicore) that gathers at one end and fans out at the other. Each
    *  member stays its own cable in the schedule. */
   bundleId?: string;
+  /** The handles this connection had before it joined its bundle, with the pins it ran between.
+   *  They are out of the way while it follows the trunk, and come back when it leaves. */
+  unbundledHandles?: {
+    points: { x: number; y: number }[];
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    /** They only froze an auto-routed path (see autoRouteWaypoints). */
+    auto?: boolean;
+  };
   /** @deprecated v31+: stubs are real nodes now. Kept on the type so the v30→v31 migration can read it. */
   stubbed?: boolean;
   /** @deprecated v31+: replaced by StubLabelNode position. */

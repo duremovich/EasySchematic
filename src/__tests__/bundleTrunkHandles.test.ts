@@ -56,6 +56,7 @@ beforeEach(() => {
   store.clear();
   const f = structuredClone(fixture) as unknown as SchematicFile;
   for (const n of f.nodes) if (["device-28", "device-29", "device-30"].includes(n.id)) n.position.x = 900;
+  useSchematicStore.setState({ routedEdges: {} }); // not the last test's
   S().importFromJSON(f);
   S().createBundle(MEMBERS);
   bid = Object.keys(S().bundles)[0];
