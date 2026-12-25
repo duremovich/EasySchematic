@@ -171,7 +171,7 @@ describe("starting up", () => {
     expect(tab.getState().schematicName).toBe("Older version");
   });
 
-  it("after a page reload takes the last saved schematic with its own cloud link and no file", async () => {
+  it("a new tab takes the last saved schematic with its own cloud link and no file", async () => {
     const mine = await tabWithFile();
     mine.getState().setCloudSchematicId("mine-cloud");
     const other = await openTab();
@@ -185,6 +185,143 @@ describe("starting up", () => {
     reloaded = await openTab();
     mountCanvas(reloaded);
     expect(reloaded.getState()).toMatchObject({ schematicName: "Other", cloudSchematicId: "other-cloud", fileHandle: null });
+  });
+});
+
+describe("reloading the page", () => {
+  /** A browser tab: its sessionStorage outlives a reload and no other tab sees it. */
+  function browserTab() {
+    const session = new Map<string, string>();
+    let sessionFull = false;
+    const storage = {
+      getItem: (k: string) => session.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (sessionFull) throw new Error("QuotaExceededError");
+        session.set(k, v);
+      },
+      removeItem: (k: string) => void session.delete(k),
+    };
+    return {
+      session,
+      fill: () => { sessionFull = true; },
+      /** Open or reload the page in this tab. */
+      load: async () => {
+        vi.stubGlobal("sessionStorage", storage);
+        const tab = await openTab();
+        mountCanvas(tab);
+        return tab;
+      },
+      /** Make this the tab whose code runs next. */
+      focus: () => vi.stubGlobal("sessionStorage", storage),
+    };
+  }
+
+  async function twoTabs() {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Start")));
+    const tabA = browserTab(), tabB = browserTab();
+    const a = await tabA.load();
+    a.getState().importFromJSON(schematic("A"));
+    a.getState().setCloudSchematicId("a-cloud");
+    const b = await tabB.load();
+    expect(b.getState().schematicName).toBe("A"); // a new tab starts from the last save
+    b.getState().importFromJSON(schematic("B"));
+    return { tabA, tabB };
+  }
+
+  it("brings back the tab's own schematic and cloud link, and leaves the other's autosave alone", async () => {
+    const { tabA, tabB } = await twoTabs();
+    const a = await tabA.load();
+    expect(a.getState()).toMatchObject({ schematicName: "A", cloudSchematicId: "a-cloud" });
+    expect(autosave().name).toBe("B");
+    mountCanvas(a); // back from the Racks page
+    expect(a.getState().schematicName).toBe("A");
+    const b = await tabB.load();
+    expect(b.getState()).toMatchObject({ schematicName: "B", cloudSchematicId: null });
+  });
+
+  it.each(["the same open document", "the same cloud schematic"])("takes over newer work on %s from another tab", async (how) => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Start")));
+    const tabA = browserTab(), tabB = browserTab();
+    const a = await tabA.load();
+    a.getState().importFromJSON(schematic("X"));
+    a.getState().setCloudSchematicId("x-cloud");
+    const b = await tabB.load();
+    if (how === "the same cloud schematic") b.getState().importFromJSON(schematic("X"));
+    b.getState().setCloudSchematicId("x-cloud");
+    await new Promise((r) => setTimeout(r, 5));
+    b.getState().setSchematicName("X, hours later");
+
+    const reloaded = await tabA.load();
+    expect(reloaded.getState()).toMatchObject({ schematicName: "X, hours later", cloudSchematicId: "x-cloud" });
+    reloaded.getState().setCurrency("EUR");
+    expect(autosave().name).toBe("X, hours later");
+  });
+
+  it("does so too when both tabs started from an autosave of an older version", async () => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Old version")));
+    const tabA = browserTab(), tabB = browserTab();
+    await tabA.load();
+    (await tabB.load()).getState().setSchematicName("Newer");
+    expect((await tabA.load()).getState().schematicName).toBe("Newer");
+  });
+
+  it("keeps this tab's newer changes over the other tab's older ones", async () => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Start")));
+    const tabA = browserTab(), tabB = browserTab();
+    const a = await tabA.load();
+    const b = await tabB.load();
+    b.getState().setSchematicName("From B");
+    await new Promise((r) => setTimeout(r, 5));
+    tabA.focus();
+    a.getState().setSchematicName("From A");
+    expect((await tabA.load()).getState().schematicName).toBe("From A");
+  });
+
+  it("opens the shared autosave when only the tab's own copy is damaged, and sets that aside", async () => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Good")));
+    const tab = browserTab();
+    await tab.load();
+    tab.session.set("easyschematic-autosave-tab", "{damaged");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = await tab.load();
+    quiet.mockRestore();
+    expect(s.getState().schematicName).toBe("Good");
+    expect(s.getState().toasts).toEqual([]);
+    expect(tab.session.get("easyschematic-autosave-tab-unreadable")).toBe("{damaged");
+  });
+
+  it("keeps the save stamp out of schematic files", async () => {
+    const { tabA } = await twoTabs();
+    const a = await tabA.load();
+    expect(a.getState().exportToJSON()).not.toHaveProperty("autosave");
+  });
+
+  it("also in a tab that only looked at the schematic", async () => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Looked at")));
+    const viewer = browserTab(), other = browserTab();
+    await viewer.load();
+    (await other.load()).getState().importFromJSON(schematic("Other"));
+    viewer.focus();
+    expect((await viewer.load()).getState().schematicName).toBe("Looked at");
+  });
+
+  it("uses the shared autosave, not an old copy, once the schematic is too big for the tab's own", async () => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Old")));
+    const tab = browserTab();
+    const s = await tab.load();
+    tab.fill();
+    s.getState().setSchematicName("Newer");
+    expect((await tab.load()).getState().schematicName).toBe("Newer");
+  });
+
+  it("keeps work the shared autosave had no room for", async () => {
+    stored.set(AUTOSAVE, JSON.stringify(schematic("Old")));
+    const tab = browserTab();
+    const s = await tab.load();
+    full = true;
+    s.getState().setSchematicName("Newer");
+    expect(autosave().name).toBe("Old");
+    expect((await tab.load()).getState().schematicName).toBe("Newer");
   });
 });
 

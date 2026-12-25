@@ -63,16 +63,15 @@ test("a trip to Racks can't bring another tab's schematic into this tab's file",
   expect(await onDisk(mine)).toEqual(saved);
   await expect(nodes(other)).toHaveCount(0);
 
-  // Reloading the page may load what the other tab saves, but must not keep this tab's file.
+  // Reloading the page brings back this tab's schematic, but not its link to the file.
   await other.bringToFront();
   await other.getByRole("button", { name: "File", exact: true }).click();
   await other.getByRole("button", { name: /^New/ }).first().click();
   await mine.bringToFront();
   await mine.goto("/");
   await expect(mine.locator(".react-flow")).toBeVisible({ timeout: 30_000 });
-  await expect(mine.getByText("Untitled Schematic", { exact: true }).first()).toBeVisible();
   await mine.waitForTimeout(1_000);
-  await expect(nodes(mine)).toHaveCount(0);
+  await expect(nodes(mine)).toHaveCount(devices);
   await mine.evaluate(() => Object.assign(window, {
     asked: 0,
     showSaveFilePicker: async () => {

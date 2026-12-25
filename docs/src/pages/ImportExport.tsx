@@ -83,6 +83,11 @@ export default function ImportExportPage() {
         says so and the schematic on screen stays as it was.
       </p>
 
+      <p>
+        You can have a different schematic open in each browser tab. Reloading a tab brings back the schematic that
+        tab had open, with any later changes you made to it in another tab. A new tab starts with the one that changed last.
+      </p>
+
       <h2>Device templates</h2>
       <p>
         You can export and import your user device templates separately from full schematics.

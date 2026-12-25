@@ -315,6 +315,57 @@ function autosaveIsOurs(): boolean {
   }
 }
 
+// The shared autosave holds whichever tab saved last, so a reload (an app update does one too)
+// used to swap in another tab's schematic. Each tab therefore keeps its own copy as well:
+// sessionStorage survives a reload of the same tab and is seen by no other. A new tab has
+// none and starts from the shared autosave.
+const TAB_AUTOSAVE_KEY = "easyschematic-autosave-tab";
+/** A tab copy that couldn't be read is set aside here, so it isn't lost. */
+const TAB_AUTOSAVE_UNREADABLE_KEY = "easyschematic-autosave-tab-unreadable";
+
+/** Written into each autosave, never into the schematic file: which open document it is, and
+ *  when it was saved. Tells a newer save of the same schematic from a different schematic. */
+interface AutosaveStamp { doc: string; at: number }
+/** The open document's id. A tab that starts from the shared autosave takes the id over;
+ *  opening or creating another schematic (a new `docSeq`) makes a new one. */
+let autosaveDoc: { seq: number; id: string } | null = null;
+
+function stampOf(parsed: { autosave?: AutosaveStamp; name?: string }, raw: string): AutosaveStamp {
+  // Saved before there were stamps: two tabs that read the same text still agree on the id.
+  return parsed.autosave ?? { doc: `unstamped-${raw.length}-${parsed.name ?? ""}`, at: 0 };
+}
+
+/** The autosave to load. This tab's own, unless the shared one is a later save of the same
+ *  schematic, made in another tab: the older copy would then overwrite that newer work. */
+function pickAutosave(own: string | null, shared: string | null): string | null {
+  if (!own || !shared || own === shared) return own ?? shared;
+  try {
+    const mine = JSON.parse(own), theirs = JSON.parse(shared);
+    const a = stampOf(mine, own), b = stampOf(theirs, shared);
+    const same = a.doc === b.doc || (!!mine.cloudSchematicId && mine.cloudSchematicId === theirs.cloudSchematicId);
+    return same && b.at > a.at ? shared : own;
+  } catch {
+    return own; // whichever can't be read is dealt with on loading
+  }
+}
+
+function readTabAutosave(): string | null {
+  try {
+    return sessionStorage.getItem(TAB_AUTOSAVE_KEY);
+  } catch {
+    return null; // not available here
+  }
+}
+
+function writeTabAutosave(raw: string) {
+  try {
+    sessionStorage.setItem(TAB_AUTOSAVE_KEY, raw);
+  } catch {
+    // Too big: an older copy would win over the newer shared autosave on reload, so drop it.
+    try { sessionStorage.removeItem(TAB_AUTOSAVE_KEY); } catch { /* not available here */ }
+  }
+}
+
 // Re-exported from gridConstants so existing `import { GRID_SIZE } from "./store"`
 // call sites keep working. Utility modules that the store also depends on (e.g.
 // snapUtils) must import directly from "./gridConstants" — pulling it through
@@ -7675,8 +7726,11 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       blob.cloudSchematicId = state.cloudSchematicId;
       blob.cloudSavedAt = state.cloudSavedAt ?? undefined;
     }
+    if (autosaveDoc?.seq !== state.docSeq) autosaveDoc = { seq: state.docSeq, id: uniqueId("doc") };
+    blob.autosave = { doc: autosaveDoc.id, at: Date.now() } satisfies AutosaveStamp;
+    const raw = JSON.stringify(blob);
+    writeTabAutosave(raw);
     try {
-      const raw = JSON.stringify(blob);
       localStorage.setItem(STORAGE_KEY, raw);
       autosaveWriteFailed = false;
       markAutosaveAsOurs(raw);
@@ -7698,8 +7752,12 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         return true;
       }
     }
+    const own = readTabAutosave();
+    let shared: string | null = null;
+    let raw: string | null = null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      shared = localStorage.getItem(STORAGE_KEY);
+      raw = pickAutosave(own, shared);
       if (!raw) {
         // Load default demo schematic for first-time visitors
         // Dynamically import to avoid bundling in the critical path
@@ -7905,8 +7963,10 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       // post-load side-effect, so a throw below can neither strand a loaded
       // schematic with autosave off nor mislabel it as a failed load (#176).
       hydrated = true;
+      autosaveDoc = { seq: get().docSeq, id: stampOf(parsed, raw).doc };
       autosaveWriteFailed = false;
-      markAutosaveAsOurs(raw);
+      if (raw === shared) markAutosaveAsOurs(raw); // otherwise it's still another tab's
+      writeTabAutosave(raw);
       try {
         if (data.pages?.length) syncRackCounters(data.pages);
       } catch (err) {
@@ -7920,6 +7980,14 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       // copy still on disk with this empty state. Surface the failure instead of
       // blanking silently; New / Open / Import re-arm autosave for a fresh document.
       console.error("Failed to load saved schematic from localStorage:", err);
+      if (own && raw === own && shared && shared !== own) {
+        // Only this tab's copy is bad: set it aside and open the shared one.
+        try {
+          sessionStorage.removeItem(TAB_AUTOSAVE_KEY);
+          sessionStorage.setItem(TAB_AUTOSAVE_UNREADABLE_KEY, own);
+        } catch { /* no room to keep it */ }
+        if (readTabAutosave() === null) return get().loadFromLocalStorage();
+      }
       get().addToast(
         "Couldn't open your last saved schematic. Autosave is paused so your saved copy isn't overwritten — starting a new schematic, opening a file, or importing one resumes it.",
         "error",
