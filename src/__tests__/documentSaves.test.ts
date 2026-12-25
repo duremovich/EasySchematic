@@ -490,6 +490,19 @@ describe("saving to an existing cloud schematic", () => {
     expect(toasts()).toHaveLength(1);
   });
 
+  it("says pictures are the reason when they make a schematic too big for the cloud (#186)", async () => {
+    api.updateSchematicInCloud.mockRejectedValue(new Error("Schematic too large (max 10 MB)"));
+    useSchematicStore.setState({ cloudSchematicId: "c1", schematicName: "Show" });
+    await saves.saveToCloud();
+    expect(toasts()).toEqual(['Couldn\'t save "Show" to the cloud. Schematic too large (max 10 MB)']);
+
+    useSchematicStore.setState({ toasts: [] });
+    const src = `data:image/png;base64,${"A".repeat(2 * 1024 * 1024)}`;
+    useSchematicStore.getState().addImage({ src, width: 100, height: 100 }, { x: 0, y: 0 });
+    await saves.saveToCloud();
+    expect(toasts().at(-1)).toMatch(/It is 2\.\d MB and the limit is 10 MB\. Its pictures take up 2\.0 MB\. Remove a picture, or save to a file instead\.$/);
+  });
+
   it("reports a failure without blocking the next save", async () => {
     useSchematicStore.setState({ cloudSchematicId: "c1", schematicName: "Show" });
     api.updateSchematicInCloud.mockRejectedValueOnce(new Error("Server down")).mockResolvedValue({ updated_at: "later" });

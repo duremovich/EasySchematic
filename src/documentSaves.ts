@@ -2,6 +2,7 @@ import { createSaveQueue } from "./saveQueue";
 import { canvasImagesLoaded, canvasImagesLoading } from "./canvasImages";
 import { useSchematicStore } from "./store";
 import { checkSession, saveSchematicToCloud, updateSchematicInCloud } from "./templateApi";
+import type { SchematicFile } from "./types";
 
 /** How long a save may run before we tell the user, and how long Open waits for one. */
 const STILL_SAVING_MS = 10_000;
@@ -20,6 +21,17 @@ function clearNotice(message: string) {
 }
 
 const reasonOf = (error: unknown) => (error instanceof Error ? ` ${error.message}` : "");
+
+const inMB = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** Why the cloud refused a save. When it was too big because of pictures (#186), says so. */
+function cloudReasonOf(error: unknown, json: string): string {
+  if (!(error instanceof Error && error.message.startsWith("Schematic too large"))) return reasonOf(error);
+  const { nodes } = JSON.parse(json) as SchematicFile;
+  const pictures = nodes.reduce((sum, n) => sum + (n.type === "image" ? (n.data.src?.length ?? 0) : 0), 0);
+  if (pictures === 0) return reasonOf(error);
+  return ` It is ${inMB(new Blob([json]).size)} and the limit is 10 MB. Its pictures take up ${inMB(pictures)}. Remove a picture, or save to a file instead.`;
+}
 
 /** The last save that failed and left the schematic on screen with nowhere it is saved. */
 let lastFailure: { savingTo: string } | null = null;
@@ -175,7 +187,7 @@ export async function saveToCloud(): Promise<"saved" | "superseded" | "failed" |
       showNotice(`"${schematicName}" wasn't saved to the cloud, because we couldn't confirm you're signed in.`, "error");
       return "signed-out";
     }
-    store.addToast(`Couldn't save "${schematicName}" to the cloud.${reasonOf(outcome.error)}`, "error");
+    store.addToast(`Couldn't save "${schematicName}" to the cloud.${cloudReasonOf(outcome.error, json)}`, "error", 10_000);
     return "failed";
   }
   // Another schematic may have been opened meanwhile; this result isn't about that one.
