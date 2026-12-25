@@ -14,6 +14,8 @@ interface ConfirmDialogProps {
   initialFocus?: "confirm" | "cancel";
   onConfirm: () => void;
   onCancel: () => void;
+  /** Escape, the X and a click outside. Same as `onCancel` unless that button does something. */
+  onDismiss?: () => void;
 }
 
 export default function ConfirmDialog({
@@ -24,6 +26,7 @@ export default function ConfirmDialog({
   initialFocus = "confirm",
   onConfirm,
   onCancel,
+  onDismiss = onCancel,
 }: ConfirmDialogProps) {
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -47,11 +50,11 @@ export default function ConfirmDialog({
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      onCancel();
+      onDismiss();
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [onCancel]);
+  }, [onDismiss]);
 
   return (
     // data-editor-layer: marks a dialog stacked over the device editor, so the editor's
@@ -59,7 +62,7 @@ export default function ConfirmDialog({
     <div
       data-editor-layer
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
-      onClick={onCancel}
+      onClick={onDismiss}
     >
       <div
         className="bg-white border border-[var(--color-border)] rounded-lg shadow-2xl w-[420px] flex flex-col"
@@ -68,7 +71,7 @@ export default function ConfirmDialog({
         <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--color-border)]">
           <span className="text-sm font-semibold text-[var(--color-text-heading)]">{title}</span>
           <button
-            onClick={onCancel}
+            onClick={onDismiss}
             className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] text-lg leading-none cursor-pointer"
           >
             &times;

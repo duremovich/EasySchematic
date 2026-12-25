@@ -5,6 +5,8 @@ import { parseJsonImport } from "../import/parseJson";
 import { parseCsvImport } from "../import/parseCsv";
 import type { ParsedTemplate } from "../import/types";
 import { createSubmission } from "../templateApi";
+import { importSummary, replacePrompt, type TemplateImportCounts } from "../templateMerge";
+import ConfirmDialog from "./ConfirmDialog";
 
 type Tab = "json" | "csv";
 
@@ -42,6 +44,7 @@ const SAMPLE_CSV = `model_number,manufacturer,label,device_type,height_mm,width_
 
 export default function ImportDevicesDialog({ open, onClose }: Props) {
   const importCustomTemplates = useSchematicStore((s) => s.importCustomTemplates);
+  const previewTemplateImport = useSchematicStore((s) => s.previewTemplateImport);
   const addToast = useSchematicStore((s) => s.addToast);
 
   const [tab, setTab] = useState<Tab>("json");
@@ -49,6 +52,8 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
   const [submitterNote, setSubmitterNote] = useState("");
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
+  /** Waiting for "replace or keep mine?": what the import would do, and how to go on. */
+  const [asking, setAsking] = useState<{ counts: TemplateImportCounts; run: (replace: boolean) => void } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const result = useMemo(() => {
@@ -62,6 +67,7 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
     setText("");
     setSkipped(new Set());
     setSubmitterNote("");
+    setAsking(null);
     onClose();
   };
 
@@ -85,17 +91,25 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
     (pt) => !skipped.has(pt.template.id ?? pt.template.label) && pt.validation.ok,
   );
 
-  const handleAddToLibrary = () => {
+  /** Run the import, asking first if it would meet different versions of the user's devices. */
+  const askThen = (run: (replace: boolean) => void) => {
     if (selectedTemplates.length === 0) return;
-    importCustomTemplates(selectedTemplates.map((pt) => pt.template));
-    addToast(`Added ${selectedTemplates.length} template${selectedTemplates.length === 1 ? "" : "s"} to your library`, "success");
+    const counts = previewTemplateImport(selectedTemplates.map((pt) => pt.template));
+    if (counts.changed > 0) setAsking({ counts, run });
+    else run(false);
+  };
+
+  const addToLibrary = (replace: boolean) =>
+    importSummary(importCustomTemplates(selectedTemplates.map((pt) => pt.template), undefined, replace), replace);
+
+  const handleAddToLibrary = (replace: boolean) => {
+    addToast(addToLibrary(replace), "success");
     close();
   };
 
-  const handleAddAndSubmit = async () => {
-    if (selectedTemplates.length === 0) return;
+  const handleAddAndSubmit = async (replace: boolean) => {
     setSubmitting(true);
-    importCustomTemplates(selectedTemplates.map((pt) => pt.template));
+    const librarySummary = addToLibrary(replace);
 
     let submitted = 0;
     const failures: { label: string; reason: string }[] = [];
@@ -124,11 +138,11 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
         .map(([reason, n]) => `${n}× ${reason}`)
         .join(" · ");
       addToast(
-        `Added ${selectedTemplates.length} to library. Submitted ${submitted}, ${failures.length} failed: ${summary}`,
+        `${librarySummary}. Submitted ${submitted}, ${failures.length} failed: ${summary}`,
         "error",
       );
     } else {
-      addToast(`Added ${selectedTemplates.length} to library and submitted to community`, "success");
+      addToast(`${librarySummary}. Submitted ${submitted} to community`, "success");
     }
     close();
   };
@@ -284,7 +298,7 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
             Cancel
           </button>
           <button
-            onClick={handleAddAndSubmit}
+            onClick={() => askThen(handleAddAndSubmit)}
             disabled={selectedTemplates.length === 0 || submitting}
             className="px-3 py-1.5 rounded border border-blue-300 bg-white text-xs text-blue-700 hover:bg-blue-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             title="Adds to your library AND submits to the community library for review"
@@ -292,7 +306,7 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
             {submitting ? "Submitting…" : `Add & Submit (${selectedTemplates.length})`}
           </button>
           <button
-            onClick={handleAddToLibrary}
+            onClick={() => askThen(handleAddToLibrary)}
             disabled={selectedTemplates.length === 0 || submitting}
             className="px-4 py-1.5 rounded bg-blue-500 text-white text-xs hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
@@ -300,6 +314,19 @@ export default function ImportDevicesDialog({ open, onClose }: Props) {
           </button>
         </div>
       </div>
+      {asking && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <ConfirmDialog
+            {...replacePrompt(asking.counts)}
+            confirmLabel="Replace"
+            cancelLabel="Keep mine"
+            initialFocus="cancel"
+            onConfirm={() => { setAsking(null); asking.run(true); }}
+            onCancel={() => { setAsking(null); asking.run(false); }}
+            onDismiss={() => setAsking(null)}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { mergeTemplates, templateKey, type TemplateImportCounts } from "./templateMerge";
 import { create } from "zustand";
 import {
   applyNodeChanges,
@@ -1076,8 +1077,16 @@ interface SchematicState {
 
   // Template import/export (#12/#26)
   exportCustomTemplates: () => DeviceTemplate[];
-  /** Additive. `customTypes`: the archive's user types (a device archive carries the library). */
-  importCustomTemplates: (templates: DeviceTemplate[], customTypes?: CustomTypeDefs) => void;
+  /** Add templates to the user's library. Ones already in it (same id) are left alone, or
+   *  replaced by the incoming version when `replaceExisting` is set. `customTypes`: the
+   *  archive's user types (a device archive carries the library). */
+  importCustomTemplates: (
+    templates: DeviceTemplate[],
+    customTypes?: CustomTypeDefs,
+    replaceExisting?: boolean,
+  ) => TemplateImportCounts;
+  /** What importing these would do to the library as it is now, without doing it. */
+  previewTemplateImport: (templates: DeviceTemplate[]) => TemplateImportCounts;
 
   // Cloud storage
   cloudSchematicId: string | null;
@@ -2708,11 +2717,6 @@ function removeOrphanedEdges(nodes: SchematicNode[], edges: ConnectionEdge[]): C
     if (tgtNode.type === "device" && !getPortFromHandle(nodes, e.target, e.targetHandle ?? null)) return false;
     return true;
   });
-}
-
-/** Unique key for custom template management (order, groups, deletion). */
-function templateKey(t: DeviceTemplate): string {
-  return t.id ?? t.deviceType;
 }
 
 function loadCustomTemplates(): DeviceTemplate[] {
@@ -6816,19 +6820,21 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     return structuredClone(get().customTemplates);
   },
 
-  importCustomTemplates: (templates, customTypes) => {
+  previewTemplateImport: (templates) =>
+    mergeTemplates(withStoredCustomTemplates(get().customTemplates), templates, false).counts,
+
+  importCustomTemplates: (templates, customTypes, replaceExisting = false) => {
     // An archive's own types join the library first, so its templates render right away.
     if (customTypes) importUserTypes(customTypes);
     const existing = withStoredCustomTemplates(get().customTemplates);
-    const existingKeys = new Set(existing.map((t) => templateKey(t)));
-    const newTemplates = templates.filter((t) => !existingKeys.has(templateKey(t)));
-    if (newTemplates.length > 0) {
-      const merged = [...existing, ...newTemplates];
-      const order = [...withStoredCustomTemplateOrder(get().customTemplateOrder), ...newTemplates.map((t) => templateKey(t))];
+    const { merged, added, counts } = mergeTemplates(existing, templates, replaceExisting);
+    if (added.length > 0 || (replaceExisting && counts.changed > 0)) {
+      const order = [...withStoredCustomTemplateOrder(get().customTemplateOrder), ...added.map((t) => templateKey(t))];
       set({ customTemplates: merged, customTemplateOrder: order });
       saveCustomTemplates(merged);
       saveCustomTemplateMeta({ groups: get().customTemplateGroups, order, groupAssignments: get().customTemplateGroupAssignments });
     }
+    return counts;
   },
 
   setCloudSchematicId: (id) => { set({ cloudSchematicId: id }); get().saveToLocalStorage(); },

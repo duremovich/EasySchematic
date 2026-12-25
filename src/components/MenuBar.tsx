@@ -7,6 +7,8 @@ import { exportPdf } from "../pdfExport";
 import { runPicker } from "../filePicker";
 import { prepareOpen, saveToCloud, saveToFile } from "../documentSaves";
 import { exportTemplatesToFile, readTemplateArchive } from "../templateExport";
+import { importSummary, replacePrompt, type TemplateImportCounts } from "../templateMerge";
+import ConfirmDialog from "./ConfirmDialog";
 import { userTypeLibrary } from "../userTypes";
 import { isEmptyTypeDefs } from "../customTypes/model";
 import { loadSchematicTemplate } from "../templateApi";
@@ -139,6 +141,8 @@ export default function MenuBar() {
   const reactFlowInstance = useReactFlow();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const archiveInputRef = useRef<HTMLInputElement>(null);
+  /** An archive waiting for "replace or keep mine?". */
+  const [archiveToImport, setArchiveToImport] = useState<(Awaited<ReturnType<typeof readTemplateArchive>> & { counts: TemplateImportCounts }) | null>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
 
   const { isDark, toggle: toggleTheme } = useTheme();
@@ -409,21 +413,35 @@ export default function MenuBar() {
     archiveInputRef.current?.click();
   }, []);
 
+  const importArchive = useCallback(
+    ({ templates, customTypes }: Awaited<ReturnType<typeof readTemplateArchive>>, replace: boolean) => {
+      const store = useSchematicStore.getState();
+      const counts = store.importCustomTemplates(templates, customTypes, replace);
+      const typeCount = (customTypes.signals?.length ?? 0) + (customTypes.connectors?.length ?? 0) + (customTypes.deviceTypes?.length ?? 0);
+      const summary = [
+        (templates.length > 0 || typeCount === 0) && importSummary(counts, replace),
+        typeCount > 0 && `Imported ${typeCount} custom type${typeCount === 1 ? "" : "s"}`,
+      ].filter(Boolean).join(". ");
+      store.addToast(summary, "success");
+    },
+    [],
+  );
+
   const handleImportArchive = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        const { templates, customTypes } = await readTemplateArchive(file);
-        useSchematicStore.getState().importCustomTemplates(templates, customTypes);
-        const typeCount = (customTypes.signals?.length ?? 0) + (customTypes.connectors?.length ?? 0) + (customTypes.deviceTypes?.length ?? 0);
-        alert(`Imported ${templates.length} device template${templates.length === 1 ? "" : "s"}${typeCount ? ` and ${typeCount} custom type${typeCount === 1 ? "" : "s"}` : ""}.`);
+        const archive = await readTemplateArchive(file);
+        const counts = useSchematicStore.getState().previewTemplateImport(archive.templates);
+        if (counts.changed > 0) setArchiveToImport({ ...archive, counts });
+        else importArchive(archive, false);
       } catch (err) {
         alert(err instanceof Error ? err.message : "Invalid device archive file.");
       }
       e.target.value = "";
     },
-    [],
+    [importArchive],
   );
 
   const handleCloudSave = useCallback(async () => {
@@ -1069,6 +1087,17 @@ export default function MenuBar() {
       )}
       {showSchematicBrowser && (
         <SchematicBrowser onClose={() => setShowSchematicBrowser(false)} />
+      )}
+      {archiveToImport && (
+        <ConfirmDialog
+          {...replacePrompt(archiveToImport.counts)}
+          confirmLabel="Replace"
+          cancelLabel="Keep mine"
+          initialFocus="cancel"
+          onConfirm={() => { setArchiveToImport(null); importArchive(archiveToImport, true); }}
+          onCancel={() => { setArchiveToImport(null); importArchive(archiveToImport, false); }}
+          onDismiss={() => setArchiveToImport(null)}
+        />
       )}
       <LoginDialog open={showCloudLogin} onClose={() => setShowCloudLogin(false)} />
     </div>

@@ -97,6 +97,12 @@ export default function ImportExportPage() {
         </li>
       </ul>
       <p>
+        If the file has a different version of a device that is already in your library, you choose between{" "}
+        <strong>Replace</strong>, which overwrites yours, and <strong>Keep mine</strong>. New devices are added with
+        either choice, closing the question imports nothing, and devices already placed in schematics don{"'"}t change. So you can edit an archive and import it again
+        to update your library.
+      </p>
+      <p>
         This is separate from schematic <strong>Save / Open</strong>, which handles full schematics
         (devices, connections, rooms, and all configuration).
       </p>
