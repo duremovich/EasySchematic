@@ -48,14 +48,6 @@ export interface PenaltyZone {
   weight?: number;
 }
 
-interface GridNode {
-  xi: number;
-  yi: number;
-  g: number;
-  f: number;
-  dir: number; // 0=right,1=down,2=left,3=up
-}
-
 // ---------- Constants ----------
 
 /**
@@ -136,7 +128,7 @@ export function routingOpsUsed(): number {
 const CORNER_RADIUS = 8;
 export const ARC_R = 6;
 export const GAP_HALF = 3;
-const PENALTY_BUCKET = 10; // Grid-cell bucket size for penalty zone spatial index
+const PENALTY_BUCKET = 10; // Penalty zones count within blocks of this many grid cells
 
 // ---------- Obstacles ----------
 
@@ -305,51 +297,87 @@ export function buildGlobalGrid(
 const DX = [1, 0, -1, 0];
 const DY = [0, 1, 0, -1];
 
-/** Min-heap for A* open set */
-class MinHeap {
-  private data: GridNode[] = [];
+/** Min-heap for the A* open set, in flat arrays that are kept between searches. Ties on `f` leave
+ *  in the order the sift steps below give, and drawn routes depend on that order. */
+class OpenSet {
+  private f = new Float64Array(4096);
+  private g = new Float64Array(4096);
+  private key = new Int32Array(4096);
+  length = 0;
+  /** The entry the last pop() took out. */
+  poppedKey = -1;
+  poppedG = 0;
 
-  get length() {
-    return this.data.length;
+  clear() {
+    this.length = 0;
   }
 
-  push(node: GridNode) {
-    this.data.push(node);
-    this._bubbleUp(this.data.length - 1);
-  }
-
-  pop(): GridNode | undefined {
-    const top = this.data[0];
-    const last = this.data.pop();
-    if (this.data.length > 0 && last !== undefined) {
-      this.data[0] = last;
-      this._sinkDown(0);
-    }
-    return top;
-  }
-
-  private _bubbleUp(i: number) {
+  push(key: number, g: number, f: number) {
+    if (this.length === this.f.length) this._grow();
+    const { f: fs, g: gs, key: ks } = this;
+    let i = this.length++;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (this.data[i].f >= this.data[parent].f) break;
-      [this.data[i], this.data[parent]] = [this.data[parent], this.data[i]];
+      if (f >= fs[parent]) break;
+      fs[i] = fs[parent]; gs[i] = gs[parent]; ks[i] = ks[parent];
       i = parent;
     }
+    fs[i] = f; gs[i] = g; ks[i] = key;
   }
 
-  private _sinkDown(i: number) {
-    const n = this.data.length;
+  pop() {
+    const { f: fs, g: gs, key: ks } = this;
+    this.poppedKey = ks[0];
+    this.poppedG = gs[0];
+    const n = --this.length;
+    if (n === 0) return;
+    const f = fs[n], g = gs[n], key = ks[n];
+    let i = 0;
     while (true) {
       let smallest = i;
+      let least = f;
       const left = 2 * i + 1;
-      const right = 2 * i + 2;
-      if (left < n && this.data[left].f < this.data[smallest].f) smallest = left;
-      if (right < n && this.data[right].f < this.data[smallest].f) smallest = right;
+      const right = left + 1;
+      if (left < n && fs[left] < least) { smallest = left; least = fs[left]; }
+      if (right < n && fs[right] < least) smallest = right;
       if (smallest === i) break;
-      [this.data[i], this.data[smallest]] = [this.data[smallest], this.data[i]];
+      fs[i] = fs[smallest]; gs[i] = gs[smallest]; ks[i] = ks[smallest];
       i = smallest;
     }
+    fs[i] = f; gs[i] = g; ks[i] = key;
   }
+
+  private _grow() {
+    const size = this.f.length * 2;
+    const f = new Float64Array(size); f.set(this.f); this.f = f;
+    const g = new Float64Array(size); g.set(this.g); this.g = g;
+    const key = new Int32Array(size); key.set(this.key); this.key = key;
+  }
+}
+
+const open = new OpenSet();
+
+// Per-state search arrays, kept between searches. A state's entry counts only while its stamp is
+// the current search's, so nothing has to be cleared.
+let searchId = 0;
+let bestG = new Float64Array(0);
+let parentKey = new Int32Array(0);
+let seenIn = new Uint32Array(0);
+let closedIn = new Uint32Array(0);
+
+function beginSearch(stateCount: number): number {
+  if (bestG.length < stateCount) {
+    bestG = new Float64Array(stateCount);
+    parentKey = new Int32Array(stateCount);
+    seenIn = new Uint32Array(stateCount);
+    closedIn = new Uint32Array(stateCount);
+    searchId = 0;
+  } else if (searchId === 0xffffffff) {
+    seenIn.fill(0);
+    closedIn.fill(0);
+    searchId = 0;
+  }
+  return ++searchId;
 }
 
 /** A* pathfinding on an integer grid. All coordinates are grid cell indices. */
@@ -369,9 +397,6 @@ export function astarOrthogonal(
 
   // Cache routing params into locals — avoids Proxy trap overhead in hot loop
   const TURN_PENALTY = ROUTING_PARAMS.TURN_PENALTY;
-  const SEPARATION_PX = ROUTING_PARAMS.SEPARATION_PX;
-  const OVERLAP_PENALTY = ROUTING_PARAMS.OVERLAP_PENALTY;
-  const CROSSING_PENALTY = ROUTING_PARAMS.CROSSING_PENALTY;
   const NESTING_BIAS = ROUTING_PARAMS.NESTING_BIAS;
 
   // Convert grid-absolute coords to grid-local indices
@@ -384,45 +409,21 @@ export function astarOrthogonal(
   if (eci < 0 || eci >= cols || eri < 0 || eri >= rows) return null;
   if (blocked[sci * rows + sri] || blocked[eci * rows + eri]) return null;
 
-  // Penalty zone spatial index (grid coordinates) — reuse pre-built index or build locally
-  let penaltyGrid: Map<number, PenaltyZone[]> | null = null;
+  // What the penalty zones add to a step into each cell, per direction
+  let field: StepCosts | null = null;
   if (penaltySpatialIndex) {
-    penaltyGrid = penaltySpatialIndex.grid.size > 0 ? penaltySpatialIndex.grid : null;
+    if (penaltySpatialIndex.zones.length > 0) field = indexedStepCosts(penaltySpatialIndex, grid);
   } else if (penalties && penalties.length > 0) {
-    penaltyGrid = new Map();
-    for (const pz of penalties) {
-      let minC: number, maxC: number, minR: number, maxR: number;
-      if (pz.axis === "v") {
-        minC = pz.coordinate - SEPARATION_PX; maxC = pz.coordinate + SEPARATION_PX;
-        minR = pz.rangeMin; maxR = pz.rangeMax;
-      } else {
-        minC = pz.rangeMin; maxC = pz.rangeMax;
-        minR = pz.coordinate - SEPARATION_PX; maxR = pz.coordinate + SEPARATION_PX;
-      }
-      const bcMin = Math.floor(minC / PENALTY_BUCKET);
-      const bcMax = Math.floor(maxC / PENALTY_BUCKET);
-      const brMin = Math.floor(minR / PENALTY_BUCKET);
-      const brMax = Math.floor(maxR / PENALTY_BUCKET);
-      for (let bc = bcMin; bc <= bcMax; bc++) {
-        for (let br = brMin; br <= brMax; br++) {
-          const key = bc * 100003 + br;
-          let bucket = penaltyGrid.get(key);
-          if (!bucket) { bucket = []; penaltyGrid.set(key, bucket); }
-          bucket.push(pz);
-        }
-      }
-    }
+    field = localStepCosts(penalties, grid);
   }
+  const stepCost = field?.cost;
+  const fieldRows = field?.rows ?? 0;
+  const fieldBase = field ? (originX - field.originX) * fieldRows + (originY - field.originY) : 0;
 
   const NUM_DIRS = 4;
   const stateCount = cols * rows * NUM_DIRS;
 
-  // Per-call typed arrays — small for per-edge grids, good cache locality
-  const closedArr = new Uint8Array(stateCount);
-  const bestGArr = new Float64Array(stateCount);
-  bestGArr.fill(Infinity);
-  // Flat parent array — path reconstruction without keeping GridNode objects alive
-  const parentKey = new Int32Array(stateCount);
+  const search = beginSearch(stateCount);
 
   const heuristic = (ci: number, ri: number, dir: number) => {
     const dc = Math.abs(ci - eci);
@@ -435,34 +436,41 @@ export function astarOrthogonal(
     return h;
   };
 
-  const open = new MinHeap();
+  open.clear();
 
   if (freeStartDir) {
     const UTURN_COST = TURN_PENALTY * 10;
     for (let d = 0; d < NUM_DIRS; d++) {
       const g = d === excludeStartDir ? UTURN_COST : 0;
       const sk = (sci * rows + sri) * NUM_DIRS + d;
-      bestGArr[sk] = g;
+      seenIn[sk] = search;
+      bestG[sk] = g;
       parentKey[sk] = -1;
-      open.push({ xi: sci, yi: sri, g, f: g + heuristic(sci, sri, d), dir: d });
+      open.push(sk, g, g + heuristic(sci, sri, d));
     }
   } else {
     const startDir = (sourceExitsRight ?? true) ? 0 : 2;
     const sk = (sci * rows + sri) * NUM_DIRS + startDir;
-    bestGArr[sk] = 0;
+    seenIn[sk] = search;
+    bestG[sk] = 0;
     parentKey[sk] = -1;
-    open.push({ xi: sci, yi: sri, g: 0, f: heuristic(sci, sri, startDir), dir: startDir });
+    open.push(sk, 0, heuristic(sci, sri, startDir));
   }
 
   while (open.length > 0) {
-    const current = open.pop()!;
+    open.pop();
     // Deterministic work budget: count every expansion; bail (→ caller falls back) once over cap.
     if (++_astarOps >= _astarOpsCap) return null;
-    const ck = (current.xi * rows + current.yi) * NUM_DIRS + current.dir;
+    const ck = open.poppedKey;
+    const cg = open.poppedG;
+    const dir = ck % NUM_DIRS;
+    const cell = (ck - dir) / NUM_DIRS;
+    const yi = cell % rows;
+    const xi = (cell - yi) / rows;
 
-    if (current.xi === eci && current.yi === eri) {
-      const dirOk = (freeEndDir || current.dir === 0 || current.dir === 2)
-        && current.dir !== excludeEndDir;
+    if (xi === eci && yi === eri) {
+      const dirOk = (freeEndDir || dir === 0 || dir === 2)
+        && dir !== excludeEndDir;
       if (dirOk) {
         // Reconstruct path from flat parentKey array
         const path: { gx: number; gy: number }[] = [];
@@ -476,28 +484,28 @@ export function astarOrthogonal(
           key = parentKey[key];
         }
         path.reverse();
-        return { path, arrivalDir: current.dir };
+        return { path, arrivalDir: dir };
       }
     }
 
-    if (closedArr[ck]) continue;
-    closedArr[ck] = 1;
+    if (closedIn[ck] === search) continue;
+    closedIn[ck] = search;
 
     for (let d = 0; d < 4; d++) {
-      const nci = current.xi + DX[d];
-      const nri = current.yi + DY[d];
+      const nci = xi + DX[d];
+      const nri = yi + DY[d];
       if (nci < 0 || nci >= cols || nri < 0 || nri >= rows) continue;
       if (blocked[nci * rows + nri]) continue;
 
       const nk = (nci * rows + nri) * NUM_DIRS + d;
-      if (closedArr[nk]) continue;
+      if (closedIn[nk] === search) continue;
 
       // Distance is always 1 (one grid cell step)
-      let g = current.g + 1;
+      let g = cg + 1;
 
       // Turn penalty with nesting bias
-      if (d !== current.dir && current.dir >= 0) {
-        const isUturn = d === ((current.dir + 2) % 4);
+      if (d !== dir) {
+        const isUturn = d === ((dir + 2) % 4);
         let turnCost = isUturn ? TURN_PENALTY * 5 : TURN_PENALTY;
         const hSpan = Math.abs(eci - sci);
         if (hSpan > 0 && NESTING_BIAS > 0) {
@@ -508,118 +516,127 @@ export function astarOrthogonal(
         g += turnCost;
       }
 
-      // Overlap penalty (grid coordinates)
-      if (penaltyGrid) {
-        const ngx = nci + originX;
-        const ngy = nri + originY;
-        const cgx = current.xi + originX;
-        const cgy = current.yi + originY;
-        const bc = Math.floor(ngx / PENALTY_BUCKET);
-        const br = Math.floor(ngy / PENALTY_BUCKET);
-        const bucket = penaltyGrid.get(bc * 100003 + br);
-        if (bucket) {
-          for (const pz of bucket) {
-            if (pz.axis === "v" && (d === 1 || d === 3)) {
-              const dist = Math.abs(ngx - pz.coordinate);
-              if (dist < SEPARATION_PX) {
-                const segMin = Math.min(cgy, ngy);
-                const segMax = Math.max(cgy, ngy);
-                if (segMax > pz.rangeMin && segMin < pz.rangeMax) {
-                  const closeness = 1 - dist / SEPARATION_PX;
-                  g += OVERLAP_PENALTY * closeness * closeness * (pz.weight ?? 1);
-                }
-              }
-            } else if (pz.axis === "h" && (d === 0 || d === 2)) {
-              const dist = Math.abs(ngy - pz.coordinate);
-              if (dist < SEPARATION_PX) {
-                const segMin = Math.min(cgx, ngx);
-                const segMax = Math.max(cgx, ngx);
-                if (segMax > pz.rangeMin && segMin < pz.rangeMax) {
-                  const closeness = 1 - dist / SEPARATION_PX;
-                  g += OVERLAP_PENALTY * closeness * closeness * (pz.weight ?? 1);
-                }
-              }
-            }
+      if (stepCost) g += stepCost[(fieldBase + nci * fieldRows + nri) * NUM_DIRS + d];
 
-            if (CROSSING_PENALTY > 0) {
-              if (pz.axis === "v" && (d === 0 || d === 2)) {
-                const minX = Math.min(cgx, ngx);
-                const maxX = Math.max(cgx, ngx);
-                if (pz.coordinate >= minX && pz.coordinate <= maxX) {
-                  if (ngy >= pz.rangeMin && ngy <= pz.rangeMax) {
-                    g += CROSSING_PENALTY;
-                  }
-                }
-              } else if (pz.axis === "h" && (d === 1 || d === 3)) {
-                const minY = Math.min(cgy, ngy);
-                const maxY = Math.max(cgy, ngy);
-                if (pz.coordinate >= minY && pz.coordinate <= maxY) {
-                  if (ngx >= pz.rangeMin && ngx <= pz.rangeMax) {
-                    g += CROSSING_PENALTY;
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      if (g >= bestGArr[nk]) continue;
-      bestGArr[nk] = g;
+      if (seenIn[nk] === search && g >= bestG[nk]) continue;
+      seenIn[nk] = search;
+      bestG[nk] = g;
       parentKey[nk] = ck;
 
-      open.push({
-        xi: nci, yi: nri, g, f: g + heuristic(nci, nri, d), dir: d,
-      });
+      open.push(nk, g, g + heuristic(nci, nri, d));
     }
   }
 
   return null;
 }
 
-// ---------- Penalty spatial index ----------
+// ---------- Penalty step costs ----------
 
-/** Reusable spatial index for penalty zones, grown incrementally as edges are routed. */
+/** What the penalty zones add to a step into each cell: `cost[(col * rows + row) * 4 + direction]`. */
+interface StepCosts {
+  originX: number;
+  originY: number;
+  cols: number;
+  rows: number;
+  cost: Float64Array;
+}
+
+/** The penalty zones routed so far, with their step costs filled in as zones are added. */
 export interface PenaltySpatialIndex {
-  grid: Map<number, PenaltyZone[]>;
-  indexedCount: number;
+  zones: PenaltyZone[];
+  costs: StepCosts | null;
+  /** How many of `zones` are in `costs`. */
+  counted: number;
 }
 
-/** Create a new empty penalty spatial index. */
+/** Create a new empty penalty index. */
 export function createPenaltySpatialIndex(): PenaltySpatialIndex {
-  return { grid: new Map(), indexedCount: 0 };
+  return { zones: [], costs: null, counted: 0 };
 }
 
-/** Grow the spatial index to cover any newly appended penalty zones. */
+/** Grow the index to cover any newly appended penalty zones. */
 export function growPenaltyIndex(
   index: PenaltySpatialIndex,
   allZones: PenaltyZone[],
 ): void {
+  for (let i = index.zones.length; i < allZones.length; i++) index.zones.push(allZones[i]);
+}
+
+/** Room around the first grid asked for, so slightly larger ones don't start the costs again. */
+const FIELD_MARGIN = 16;
+
+function indexedStepCosts(index: PenaltySpatialIndex, grid: IntGrid): StepCosts {
+  let c = index.costs;
+  if (!c || grid.originX < c.originX || grid.originY < c.originY
+    || grid.originX + grid.cols > c.originX + c.cols || grid.originY + grid.rows > c.originY + c.rows) {
+    const originX = Math.min(grid.originX - FIELD_MARGIN, c?.originX ?? Infinity);
+    const originY = Math.min(grid.originY - FIELD_MARGIN, c?.originY ?? Infinity);
+    const cols = Math.max(grid.originX + grid.cols + FIELD_MARGIN, c ? c.originX + c.cols : -Infinity) - originX;
+    const rows = Math.max(grid.originY + grid.rows + FIELD_MARGIN, c ? c.originY + c.rows : -Infinity) - originY;
+    c = { originX, originY, cols, rows, cost: new Float64Array(cols * rows * 4) };
+    index.costs = c;
+    index.counted = 0;
+  }
+  addStepCosts(c, index.zones, index.counted);
+  index.counted = index.zones.length;
+  return c;
+}
+
+let localCost = new Float64Array(0);
+
+/** Step costs for one search with its own zones. Valid until the next call. */
+function localStepCosts(zones: PenaltyZone[], grid: IntGrid): StepCosts {
+  const { originX, originY, cols, rows } = grid;
+  const size = cols * rows * 4;
+  if (localCost.length < size) localCost = new Float64Array(size);
+  else localCost.fill(0, 0, size);
+  const c = { originX, originY, cols, rows, cost: localCost };
+  addStepCosts(c, zones, 0);
+  return c;
+}
+
+/** Add zones[from…] to the step costs. A step running along a zone's line pays for the overlap; a
+ *  step that touches the line crosswise pays for the crossing. */
+function addStepCosts(c: StepCosts, zones: PenaltyZone[], from: number): void {
   const sep = ROUTING_PARAMS.SEPARATION_PX;
-  for (let i = index.indexedCount; i < allZones.length; i++) {
-    const pz = allZones[i];
-    let minC: number, maxC: number, minR: number, maxR: number;
-    if (pz.axis === "v") {
-      minC = pz.coordinate - sep; maxC = pz.coordinate + sep;
-      minR = pz.rangeMin; maxR = pz.rangeMax;
-    } else {
-      minC = pz.rangeMin; maxC = pz.rangeMax;
-      minR = pz.coordinate - sep; maxR = pz.coordinate + sep;
-    }
-    const bcMin = Math.floor(minC / PENALTY_BUCKET);
-    const bcMax = Math.floor(maxC / PENALTY_BUCKET);
-    const brMin = Math.floor(minR / PENALTY_BUCKET);
-    const brMax = Math.floor(maxR / PENALTY_BUCKET);
-    for (let bc = bcMin; bc <= bcMax; bc++) {
-      for (let br = brMin; br <= brMax; br++) {
-        const key = bc * 100003 + br;
-        let bucket = index.grid.get(key);
-        if (!bucket) { bucket = []; index.grid.set(key, bucket); }
-        bucket.push(pz);
+  const overlapPenalty = ROUTING_PARAMS.OVERLAP_PENALTY;
+  const crossingPenalty = Math.max(0, ROUTING_PARAMS.CROSSING_PENALTY);
+  const reach = Math.max(1, sep);
+  const bucket = (v: number) => Math.floor(v / PENALTY_BUCKET);
+  for (let i = from; i < zones.length; i++) {
+    const { axis, coordinate, rangeMin, rangeMax, weight } = zones[i];
+    const vertical = axis === "v";
+    // Along the zone's line: 1/3 (down/up) for a vertical zone, 0/2 (right/left) for a horizontal one.
+    const forward = vertical ? 1 : 0;
+    const across = 1 - forward;
+    const acrossOrigin = vertical ? c.originX : c.originY;
+    const acrossSize = vertical ? c.cols : c.rows;
+    const alongOrigin = vertical ? c.originY : c.originX;
+    const alongSize = vertical ? c.rows : c.cols;
+    // A zone only counts within the blocks of PENALTY_BUCKET cells it reaches into.
+    const aMin = Math.max(acrossOrigin, Math.ceil(coordinate - reach), bucket(coordinate - sep) * PENALTY_BUCKET);
+    const aMax = Math.min(acrossOrigin + acrossSize - 1, Math.floor(coordinate + reach), bucket(coordinate + sep) * PENALTY_BUCKET + PENALTY_BUCKET - 1);
+    const lMin = Math.max(alongOrigin, Math.floor(rangeMin) - 1, bucket(rangeMin) * PENALTY_BUCKET);
+    const lMax = Math.min(alongOrigin + alongSize - 1, Math.ceil(rangeMax) + 1, bucket(rangeMax) * PENALTY_BUCKET + PENALTY_BUCKET - 1);
+    for (let a = aMin; a <= aMax; a++) {
+      const dist = Math.abs(a - coordinate);
+      const closeness = 1 - dist / sep;
+      const overlap = dist < sep ? overlapPenalty * closeness * closeness * (weight ?? 1) : 0;
+      const crossForward = coordinate >= a - 1 && coordinate <= a ? crossingPenalty : 0;
+      const crossBack = coordinate >= a && coordinate <= a + 1 ? crossingPenalty : 0;
+      for (let l = lMin; l <= lMax; l++) {
+        const cell = (vertical
+          ? (a - c.originX) * c.rows + (l - c.originY)
+          : (l - c.originX) * c.rows + (a - c.originY)) * 4;
+        if (l > rangeMin && l - 1 < rangeMax) c.cost[cell + forward] += overlap;
+        if (l + 1 > rangeMin && l < rangeMax) c.cost[cell + forward + 2] += overlap;
+        if (l >= rangeMin && l <= rangeMax) {
+          c.cost[cell + across] += crossForward;
+          c.cost[cell + across + 2] += crossBack;
+        }
       }
     }
   }
-  index.indexedCount = allZones.length;
 }
 
 // ---------- Path simplification ----------
