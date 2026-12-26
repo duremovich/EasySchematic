@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore, GRID_SIZE } from "../store";
+import { activeCanvasElement, useActiveFlow } from "../paneStore";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
 import { scoreTemplate } from "../templateSearch";
 import type { DeviceTemplate } from "../types";
@@ -19,7 +19,7 @@ export default function DeviceCreatorPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const customTemplates = useSchematicStore((s) => s.customTemplates);
   const createAndEditDevice = useSchematicStore((s) => s.createAndEditDevice);
-  const rfInstance = useReactFlow();
+  const rfInstance = useActiveFlow();
   const [libraryTemplates, setLibraryTemplates] = useState<DeviceTemplate[]>(getBundledTemplates);
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export default function DeviceCreatorPicker({
   const position = useMemo(() => {
     if (positionProp) return positionProp;
     const vp = rfInstance.getViewport();
-    const container = document.querySelector(".react-flow");
+    const container = activeCanvasElement();
     const cw = container?.clientWidth ?? window.innerWidth;
     const ch = container?.clientHeight ?? window.innerHeight;
     return {

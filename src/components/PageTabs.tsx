@@ -1,5 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSchematicStore } from "../store";
+import { closePane, closeTab, MAX_PANES, openTab, PAGE_DRAG_TYPE, splitPane, usePanes, usePaneState } from "../paneStore";
+import { roomOfPage, SCHEMATIC_PAGE } from "../roomViews";
+import { SplitIcon } from "./PagesPanel";
 import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
 
 interface ContextMenuState {
@@ -8,10 +11,29 @@ interface ContextMenuState {
   y: number;
 }
 
-export default function PageTabs() {
+export default function PageTabs({ paneId }: { paneId: string }) {
   const pages = useSchematicStore((s) => s.pages);
-  const activePage = useSchematicStore((s) => s.activePage);
-  const setActivePage = useSchematicStore((s) => s.setActivePage);
+  const { page: activePage } = usePaneState(paneId);
+  const paneCount = usePanes((s) => s.panes.length);
+  const preview = usePanes((s) => s.panes.find((p) => p.id === paneId)?.preview);
+  const ownTabs = usePanes((s) => s.panes.find((p) => p.id === paneId)?.tabs);
+  // As text, so that dragging devices around does not redraw the tabs.
+  const roomNamesKey = useSchematicStore((s) =>
+    JSON.stringify((ownTabs ?? []).concat(activePage).flatMap((t) => {
+      const room = s.nodes.find((n) => n.id === roomOfPage(t));
+      return room?.type === "room" ? [[t, room.data.label || "Unnamed"]] : [];
+    })),
+  );
+  const tabs = useMemo(() => {
+    const roomNames = new Map(JSON.parse(roomNamesKey) as [string, string][]);
+    const ids = (ownTabs ?? []).includes(activePage) ? ownTabs! : [...(ownTabs ?? []), activePage];
+    return ids.flatMap((id) => {
+      const page = pages.find((p) => p.id === id);
+      const label = id === SCHEMATIC_PAGE ? "Schematic" : page?.label ?? roomNames.get(id);
+      return label === undefined ? [] : [{ id, label, page }];
+    });
+  }, [roomNamesKey, ownTabs, activePage, pages]);
+  const canClose = tabs.length > 1 || paneCount > 1;
   const addRackPage = useSchematicStore((s) => s.addRackPage);
   const removeRackPage = useSchematicStore((s) => s.removeRackPage);
   const renameRackPage = useSchematicStore((s) => s.renameRackPage);
@@ -29,6 +51,12 @@ export default function PageTabs() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // With many tabs in a narrow pane, the one being shown can start out of sight.
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    stripRef.current?.querySelector("[data-active-tab]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activePage, paneCount]);
 
   // One menu at a time, shared with the canvas menus; a press outside it or Escape
   // closes it (#411).
@@ -59,6 +87,7 @@ export default function PageTabs() {
   }, []);
 
   const menuPage = contextMenu ? pages.find((p) => p.id === contextMenu.pageId) : null;
+  const menuLabel = tabs.find((t) => t.id === contextMenu?.pageId)?.label;
   const isPrintSheet = menuPage?.type === "print-sheet";
   const isPatchBay = menuPage?.type === "patch-panel";
 
@@ -92,7 +121,7 @@ export default function PageTabs() {
 
   type TabVariant = "rack" | "print" | "patch";
   const tabClass = (isActive: boolean, variant: TabVariant = "rack") =>
-    `px-3 py-1 rounded-t border border-b-0 whitespace-nowrap transition-colors ${
+    `rounded-t border border-b-0 whitespace-nowrap transition-colors ${
       isActive
         ? variant === "print"
           ? "bg-white border-violet-400 font-semibold text-violet-900"
@@ -110,29 +139,29 @@ export default function PageTabs() {
     <>
       <div
         data-print-hide
-        className="flex items-center gap-0.5 bg-neutral-100 border-b border-neutral-300 px-2 py-0 text-xs select-none overflow-x-auto"
+        className="flex items-center gap-0.5 bg-neutral-100 border-b border-neutral-300 px-2 py-0 text-xs select-none"
         style={{ minHeight: 28 }}
       >
-        {/* Schematic tab */}
-        <button className={tabClass(activePage === "schematic")} onClick={() => setActivePage("schematic")}>
-          Schematic
-        </button>
-
-        {/* Page tabs */}
-        {pages.map((page) => {
+        {/* Only the tabs scroll: the pane buttons stay in reach however many there are. */}
+        <div ref={stripRef} className="flex flex-1 min-w-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap [&>*]:shrink-0" style={{ scrollbarWidth: "thin" }}>
+        {tabs.map(({ id, label, page }) => {
           const variant: TabVariant =
-            page.type === "print-sheet" ? "print" : page.type === "patch-panel" ? "patch" : "rack";
-          const isPrint = page.type === "print-sheet";
+            page?.type === "print-sheet" ? "print" : page?.type === "patch-panel" ? "patch" : "rack";
+          const active = id === activePage;
           return (
-            <button
-              key={page.id}
-              className={tabClass(activePage === page.id, variant)}
-              onClick={() => setActivePage(page.id)}
-              onDoubleClick={() => startRename(page.id, page.label)}
-              onContextMenu={(e) => handleContextMenu(e, page.id)}
-              title="Double-click to rename, right-click for options"
+            <div
+              key={id}
+              data-active-tab={active || undefined}
+              className={`group flex items-center ${tabClass(active, variant)}`}
+              draggable={editingId !== id}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify({ page: id, from: paneId }));
+                e.dataTransfer.effectAllowed = "copyMove";
+              }}
+              onAuxClick={(e) => { if (e.button === 1 && canClose) closeTab(paneId, id); }}
+              onContextMenu={(e) => handleContextMenu(e, id)}
             >
-              {editingId === page.id ? (
+              {page && editingId === id ? (
                 <input
                   ref={inputRef}
                   className="bg-white border border-blue-400 rounded px-1 py-0 text-xs w-24 outline-none"
@@ -144,12 +173,32 @@ export default function PageTabs() {
                     if (e.key === "Enter") commitRename();
                     if (e.key === "Escape") setEditingId(null);
                   }}
-                  onClick={(e) => e.stopPropagation()}
                 />
               ) : (
-                <>{isPrint ? "📄 " : page.type === "patch-panel" ? "🔌 " : ""}{page.label}</>
+                <button
+                  className={`py-1 pl-3 cursor-pointer ${canClose ? "pr-1" : "pr-3"} ${preview === id ? "italic" : ""}`}
+                  onClick={() => openTab(paneId, id, { preview: preview === id })}
+                  onDoubleClick={() => { if (page) startRename(id, page.label); else openTab(paneId, id); }}
+                  title={
+                    page ? "Double-click to rename, right-click for options"
+                      : preview === id ? "The next room you open replaces this tab. Double-click to keep it"
+                        : "Right-click for options"
+                  }
+                >
+                  {variant === "print" ? "📄 " : variant === "patch" ? "🔌 " : ""}{label}
+                </button>
               )}
-            </button>
+              {canClose && (
+                <button
+                  className={`w-4 h-4 mr-1 flex items-center justify-center rounded cursor-pointer hover:bg-neutral-200 focus-visible:opacity-100 group-hover:opacity-100 ${active ? "" : "opacity-0"}`}
+                  onClick={() => closeTab(paneId, id)}
+                  title="Close tab"
+                  aria-label={`Close tab ${label}`}
+                >
+                  ×
+                </button>
+              )}
+            </div>
           );
         })}
 
@@ -181,10 +230,32 @@ export default function PageTabs() {
             🔌+
           </button>
         )}
+
+        </div>
+        {paneCount < MAX_PANES && (
+          <button
+            className="px-2 py-1 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200 rounded"
+            onClick={() => splitPane(paneId)}
+            title="Split view: open a second pane beside this one"
+            aria-label="Split view"
+          >
+            <SplitIcon />
+          </button>
+        )}
+        {paneCount > 1 && (
+          <button
+            className="px-2 py-1 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200 rounded"
+            onClick={() => closePane(paneId)}
+            title="Close this pane"
+            aria-label="Close this pane"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       {/* Context menu */}
-      {contextMenu && menuPage && (
+      {contextMenu && (
         <div
           ref={menuRef}
           data-context-menu=""
@@ -193,9 +264,25 @@ export default function PageTabs() {
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-neutral-400 border-b border-neutral-100 mb-1 truncate">
-            {isPrintSheet ? "📄 " : isPatchBay ? "🔌 " : ""}{menuPage.label}
+            {isPrintSheet ? "📄 " : isPatchBay ? "🔌 " : ""}{menuLabel}
           </div>
-          <button
+          {paneCount < MAX_PANES && (
+            <button
+              className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+              onClick={() => { setContextMenu(null); splitPane(paneId, contextMenu.pageId); }}
+            >
+              Open to the Side
+            </button>
+          )}
+          {canClose && (
+            <button
+              className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+              onClick={() => { setContextMenu(null); closeTab(paneId, contextMenu.pageId); }}
+            >
+              Close Tab
+            </button>
+          )}
+          {menuPage && <><button
             className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
             onClick={handleRename}
           >
@@ -215,7 +302,7 @@ export default function PageTabs() {
             onClick={handleDelete}
           >
             Delete
-          </button>
+          </button></>}
         </div>
       )}
     </>

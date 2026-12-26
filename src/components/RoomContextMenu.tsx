@@ -1,6 +1,7 @@
 import { useCallback } from "react";
-import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore } from "../store";
+import { MAX_PANES, onWholeSchematic, openTab, splitPane, useActiveFlow, usePanes } from "../paneStore";
+import { roomPageId } from "../roomViews";
 import type { RoomData } from "../types";
 import { exportRoomPdf } from "../roomExport";
 import { useContextMenuPosition } from "../hooks/useContextMenuPosition";
@@ -9,8 +10,9 @@ import { useContextMenuDismiss } from "../hooks/useContextMenuDismiss";
 const closeMenu = () => useSchematicStore.setState({ roomContextMenu: null });
 
 export default function RoomContextMenu() {
-  const rfInstance = useReactFlow();
+  const rfInstance = useActiveFlow();
   const menu = useSchematicStore((s) => s.roomContextMenu);
+  const canSplit = usePanes((s) => s.panes.length < MAX_PANES);
   const { ref: menuRef, pos: menuPos } = useContextMenuPosition(
     menu?.screenX ?? 0,
     menu?.screenY ?? 0,
@@ -37,10 +39,22 @@ export default function RoomContextMenu() {
     useSchematicStore.setState({ roomContextMenu: null });
   }, [menu]);
 
+  const openInTab = useCallback(() => {
+    if (!menu) return;
+    useSchematicStore.setState({ roomContextMenu: null });
+    openTab(usePanes.getState().focusedId, roomPageId(menu.nodeId));
+  }, [menu]);
+
+  const openBeside = useCallback(() => {
+    if (!menu) return;
+    useSchematicStore.setState({ roomContextMenu: null });
+    splitPane(usePanes.getState().focusedId, roomPageId(menu.nodeId));
+  }, [menu]);
+
   const exportPdf = useCallback(() => {
     if (!menu) return;
     useSchematicStore.setState({ roomContextMenu: null });
-    exportRoomPdf(rfInstance, menu.nodeId);
+    void onWholeSchematic(() => exportRoomPdf(rfInstance, menu.nodeId));
   }, [menu, rfInstance]);
 
   const deleteRoom = useCallback(() => {
@@ -82,6 +96,8 @@ export default function RoomContextMenu() {
         label={isEquipmentRack ? "Remove Equipment Rack" : "Mark as Equipment Rack"}
         onClick={toggleEquipmentRack}
       />
+      <MenuItem label="Open in a Tab" onClick={openInTab} />
+      {canSplit && <MenuItem label="Open to the Side" onClick={openBeside} />}
       <MenuItem label="Export Room as PDF" onClick={exportPdf} />
       <div className="border-t border-gray-200 my-1" />
       <MenuItem label="Delete Room" onClick={deleteRoom} danger />

@@ -6,6 +6,8 @@ import { describeExportError, scrubXmlIllegalDom } from "./exportCapturePrep";
 import { useSchematicStore } from "./store";
 import { boundsWithPortAddresses } from "./portAddressLabel";
 import { usePortAddressPlan } from "./portAddressStore";
+import { activeViewportElement } from "./paneStore";
+import { OUTSIDE_VIEW_CLASS } from "./roomViews";
 import { abortable, installFrameFallback, runExclusiveCapture, stallSignal } from "./captureGuards";
 
 export const EXPORT_PADDING = 40;
@@ -139,9 +141,7 @@ export async function captureFlowRegion(
   // Compute viewport that fits the region into our export area
   const viewport = getViewportForBounds(bounds, width, height, 0.5, 2, 0);
 
-  const viewportEl = document.querySelector(
-    ".react-flow__viewport",
-  ) as HTMLElement | null;
+  const viewportEl = activeViewportElement();
   if (!viewportEl) throw new Error("The schematic canvas is not mounted.");
 
   // The canvas has to be laid out in the font the capture draws with.
@@ -223,9 +223,10 @@ export async function exportImage(
     backgroundColor = "#ffffff",
   } = options;
 
-  const nodes = reactFlowInstance.getNodes();
+  // From a room's tab, a picture of that room: the rest is on the canvas, but hidden.
+  const nodes = reactFlowInstance.getNodes().filter((n) => !n.className?.includes(OUTSIDE_VIEW_CLASS));
   if (nodes.length === 0) return;
-  const viewportEl = document.querySelector<HTMLElement>(".react-flow__viewport");
+  const viewportEl = activeViewportElement();
   if (!viewportEl) return;
 
   const nodeBounds = captureBounds(reactFlowInstance, nodes);

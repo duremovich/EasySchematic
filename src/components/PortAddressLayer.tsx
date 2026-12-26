@@ -42,12 +42,16 @@ const PLAN_INPUTS = [
  * IP address / "DHCP" beside each configured port (#494). Drawn in the label layer, outside
  * every device's own box, so it can't change a device's size or move a port. Mounted only
  * while the view option is on.
+ *
+ * With several canvases open, the `lead` one plans for all of them; `shown` is the part of the
+ * schematic this canvas draws, everything when omitted.
  */
-export default function PortAddressLayer() {
+export default function PortAddressLayer({ lead, shown }: { lead: boolean; shown?: ReadonlySet<string> }) {
   const flow = useStoreApi();
   const addresses = usePortAddressPlan((s) => s.addresses);
 
   useLayoutEffect(() => {
+    if (!lead) return;
     let queued = false;
     let stopped = false;
     const publish = () => {
@@ -88,11 +92,11 @@ export default function PortAddressLayer() {
       stopStore();
       usePortAddressPlan.setState({ addresses: [], cables: {} });
     };
-  }, [flow]);
+  }, [flow, lead]);
 
   return (
     <EdgeLabelRenderer>
-      {addresses.map(({ nodeId, handleId, text, fontPx, x, y, dir }) => (
+      {addresses.filter((a) => !shown || shown.has(a.nodeId)).map(({ nodeId, handleId, text, fontPx, x, y, dir }) => (
         <div
           key={`${nodeId} ${handleId}`}
           data-port-address={handleId}

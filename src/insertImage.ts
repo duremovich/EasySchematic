@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { fitPicture, prepareImage, type PreparedImage } from "./canvasImages";
 import type { PdfPages } from "./pdfPages";
 import { useSchematicStore } from "./store";
+import { addToActiveView } from "./paneStore";
 
 /** Sharp enough to read the small text on a drawing sheet. */
 const PDF_LONG_SIDE = 4000;
@@ -50,7 +51,7 @@ export async function insertImageFiles(files: File[], center: { x: number; y: nu
       const picture = isPdf(file) ? await preparePdf(file) : { ...(await prepareImage(file)), name: file.name };
       const state = useSchematicStore.getState();
       if (state.docSeq !== docSeq) return; // another schematic was opened meanwhile
-      if (picture) state.addImage(picture, { x: center.x + i * 32, y: center.y + i * 32 });
+      if (picture) addToActiveView(() => state.addImage(picture, { x: center.x + i * 32, y: center.y + i * 32 }));
     } catch (err) {
       console.error(`Couldn't add ${file.name}:`, err);
       addToast(problemWith(file, err), "error");

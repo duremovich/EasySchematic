@@ -69,8 +69,50 @@ export default function RoomsAndGroupingPage() {
         <li><strong>Edit Properties...</strong> — opens the Room Properties editor (see below)</li>
         <li><strong>Lock Room / Unlock Room</strong> — toggles whether the room can be dragged</li>
         <li><strong>Mark as Equipment Rack / Remove Equipment Rack</strong> — toggles rack-style rendering</li>
+        <li><strong>Open in a Tab</strong> — shows only this room (see below)</li>
+        <li><strong>Open to the Side</strong> — shows it in a second pane beside the current one</li>
         <li><strong>Export Room as PDF</strong> — saves just this room as a one-page PDF (see <a href="/printing">Printing</a>)</li>
         <li><strong>Delete Room</strong> and <strong>Delete Room &amp; Contents</strong> — see <em>Deleting rooms</em> below</li>
+      </ul>
+
+      <h2>Working on one room at a time</h2>
+      <p>
+        Open the <strong>Pages</strong> column with the arrow at the left edge. Under <strong>Schematic</strong> it lists
+        every room, nested the way they are on the canvas, with the number of devices inside. Racks and other pages follow. <strong>Click a room</strong> to open it in a tab that shows only that room and
+        everything in it, subrooms included. Click a building or a floor to see all it contains. The path above the
+        canvas leads back up.
+      </p>
+      <p>
+        A room's tab is a view of the same schematic, not a copy, so a change in either place shows in both.
+      </p>
+      <ul>
+        <li>
+          A cable that leaves the room ends in a <strong>tag</strong> naming the device, port and room at the
+          other end. <strong>Click the tag</strong> to go there; right-click it for the connection's menu.
+        </li>
+        <li>The cable is still a single connection. The Schematic page draws it whole, and reports count it once</li>
+        <li>Neighboring rooms show as a faint outline, so you can see how far the room can grow</li>
+        <li>Devices added or moved in the tab stay in the room. To move one elsewhere, use the Schematic page</li>
+        <li>
+          A tab in <em>italics</em> is replaced by the next room you click. <strong>Double-click</strong> the tab or
+          the room to keep it
+        </li>
+        <li>Closing a tab never deletes anything. Every room and page can be opened again from the column</li>
+        <li>Right-click a room in the column for the same menu as on the canvas</li>
+      </ul>
+
+      <h2>Split view</h2>
+      <p>
+        The <strong>Split view</strong> button at the right end of the page tabs opens a second pane beside the
+        first, up to four. Any pages can sit side by side: two rooms, a room and the whole schematic, or the
+        schematic and a rack. Each pane has only the tabs you open in it.
+      </p>
+      <ul>
+        <li><strong>Drag a cable from a port in one pane to a port in another</strong>, or click one port and then the other</li>
+        <li><strong>Drag a room</strong> from the Pages column onto a pane to open it there, or drag a tab from one pane to another</li>
+        <li>Rooms you click in the column open in the pane you last clicked, marked with a blue line along its top</li>
+        <li>Menus and keyboard shortcuts act on that pane too</li>
+        <li>Drag the bar between two panes to resize them. A pane closes with its last tab</li>
       </ul>
 
       <h2>Locking rooms</h2>

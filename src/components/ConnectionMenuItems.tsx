@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore, GRID_SIZE } from "../store";
+import { revealNodes } from "../paneStore";
 import { LINE_STYLE_LABELS, LINE_STYLE_DASHARRAY, type DeviceData, type LineStyle } from "../types";
 import { toggleAdapterVisibility as nextAdapterVisibility } from "../adapterVisibility";
 import { selectedConnectionEdges } from "../stubSelection";
@@ -58,7 +58,6 @@ interface Props {
 /** The connection menu's item list. Rendered by the connection's own right-click menu
  *  and, unchanged, inside a stub tag's "Connection" flyout (#441). */
 export default function ConnectionMenuItems({ edgeId, at, close, onEditText }: Props) {
-  const { setCenter, getZoom, getInternalNode } = useReactFlow();
 
   const store = useSchematicStore.getState();
   const model = connectionMenuModel(store, edgeId, at);
@@ -327,12 +326,7 @@ export default function ConnectionMenuItems({ edgeId, at, close, onEditText }: P
   };
 
   const goToNode = (nodeId: string) => {
-    const internal = getInternalNode(nodeId);
-    if (!internal) return;
-    const { x, y } = internal.internals.positionAbsolute;
-    const w = internal.measured?.width ?? 200;
-    const h = internal.measured?.height ?? 100;
-    setCenter(x + w / 2, y + h / 2, { zoom: getZoom(), duration: 300 });
+    revealNodes([nodeId]);
     close();
   };
 

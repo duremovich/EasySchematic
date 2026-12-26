@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ReactFlow,
   Background,
@@ -15,6 +16,8 @@ import {
   useStoreApi,
   useUpdateNodeInternals,
   useViewport,
+  ReactFlowProvider,
+  type ReactFlowInstance,
   type Node,
   type Edge,
   type Connection,
@@ -66,6 +69,10 @@ import AnnotationEditor from "./components/AnnotationEditor";
 import QuickAddDevice from "./components/QuickAddDevice";
 import DeviceCreatorPicker from "./components/DeviceCreatorPicker";
 import PageTabs from "./components/PageTabs";
+import PaneDivider from "./components/PaneDivider";
+import RoomPath from "./components/RoomPath";
+import PagesPanel from "./components/PagesPanel";
+import LeavingCableTags from "./components/LeavingCableTags";
 import RackPage from "./components/RackPage";
 import PatchPanelPage from "./components/PatchPanelPage";
 import CableIdSync from "./components/CableIdSync";
@@ -74,6 +81,19 @@ import { computeSnap, enforceMinSpacing, detectOverlap, speculativeReparent, par
 import type { ConnectionEdge, DeviceData, DeviceTemplate, SchematicFile, SchematicNode, StubLabelData, TextStubData } from "./types";
 import { findAdaptersForSignalBridge, findAdaptersForConnectorBridge, areConnectorsCompatible } from "./connectorTypes";
 import { minZoomToFit } from "./fitZoom";
+import {
+  addToActiveView,
+  canvasAt,
+  dropPage,
+  focusPane,
+  followPages,
+  PAGE_DRAG_TYPE,
+  registerCanvas,
+  registerFlow,
+  usePanes,
+  usePaneState,
+} from "./paneStore";
+import { edgesForRoomView, existingPage, isCanvasPage, nodesForRoomView, roomOfPage, roomView, SCHEMATIC_PAGE } from "./roomViews";
 import { insertImageFiles, isPictureFile } from "./insertImage";
 import { withNoteLayers } from "./noteLayers";
 import { findPortByHandle } from "./portHandles";
@@ -267,21 +287,24 @@ interface ConnectPreview {
   snapped: boolean; valid: boolean; adaptable: boolean;
   /** Why the snapped port refuses the connection — shown beside a red ghost (#439). */
   reason?: string;
+  /** The pointer is over another pane's canvas, where this one would clip the line. */
+  outside?: boolean;
 }
 
 /** The ghost line of a connection being drawn. Reads the viewport itself: subscribing in
  *  SchematicCanvas re-rendered the whole canvas on every pan and zoom step (#437). */
 function ConnectPreviewLine({ preview }: { preview: ConnectPreview }) {
   const { x: vx, y: vy, zoom } = useViewport();
-  const { fromX, fromY, toX, toY, fromSource, snapped, valid, adaptable, reason } = preview;
+  const canvas = useStore((s) => s.domNode);
+  const { fromX, fromY, toX, toY, fromSource, snapped, valid, adaptable, reason, outside } = preview;
   const dx = Math.abs(toX - fromX);
   const ctrl = Math.max(dx * 0.5, 50);
   const c1x = fromSource ? fromX + ctrl : fromX - ctrl;
   const c2x = fromSource ? toX - ctrl : toX + ctrl;
   const d = `M ${fromX} ${fromY} C ${c1x} ${fromY}, ${c2x} ${toY}, ${toX} ${toY}`;
   const color = snapped ? (valid ? "#22c55e" : adaptable ? "#eab308" : "#ef4444") : "#b1b1b7";
-  return (
-    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1000 }}>
+  const line = (
+    <div data-connect-preview="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1000 }}>
       <svg style={{
         position: "absolute", overflow: "visible", width: 1, height: 1,
         transform: `translate(${vx}px, ${vy}px) scale(${zoom})`,
@@ -315,6 +338,13 @@ function ConnectPreviewLine({ preview }: { preview: ConnectPreview }) {
       )}
     </div>
   );
+  if (!outside || !canvas) return line;
+  // Same line, same coordinates, laid over the whole window instead of inside this canvas.
+  const { left, top, width, height } = canvas.getBoundingClientRect();
+  return createPortal(
+    <div style={{ position: "fixed", left, top, width, height, pointerEvents: "none", zIndex: 40 }}>{line}</div>,
+    document.body,
+  );
 }
 
 // Constant <ReactFlow> props, out here so they keep one identity between renders (#437).
@@ -324,7 +354,17 @@ const CONNECTION_LINE_STYLE = { opacity: 0 };
 
 /** A stub tag isn't a connection end — both re-route paths refuse a drag holding one. */
 
-function SchematicCanvas() {
+interface SchematicCanvasProps {
+  paneId: string;
+  /** The room this canvas is limited to; null for the whole schematic. */
+  roomId: string | null;
+  /** The one canvas that routes the cables: the result is shared by all of them. */
+  lead: boolean;
+  /** The user is in this pane: it takes the keyboard and carries the floating controls. */
+  focused: boolean;
+}
+
+function SchematicCanvas({ paneId, roomId, lead, focused }: SchematicCanvasProps) {
   // Select only the fields this component uses (shallow-compared) so it re-renders on changes to
   // these — not on every unrelated store set(). The actions are stable references; in practice this
   // narrows re-renders to nodes/edges changes, which the canvas needs anyway.
@@ -345,7 +385,6 @@ function SchematicCanvas() {
     flushPendingSnapshot,
     reparentNode,
     reparentAllDevices,
-    loadFromLocalStorage,
   } = useSchematicStore(
     useShallow((s) => ({
       nodes: s.nodes,
@@ -364,7 +403,6 @@ function SchematicCanvas() {
       flushPendingSnapshot: s.flushPendingSnapshot,
       reparentNode: s.reparentNode,
       reparentAllDevices: s.reparentAllDevices,
-      loadFromLocalStorage: s.loadFromLocalStorage,
     })),
   );
 
@@ -373,6 +411,29 @@ function SchematicCanvas() {
   const updateNodeInternals = useUpdateNodeInternals();
   const { screenToFlowPosition } = rfInstance;
   const rfContainerRef = useRef<HTMLDivElement>(null);
+  const paneCount = usePanes((s) => s.panes.length);
+  const split = paneCount > 1;
+
+  // What this canvas draws: everything, or one room and what is in it.
+  const hiddenAdapterNodeIds = useSchematicStore((s) => s.hiddenAdapterNodeIds);
+  const view = useMemo(
+    () => (roomId ? roomView(roomId, nodes, edges, hiddenAdapterNodeIds) : null),
+    [roomId, nodes, edges, hiddenAdapterNodeIds],
+  );
+  // The gesture handlers read these at the moment they fire, so they can keep one identity.
+  const viewRef = useRef(view);
+  const roomIdRef = useRef(roomId);
+  const focusedRef = useRef(focused);
+  useLayoutEffect(() => {
+    viewRef.current = view;
+    roomIdRef.current = roomId;
+    focusedRef.current = focused;
+  });
+  /** `fitView` options for what this canvas draws. */
+  const fitTargets = useCallback(
+    () => (viewRef.current ? { nodes: [...viewRef.current.nodeIds].map((id) => ({ id })) } : {}),
+    [],
+  );
   const { isDark } = useTheme();
 
   // Refit viewport whenever a new schematic is wholesale-loaded (import, share link, "New", autosave hydrate).
@@ -390,22 +451,60 @@ function SchematicCanvas() {
     if (lastFittedSeq.current === loadSeq) return;
     if (!nodesInitialized) return;
     lastFittedSeq.current = loadSeq;
-    rfInstance.fitView({ duration: 200, padding: 0.1 });
-  }, [loadSeq, nodesInitialized, rfInstance]);
+    rfInstance.fitView({ ...fitTargets(), duration: 200, padding: 0.1 });
+  }, [loadSeq, nodesInitialized, rfInstance, fitTargets]);
+
+  // One canvas serves the schematic and every room tab, so each tab gets its own place back.
+  const shownRoomRef = useRef(roomId);
+  const viewportsRef = useRef(new Map<string | null, { x: number; y: number; zoom: number }>());
+  useEffect(() => {
+    if (shownRoomRef.current === roomId) return;
+    viewportsRef.current.set(shownRoomRef.current, rfInstance.getViewport());
+    shownRoomRef.current = roomId;
+    const known = viewportsRef.current.get(roomId);
+    if (known) void rfInstance.setViewport(known);
+    else void rfInstance.fitView({ ...fitTargets(), padding: 0.1 });
+  }, [roomId, rfInstance, fitTargets]);
+
+  // Opening, closing or resizing panes changes this canvas's width. Keep the middle in the
+  // middle, and a room whole: the device about to be cabled must not end up off the edge.
+  const width = useStore((s) => s.width);
+  const laidOutRef = useRef({ width, paneCount });
+  useEffect(() => {
+    const was = laidOutRef.current;
+    if (was.width === width) return;
+    laidOutRef.current = { width, paneCount };
+    if (!was.width || !width || (was.paneCount === 1 && paneCount === 1)) return;
+    if (roomId && was.paneCount !== paneCount) {
+      void rfInstance.fitView({ ...fitTargets(), padding: 0.1 });
+      return;
+    }
+    const { x, y, zoom } = rfInstance.getViewport();
+    void rfInstance.setViewport({ x: x + (width - was.width) / 2, y, zoom });
+  }, [width, paneCount, roomId, rfInstance, fitTargets]);
+
+  // Something outside asked to see these devices here (see revealNodes).
+  const reveal = usePanes((s) => (s.reveal?.paneId === paneId ? s.reveal.nodeIds : null));
+  useEffect(() => {
+    if (!reveal || !nodesInitialized) return;
+    if (view && !reveal.every((id) => view.nodeIds.has(id))) return; // the page is still changing
+    usePanes.setState({ reveal: null });
+    void rfInstance.fitView({ nodes: reveal.map((id) => ({ id })), maxZoom: Math.max(1, rfInstance.getZoom()), duration: 300 });
+  }, [reveal, nodesInitialized, view, rfInstance]);
 
   // Bring freshly imported content into view when it lands beside an existing schematic (#338).
   const focusNodeIds = useSchematicStore((s) => s.focusNodeIds);
   useEffect(() => {
-    if (!focusNodeIds || !nodesInitialized) return;
-    // Coming from another page, this canvas has just reloaded the schematic from the
-    // autosave, which holds no selection, so select the imported block again.
-    const focused = new Set(focusNodeIds);
+    if (!focused || !focusNodeIds || !nodesInitialized) return;
+    // Coming from another page may have dropped the selection, so select the imported
+    // block again.
+    const imported = new Set(focusNodeIds);
     useSchematicStore.setState((s) => ({
       focusNodeIds: null,
-      nodes: s.nodes.map((n) => (focused.has(n.id) && !n.selected ? { ...n, selected: true } : n)),
+      nodes: s.nodes.map((n) => (imported.has(n.id) && !n.selected ? { ...n, selected: true } : n)),
     }));
     rfInstance.fitView({ nodes: focusNodeIds.map((id) => ({ id })), duration: 200, padding: 0.1 });
-  }, [focusNodeIds, nodesInitialized, rfInstance]);
+  }, [focused, focusNodeIds, nodesInitialized, rfInstance]);
 
   // Locked rooms and pictures have pointer-events: none (CSS) so right-clicks fall through.
   // React Flow's pane handler uses wrapHandler() which only fires when
@@ -628,6 +727,7 @@ function SchematicCanvas() {
   // before React Flow calls onConnectEnd, and the release backstop needs to know it is
   // looking at a re-route even then (#366).
   const reconnectDragRef = useRef(false);
+  const reconnectEdgeRef = useRef<Edge | null>(null);
 
   // Click-to-connect preview line state
   const clickConnectFromRef = useRef<{
@@ -654,56 +754,6 @@ function SchematicCanvas() {
 
   // Snap guide lines shown during drag
   const [snapGuides, setSnapGuides] = useState<GuideLine[]>([]);
-
-  // Load saved state on mount. Ref-guarded because StrictMode double-invokes mount
-  // effects in dev, which loaded twice — harmless while the load succeeded, but once
-  // a failed load surfaced a toast (#240) it showed the error twice, stacked.
-  const didHydrateRef = useRef(false);
-  useEffect(() => {
-    if (didHydrateRef.current) return;
-    didHydrateRef.current = true;
-    loadFromLocalStorage();
-  }, [loadFromLocalStorage]);
-
-  // Online/offline detection + cloud cache sync
-  useEffect(() => {
-    const store = useSchematicStore.getState();
-    const goOnline = () => {
-      store.setIsOnline(true);
-      refreshCloudCache();
-    };
-    const goOffline = () => store.setIsOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-
-    // Refresh cache on tab focus (if online and logged in)
-    const onFocus = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        checkSession().then((u) => { if (u) refreshCloudCache(); });
-      }
-    };
-    document.addEventListener("visibilitychange", onFocus);
-
-    // Poll navigator.onLine every 3s as a fallback — browser events
-    // don't always fire reliably (especially with DevTools offline toggle)
-    const interval = setInterval(() => {
-      const current = navigator.onLine;
-      if (current !== useSchematicStore.getState().isOnline) {
-        useSchematicStore.getState().setIsOnline(current);
-        if (current) refreshCloudCache();
-      }
-    }, 3000);
-
-    // Populate cache on mount if logged in
-    checkSession().then((u) => { if (u) refreshCloudCache(); });
-
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-      document.removeEventListener("visibilitychange", onFocus);
-      clearInterval(interval);
-    };
-  }, []);
 
   // Recompute edge routes when nodes/edges change (but not during drag)
   const isDragging = useSchematicStore((s) => s.isDragging);
@@ -781,7 +831,7 @@ function SchematicCanvas() {
   useEffect(() => { warmupRoutingWorker(); }, []);
 
   useEffect(() => {
-    if (isDragging) return;
+    if (!lead || isDragging) return;
     if (nodeCount === 0 && edgeCount === 0) return;
     // Small delay lets React Flow re-measure handle bounds after
     // updateNodeInternals() fires (e.g. on port add/remove) so routing reads
@@ -799,12 +849,12 @@ function SchematicCanvas() {
       useSchematicStore.getState().recomputeRoutes(rfInstance);
     }, 50);
     return () => clearTimeout(timer);
-  }, [isDragging, nodeDigest, edgeDigest, nodeCount, edgeCount, rfInstance, hiddenSignalTypesStr, hideAdapters, adapterVisibilityDigest, autoRoute, routingParamVersion]);
+  }, [lead, isDragging, nodeDigest, edgeDigest, nodeCount, edgeCount, rfInstance, hiddenSignalTypesStr, hideAdapters, adapterVisibilityDigest, autoRoute, routingParamVersion]);
 
   // Retry routing if initial computation raced ahead of React Flow internals
   const routedEdgeCount = useSchematicStore((s) => Object.keys(s.routedEdges).length);
   useEffect(() => {
-    if (routedEdgeCount > 0 || edgeCount === 0) return;
+    if (!lead || routedEdgeCount > 0 || edgeCount === 0) return;
     const timer = setTimeout(() => {
       const state = useSchematicStore.getState();
       if (state.autoRoute) {
@@ -814,12 +864,12 @@ function SchematicCanvas() {
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [routedEdgeCount, edgeCount, rfInstance]);
+  }, [lead, routedEdgeCount, edgeCount, rfInstance]);
 
   // Custom wheel handler for configurable scroll/zoom/pan (#19)
   useEffect(() => {
     // Find the React Flow viewport element
-    const el = document.querySelector(".react-flow") as HTMLElement | null;
+    const el = rfContainerRef.current;
     if (!el) return;
     const handler = (e: WheelEvent) => {
       // Don't interfere with scrolling inside overlays (dialogs, panels, etc.)
@@ -946,6 +996,9 @@ function SchematicCanvas() {
         return;
       }
 
+      // The rest acts on the schematic: once, whatever the number of canvases.
+      if (!focusedRef.current) return;
+
       // Normalize letter keys so shortcuts still fire with Caps Lock on (#179).
       const k = normalizeShortcutKey(e.key);
       if (e.key === "Delete" || e.key === "Backspace") {
@@ -954,7 +1007,7 @@ function SchematicCanvas() {
         copySelected();
       } else if ((e.ctrlKey || e.metaKey) && k === "v") {
         e.preventDefault();
-        pasteClipboard();
+        addToActiveView(pasteClipboard);
       } else if ((e.ctrlKey || e.metaKey) && k === "a") {
         e.preventDefault();
         useSchematicStore.getState().selectAll();
@@ -984,6 +1037,7 @@ function SchematicCanvas() {
   const onDrop = useCallback(
     (event: DragEvent) => {
       event.preventDefault();
+      focusPane(paneId); // a drag from the library lands without a press on this pane
 
       // Picture and PDF files from the computer (#186)
       const pictures = [...event.dataTransfer.files].filter(isPictureFile);
@@ -999,7 +1053,7 @@ function SchematicCanvas() {
           x: event.clientX,
           y: event.clientY,
         });
-        addNote(position);
+        addToActiveView(() => addNote(position));
         return;
       }
 
@@ -1011,7 +1065,7 @@ function SchematicCanvas() {
           x: event.clientX,
           y: event.clientY,
         });
-        addRoom(label, position);
+        addToActiveView(() => addRoom(label, position));
         return;
       }
 
@@ -1065,10 +1119,11 @@ function SchematicCanvas() {
               reparentNode(device.id, { x: absX, y: absY }, { skipUndo: true });
             }
           }
+          if (roomIdRef.current) state.keepInRoom([lastDevice.id], roomIdRef.current);
         }
       }, 0);
     },
-    [screenToFlowPosition, addDevice, addRoom, addNote, reparentNode],
+    [paneId, screenToFlowPosition, addDevice, addRoom, addNote, reparentNode],
   );
 
   // Reconnection via React Flow's reconnection path (connected handle drags)
@@ -1078,6 +1133,7 @@ function SchematicCanvas() {
   // actions below take the snapshot on the paths that actually write.
   const onReconnectStart = useCallback((_event: React.MouseEvent, edge: Edge) => {
     reconnectingRef.current = true;
+    reconnectEdgeRef.current = edge;
     reconnectDragRef.current = true;
     setReconnectingEdgeId(edge.id);
   }, []);
@@ -1130,8 +1186,10 @@ function SchematicCanvas() {
   const connectableHandles = useCallback((): SnapHandle[] => {
     const state = useSchematicStore.getState();
     const out: SnapHandle[] = [];
+    const shown = viewRef.current?.nodeIds;
     for (const node of state.nodes) {
       if (!isConnectableDevice(node, state.hiddenAdapterNodeIds)) continue;
+      if (shown && !shown.has(node.id)) continue;
       const intNode = rfInstance.getInternalNode(node.id);
       if (!intNode) continue;
       const hBounds = intNode.internals.handleBounds;
@@ -1152,6 +1210,11 @@ function SchematicCanvas() {
     return out;
   }, [rfInstance]);
 
+  useEffect(
+    () => registerCanvas({ paneId, flow: rfInstance as unknown as ReactFlowInstance, handles: connectableHandles }),
+    [paneId, rfInstance, connectableHandles],
+  );
+
   /** The port handle sitting directly under these client coords, if any. */
   const handleElementAt = useCallback((clientX: number, clientY: number) => {
     const el = document.elementFromPoint(clientX, clientY);
@@ -1167,12 +1230,45 @@ function SchematicCanvas() {
    *  `snapToGrid: false` matters — the flow's snap grid is on, and letting the pointer
    *  round to the 16-px grid would move it up to 11 units away from where it really is. */
   const pointerConnectContext = useCallback(
-    (clientX: number, clientY: number) => ({
-      flow: screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false }),
-      handleUnderCursor: handleElementAt(clientX, clientY),
-    }),
-    [handleElementAt, screenToFlowPosition],
+    (clientX: number, clientY: number) => {
+      // With the pages side by side the pointer may be over another pane: its ports, in its
+      // own coordinates, are then the ones on offer. Every canvas shows the same schematic,
+      // so whatever port it finds is a port here too.
+      const canvas = split ? canvasAt(clientX, clientY) : null;
+      const other = canvas && canvas.paneId !== paneId ? canvas : null;
+      return {
+        flow: (other?.flow.screenToFlowPosition ?? screenToFlowPosition)({ x: clientX, y: clientY }, { snapToGrid: false }),
+        handleUnderCursor: handleElementAt(clientX, clientY),
+        candidates: other ? other.handles() : connectableHandles(),
+        other,
+      };
+    },
+    [split, paneId, handleElementAt, screenToFlowPosition, connectableHandles],
   );
+
+  /** React Flow resolves a drop by itself, against this canvas alone. Over another pane it
+   *  would find whatever device happens to lie off screen at that distance, and in a room's
+   *  tab a hidden one, so those are refused here and left to the release below. A port
+   *  squarely under the cursor is right in any pane. */
+  const pointerRef = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const track = (e: PointerEvent) => { pointerRef.current = { x: e.clientX, y: e.clientY }; };
+    window.addEventListener("pointermove", track, true);
+    return () => window.removeEventListener("pointermove", track, true);
+  }, []);
+  const isValidHere = useCallback((connection: Connection) => {
+    const shown = viewRef.current?.nodeIds;
+    const { x, y } = pointerRef.current;
+    const canvas = split ? canvasAt(x, y) : null;
+    if (canvas && canvas.paneId !== paneId) {
+      const under = handleElementAt(x, y);
+      const onIt = (nodeId: string, handleId: string | null) => under?.nodeId === nodeId && under.handleId === handleId;
+      if (!onIt(connection.source, connection.sourceHandle) && !onIt(connection.target, connection.targetHandle)) return false;
+    } else if (shown && !(shown.has(connection.source) && shown.has(connection.target))) {
+      return false;
+    }
+    return isValidConnection(connection);
+  }, [split, paneId, handleElementAt, isValidConnection]);
 
   // Shared helper: start preview line tracking from a handle
   const startPreviewTracking = useCallback(
@@ -1204,7 +1300,7 @@ function SchematicCanvas() {
       connectHandledRef.current = false;
 
       // Convert screen mouse coords to flow space using the ReactFlow container's position
-      const containerRect = document.querySelector('.react-flow')?.getBoundingClientRect();
+      const containerRect = rfContainerRef.current?.getBoundingClientRect();
       const toFlowCoords = (clientX: number, clientY: number) => {
         const rx = clientX - (containerRect?.left ?? 0);
         const ry = clientY - (containerRect?.top ?? 0);
@@ -1229,8 +1325,8 @@ function SchematicCanvas() {
       const origin = { nodeId: sourceNodeId, handleId: sourceHandleId };
 
       const findSnapTarget = (clientX: number, clientY: number) => {
-        const { flow, handleUnderCursor } = pointerConnectContext(clientX, clientY);
-        const best = resolveConnectTarget(flow.x, flow.y, handleUnderCursor, connectableHandles(), origin);
+        const { flow, handleUnderCursor, candidates, other } = pointerConnectContext(clientX, clientY);
+        const best = resolveConnectTarget(flow.x, flow.y, handleUnderCursor, candidates, origin);
         if (!best) return null;
 
         const connection = fromSource
@@ -1298,7 +1394,12 @@ function SchematicCanvas() {
         // A red ghost says why (#439). Yellow means an adapter will bridge it, so
         // there is nothing to explain there.
         const reason = adaptable ? undefined : refusal?.message;
-        return { x: best.x, y: best.y, valid, adaptable, reason };
+        // The ghost is drawn from this canvas, so a port in another pane is placed by where it
+        // is on screen.
+        const at = other
+          ? screenToFlowPosition(other.flow.flowToScreenPosition(best), { snapToGrid: false })
+          : best;
+        return { x: at.x, y: at.y, valid, adaptable, reason };
       };
 
       const onMove = (e: MouseEvent) => {
@@ -1312,6 +1413,7 @@ function SchematicCanvas() {
           valid: snap ? snap.valid : true,
           adaptable: snap ? snap.adaptable : false,
           reason: snap?.reason,
+          outside: split && !rfContainerRef.current?.contains(document.elementFromPoint(e.clientX, e.clientY)),
         });
       };
       window.addEventListener("mousemove", onMove);
@@ -1319,7 +1421,7 @@ function SchematicCanvas() {
         window.removeEventListener("mousemove", onMove);
       };
     },
-    [connectableHandles, pointerConnectContext, rfInstance, screenToFlowPosition],
+    [split, pointerConnectContext, rfInstance, screenToFlowPosition],
   );
 
   // Click-to-connect: first click on a handle
@@ -1375,7 +1477,18 @@ function SchematicCanvas() {
     if (!from) return;
     const connectionFor = (target: { nodeId: string; handleId: string }): Connection =>
       connectionBetween(from, target);
-    const { flow, handleUnderCursor } = pointerConnectContext(clientX, clientY);
+    const { flow, handleUnderCursor, candidates, other } = pointerConnectContext(clientX, clientY);
+    const isValid = (t: SnapHandle) => useSchematicStore.getState().isValidConnection(connectionFor(t));
+    if (other && reconnectDragRef.current && reconnectEdgeRef.current && !connectHandledRef.current) {
+      // React Flow re-wires onto a valid port anywhere in the radius, but only on its own
+      // canvas. Without this the end dropped beside a port of another pane would be taken
+      // for a release over empty space, and the cable deleted.
+      const near = resolveConnectTarget(flow.x, flow.y, handleUnderCursor, candidates, from);
+      if (near && !handleUnderCursor && isValid(near)) {
+        onReconnect(reconnectEdgeRef.current, connectionFor(near));
+        return;
+      }
+    }
     const target = resolveRelease(
       {
         origin: from,
@@ -1386,9 +1499,9 @@ function SchematicCanvas() {
         pointerX: flow.x,
         pointerY: flow.y,
         handleUnderCursor,
-        candidates: connectableHandles(),
+        candidates,
       },
-      (t) => useSchematicStore.getState().isValidConnection(connectionFor(t)),
+      isValid,
     );
     if (!target) return;
     // A re-route that lands on a port is never a disconnect: refused, it leaves the cable
@@ -1396,7 +1509,7 @@ function SchematicCanvas() {
     // space disconnects, in onReconnectEnd.
     reconnectingRef.current = false;
     useSchematicStore.getState().connectOrExplain(connectionFor(target), { rerouting: reconnectDragRef.current });
-  }, [connectableHandles, connectionBetween, pointerConnectContext]);
+  }, [connectionBetween, onReconnect, pointerConnectContext]);
 
   /** Click-to-connect landing on a device's body rather than on one of its ports: wire
    *  the first port that takes the connection, and failing that hand the first port that
@@ -1440,7 +1553,7 @@ function SchematicCanvas() {
       if (!from) return;
       const connectionFor = (target: { nodeId: string; handleId: string }): Connection =>
         connectionBetween(from, target);
-      const { flow, handleUnderCursor } = pointerConnectContext(clientX, clientY);
+      const { flow, handleUnderCursor, candidates } = pointerConnectContext(clientX, clientY);
       const decision = resolveClickRelease(
         {
           origin: from,
@@ -1448,7 +1561,7 @@ function SchematicCanvas() {
           pointerX: flow.x,
           pointerY: flow.y,
           handleUnderCursor,
-          candidates: connectableHandles(),
+          candidates,
         },
         (t) => useSchematicStore.getState().isValidConnection(connectionFor(t)),
         clickedDeviceId,
@@ -1459,7 +1572,7 @@ function SchematicCanvas() {
         connectToDeviceBody(from, decision.nodeId);
       }
     },
-    [connectToDeviceBody, connectableHandles, connectionBetween, pointerConnectContext],
+    [connectToDeviceBody, connectionBetween, pointerConnectContext],
   );
 
   // Click-to-connect: second click completes or cancels
@@ -1474,6 +1587,27 @@ function SchematicCanvas() {
     },
     [clearClickConnect, completeConnectAt],
   );
+
+  // The second click may land in another pane. That canvas knows nothing of the gesture and
+  // would start one of its own, so the press is taken here before it gets there.
+  useEffect(() => {
+    if (!clickConnecting || !split) return;
+    const take = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const canvas = canvasAt(e.clientX, e.clientY);
+      if (!canvas || canvas.paneId === paneId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type !== "click") return;
+      const device = (e.target as HTMLElement).closest(".react-flow__node-device")?.getAttribute("data-id") ?? null;
+      completeClickConnectAt(e.clientX, e.clientY, device);
+      clearClickConnect();
+      rfStore.setState({ connectionClickStartHandle: null });
+    };
+    const events = ["pointerdown", "mousedown", "click"] as const;
+    for (const name of events) window.addEventListener(name, take, true);
+    return () => { for (const name of events) window.removeEventListener(name, take, true); };
+  }, [clickConnecting, split, paneId, completeClickConnectAt, clearClickConnect, rfStore]);
 
   // Drag-to-connect: show preview on drag start
   const onConnectStart = useCallback(
@@ -1717,6 +1851,7 @@ function SchematicCanvas() {
           useSchematicStore.setState({ nodes: settledNodes });
           useSchematicStore.getState().saveToLocalStorage();
         }
+        if (roomIdRef.current) st.keepInRoom([...draggedIds], roomIdRef.current);
 
         flushPendingSnapshot();
         return;
@@ -1824,6 +1959,8 @@ function SchematicCanvas() {
         }));
         useSchematicStore.getState().saveToLocalStorage();
       }
+      // Dropped outside the frame of the room this tab shows, it would vanish from the tab.
+      if (roomIdRef.current) useSchematicStore.getState().keepInRoom([draggedNode.id], roomIdRef.current);
 
       flushPendingSnapshot();
     },
@@ -1941,11 +2078,22 @@ function SchematicCanvas() {
   const canvasWidth = useStore((s) => s.width);
   const canvasHeight = useStore((s) => s.height);
   const minZoom = useMemo(() => minZoomToFit(nodes, canvasWidth, canvasHeight), [nodes, canvasWidth, canvasHeight]);
-  const paintedNodes = useMemo(() => withNoteLayers(nodes), [nodes]);
+  const paintedNodes = useMemo(() => {
+    const layered = withNoteLayers(nodes);
+    return roomId && view ? nodesForRoomView(layered, roomId, view) : layered;
+  }, [nodes, roomId, view]);
+  const paintedEdges = useMemo(
+    () => (roomId && view ? edgesForRoomView(visibleEdges, view) : visibleEdges),
+    [visibleEdges, roomId, view],
+  );
+  // The first fit is React Flow's own; it only reads the options it is mounted with.
+  const [firstFit] = useState(() => (view ? { nodes: [...view.nodeIds].map((id) => ({ id })) } : undefined));
 
   return (
     <>
     <ReactFlow
+      // Port elements are looked up by id across the whole document, so each canvas needs its own.
+      id={paneId}
       ref={rfContainerRef}
       className={[
         debugEdges ? "debug-active" : "",
@@ -1954,7 +2102,7 @@ function SchematicCanvas() {
         panMode === "pan-first" && !shiftHeld && !isMobile ? "pan-mode" : "",
       ].filter(Boolean).join(" ") || undefined}
       nodes={paintedNodes}
-      edges={visibleEdges}
+      edges={paintedEdges}
       onNodesChange={onNodesChange}
       onNodeDragStart={onNodeDragStart}
       onNodeDrag={onNodeDrag}
@@ -1974,7 +2122,7 @@ function SchematicCanvas() {
       onReconnectStart={onReconnectStart}
       onReconnect={onReconnect}
       onReconnectEnd={onReconnectEnd}
-      isValidConnection={isValidConnection as never}
+      isValidConnection={isValidHere as never}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       onDragOver={onDragOver}
@@ -1983,6 +2131,9 @@ function SchematicCanvas() {
       selectionMode={selectionMode}
       panOnDrag={isMobile ? [0] : (panMode === "pan-first" ? (shiftHeld ? [1] : [0, 1]) : (spaceHeld ? [0, 1] : [1]))}
       fitView
+      fitViewOptions={firstFit}
+      // Heading for another pane is not reaching for more of this canvas.
+      autoPanOnConnect={!split}
       minZoom={minZoom}
       elevateNodesOnSelect={false}
       elevateEdgesOnSelect={false}
@@ -2008,8 +2159,9 @@ function SchematicCanvas() {
       onEdgeContextMenu={onEdgeContextMenu}
     >
       <ResizeSnapGuides dragGuides={snapGuides} />
-      {printView && <PageBoundaryOverlay />}
-      {showPortAddresses && <PortAddressLayer />}
+      {printView && !roomId && <PageBoundaryOverlay />}
+      {showPortAddresses && <PortAddressLayer lead={lead} shown={view?.nodeIds} />}
+      {view && <LeavingCableTags cables={view.leaving} />}
       {connectPreview && <ConnectPreviewLine preview={connectPreview} />}
       {debugEdges && (
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 flex gap-2">
@@ -2035,10 +2187,10 @@ function SchematicCanvas() {
       )}
       {!printView && <CanvasOriginOverlay />}
       <Background variant={BackgroundVariant.Dots} gap={GRID_SIZE} size={1} color={isDark ? "#374151" : "#d4d4d4"} />
-      <Controls position="bottom-right" />
-      <AutoRouteChip />
-      <AutoRouteConfirmDialog />
-      {showMinimap && (
+      <Controls position="bottom-right" onFitView={roomId ? () => void rfInstance.fitView(fitTargets()) : undefined} />
+      {focused && <AutoRouteChip />}
+      {focused && <AutoRouteConfirmDialog />}
+      {showMinimap && !roomId && (
         <>
           <MiniMap
             position="bottom-left"
@@ -2079,8 +2231,8 @@ function SchematicCanvas() {
       )}
       <RoutingDebugOverlay />
     </ReactFlow>
-    <RoutingTuningPanel />
-    <SelectionFilterBar />
+    {focused && <RoutingTuningPanel />}
+    {focused && <SelectionFilterBar />}
     {quickAddPos && (
       <QuickAddDevice
         position={quickAddPos}
@@ -2145,16 +2297,165 @@ function DemoBanner() {
   );
 }
 
+/** Makes a pane's React Flow reachable from the menus and dialogs outside it. */
+function PaneFlow({ paneId }: { paneId: string }) {
+  const flow = useReactFlow();
+  useLayoutEffect(() => registerFlow(paneId, flow as unknown as ReactFlowInstance), [paneId, flow]);
+  return null;
+}
+
+/** One page of the schematic, under the tabs of the pages open in this pane. */
+function PagePane({ paneId, size, lead, split }: { paneId: string; size: number; lead: boolean; split: boolean }) {
+  const { page, focused } = usePaneState(paneId);
+  const pageType = useSchematicStore((s) => s.pages.find((p) => p.id === page)?.type);
+  const roomId = roomOfPage(page);
+  return (
+    <ReactFlowProvider>
+      <PaneFlow paneId={paneId} />
+      <div
+        data-pane-id={paneId}
+        data-pane-focused={focused || undefined}
+        className="flex flex-col min-w-0 overflow-hidden"
+        style={{
+          flex: `${size} 1 0`,
+          // Which pane the menus and the keyboard act on. Only worth saying when there is a choice.
+          boxShadow: split && focused ? "inset 0 2px 0 #3b82f6" : undefined,
+        }}
+        onPointerDownCapture={() => focusPane(paneId)}
+        // A page dragged from the pages column or from another pane's tabs. Taken on the way
+        // down, before the canvas sees it as a device being dropped.
+        onDragOverCapture={(e) => {
+          if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onDropCapture={(e) => {
+          const data = e.dataTransfer.getData(PAGE_DRAG_TYPE);
+          if (!data) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dropPage(paneId, data);
+        }}
+        onFocusCapture={() => focusPane(paneId)}
+      >
+        <PageTabs paneId={paneId} />
+        {roomId && <RoomPath paneId={paneId} roomId={roomId} />}
+        {isCanvasPage(page) ? (
+          <div className="flex-1 min-h-0 relative">
+            <SchematicCanvas paneId={paneId} roomId={roomId} lead={lead} focused={focused} />
+          </div>
+        ) : pageType === "print-sheet" ? (
+          <PrintSheetPage pageId={page} />
+        ) : pageType === "patch-panel" ? (
+          <PatchPanelPage pageId={page} />
+        ) : (
+          <RackPage pageId={page} />
+        )}
+      </div>
+    </ReactFlowProvider>
+  );
+}
+
+/** The open panes side by side, with the canvas panels around them while any shows a canvas. */
+function Workspace() {
+  const panes = usePanes((s) => s.panes);
+  const focusedId = usePanes((s) => s.focusedId);
+  // The first pane that shows a canvas routes for all of them.
+  const leadId = useSchematicStore((s) =>
+    panes.find((p) => isCanvasPage(existingPage(p.id === focusedId ? s.activePage : p.page, s.pages, s.nodes)))?.id,
+  );
+  const split = panes.length > 1;
+  return (
+    <div className="flex flex-1 overflow-hidden">
+      <div data-print-hide data-mobile-hide>
+        <PagesPanel />
+      </div>
+      {leadId && (
+        <div data-print-hide data-mobile-hide>
+          <DeviceLibrary />
+        </div>
+      )}
+      <div className="flex flex-1 min-w-0">
+        {panes.map((pane, i) => (
+          <Fragment key={pane.id}>
+            <PagePane paneId={pane.id} size={pane.size} lead={pane.id === leadId} split={split} />
+            {i < panes.length - 1 && <PaneDivider paneId={pane.id} />}
+          </Fragment>
+        ))}
+      </div>
+      {leadId && (
+        <div data-print-hide className="hidden md:flex">
+          <SignalFlowDriver />
+          <ViewOptionsPanel />
+          <ShowInfoPanel />
+          <SignalColorPanel />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const printView = useSchematicStore((s) => s.printView);
   const activePage = useSchematicStore((s) => s.activePage);
-  const activePgType = useSchematicStore((s) => {
-    if (!s.activePage || s.activePage === "schematic") return null;
-    return s.pages.find((p) => p.id === s.activePage)?.type ?? null;
-  });
-  const isSchematicActive = activePage === "schematic";
+  const isSchematicActive = activePage === SCHEMATIC_PAGE;
   const undo = useSchematicStore((s) => s.undo);
   const redo = useSchematicStore((s) => s.redo);
+
+  // Before the load below, which brings the first pages.
+  useEffect(() => followPages(), []);
+
+  // Load saved state once, here rather than in a canvas: opening a second one must not put
+  // the autosave back over the open schematic. Ref-guarded because StrictMode double-invokes
+  // mount effects in dev, which loaded twice — harmless while the load succeeded, but once
+  // a failed load surfaced a toast (#240) it showed the error twice, stacked.
+  const didHydrateRef = useRef(false);
+  const loadFromLocalStorage = useSchematicStore((s) => s.loadFromLocalStorage);
+  useEffect(() => {
+    if (didHydrateRef.current) return;
+    didHydrateRef.current = true;
+    loadFromLocalStorage();
+  }, [loadFromLocalStorage]);
+
+  // Online/offline detection + cloud cache sync
+  useEffect(() => {
+    const store = useSchematicStore.getState();
+    const goOnline = () => {
+      store.setIsOnline(true);
+      refreshCloudCache();
+    };
+    const goOffline = () => store.setIsOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+
+    // Refresh cache on tab focus (if online and logged in)
+    const onFocus = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        checkSession().then((u) => { if (u) refreshCloudCache(); });
+      }
+    };
+    document.addEventListener("visibilitychange", onFocus);
+
+    // Poll navigator.onLine every 3s as a fallback — browser events
+    // don't always fire reliably (especially with DevTools offline toggle)
+    const interval = setInterval(() => {
+      const current = navigator.onLine;
+      if (current !== useSchematicStore.getState().isOnline) {
+        useSchematicStore.getState().setIsOnline(current);
+        if (current) refreshCloudCache();
+      }
+    }, 3000);
+
+    // Populate cache on mount if logged in
+    checkSession().then((u) => { if (u) refreshCloudCache(); });
+
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+      document.removeEventListener("visibilitychange", onFocus);
+      clearInterval(interval);
+    };
+  }, []);
 
   // MCP bridge (Beta): connect to the local MCP server when the user enables it.
   useMcpBridge();
@@ -2251,29 +2552,7 @@ export default function App() {
       <PendingSubmissionBanner />
       {printView && isSchematicActive && <PrintViewBar />}
       {isSchematicActive && <PrintTitleBlock />}
-      <PageTabs />
-      {isSchematicActive ? (
-        <div className="flex flex-1 overflow-hidden">
-          <div data-print-hide data-mobile-hide>
-            <DeviceLibrary />
-          </div>
-          <div className="flex-1">
-            <SchematicCanvas />
-            <SignalFlowDriver />
-          </div>
-          <div data-print-hide className="hidden md:flex">
-            <ViewOptionsPanel />
-            <ShowInfoPanel />
-            <SignalColorPanel />
-          </div>
-        </div>
-      ) : activePgType === "print-sheet" ? (
-        <PrintSheetPage />
-      ) : activePgType === "patch-panel" ? (
-        <PatchPanelPage />
-      ) : (
-        <RackPage />
-      )}
+      <Workspace />
       <DeviceEditor />
       <RoomEditor />
       <AnnotationEditor />

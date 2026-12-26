@@ -511,6 +511,7 @@ html, body, #root {
   }
 
   /* Hide UI chrome */
+  [data-pane-id]:not([data-pane-focused]),
   [data-print-hide],
   [data-print-dialog],
   .react-flow__minimap,
@@ -587,4 +588,21 @@ html, body, #root {
   .react-flow__controls {
     display: none !important;
   }
+}
+
+/* A room's tab (roomViews.ts): what lies outside the room stays on the canvas, because routing
+   measures it there, but can't be seen or touched. The rooms around it keep a faint outline,
+   so making this one larger doesn't run over a neighbour unseen. */
+.react-flow__node.outside-room-view {
+  pointer-events: none !important;
+}
+.react-flow__node.outside-room-view:not(.react-flow__node-room),
+[data-export-capturing] .react-flow__node.outside-room-view {
+  visibility: hidden !important;
+}
+.react-flow__node-room.outside-room-view {
+  opacity: 0.35;
+}
+.react-flow__node.outside-room-view * {
+  pointer-events: none !important;
 }

@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
 import type { DeviceTemplate } from "../types";
 import { useSchematicStore, GRID_SIZE } from "../store";
+import { activeRoomId, addToActiveView } from "../paneStore";
 import { scoreTemplate } from "../templateSearch";
 import { signalLabel } from "../typeRegistry";
 import { estimateDeviceWidth, stampNewDevice } from "../deviceWidth";
@@ -178,11 +179,13 @@ export default function QuickAddDevice({
         x: Math.round((position.x - w / 2) / GRID_SIZE) * GRID_SIZE,
         y: Math.round((position.y - h / 2) / GRID_SIZE) * GRID_SIZE,
       };
-      addDevice(template, centered);
+      addToActiveView(() => addDevice(template, centered));
       setTimeout(() => {
         const state = useSchematicStore.getState();
         const lastDevice = state.nodes.filter((n) => n.type === "device").at(-1);
-        if (lastDevice) reparentNode(lastDevice.id, centered, { skipUndo: true });
+        if (!lastDevice) return;
+        // A room's tab has already placed it, wherever the click was.
+        if (!activeRoomId()) reparentNode(lastDevice.id, centered, { skipUndo: true });
       }, 0);
       onClose();
     },
@@ -196,13 +199,13 @@ export default function QuickAddDevice({
           x: Math.round((position.x - 100) / GRID_SIZE) * GRID_SIZE,
           y: Math.round((position.y - 50) / GRID_SIZE) * GRID_SIZE,
         };
-        addNote(centered);
+        addToActiveView(() => addNote(centered));
       } else if (item.kind === "room") {
         const centered = {
           x: Math.round((position.x - 200) / GRID_SIZE) * GRID_SIZE,
           y: Math.round((position.y - 150) / GRID_SIZE) * GRID_SIZE,
         };
-        addRoom("Room", centered);
+        addToActiveView(() => addRoom("Room", centered));
       } else if (item.kind === "create") {
         onOpenDeviceCreator?.();
       }

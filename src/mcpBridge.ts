@@ -14,10 +14,12 @@
  * command. The server additionally checks the request Origin.
  */
 import { useEffect } from "react";
-import { useReactFlow, type Connection, type ReactFlowInstance } from "@xyflow/react";
+import { type Connection, type ReactFlowInstance } from "@xyflow/react";
 import { captureBounds, captureFlowRegion, EXPORT_PADDING, type FlowRect } from "./exportUtils";
 import { abortable, runExclusiveCapture } from "./captureGuards";
 import { connectionPatchTargets, sourceLegByLink } from "./connectionMenu";
+import { activeCanvasElement, activeViewportElement, useActiveFlow } from "./paneStore";
+import { existingPage } from "./roomViews";
 import { findBestEnclosingRoom, getAbsolutePosition, nodeCenterFromAbsolute, useSchematicStore, type HoldInRoom } from "./store";
 import { CABLE_ID_DIGITS_MAX, CABLE_ID_DIGITS_MIN, normalizeCableIdPrefix } from "./cableIdFormat";
 import { isKnownSignal } from "./typeRegistry";
@@ -687,8 +689,7 @@ function placeDeviceInRackCore(p: PlaceDeviceInRackParams) {
 // capture_screenshot support
 // ---------------------------------------------------------------------------
 
-/** The editor's React Flow instance, registered by useMcpBridge (which runs inside
- *  the app's ReactFlowProvider). Needed for node bounds and screen→flow mapping. */
+/** The React Flow instance of the pane the user is in, registered by useMcpBridge. Needed for node bounds and screen→flow mapping. */
 let flowInstance: ReactFlowInstance | null = null;
 export function setFlowInstance(rf: ReactFlowInstance | null) {
   flowInstance = rf;
@@ -704,7 +705,7 @@ function delay(ms: number): Promise<void> {
 /** The canvas is mounted and everything on it is measured. Connections aren't drawn
  *  until the devices at their ends are. */
 function canvasReady(rf: ReactFlowInstance): boolean {
-  return !!document.querySelector(".react-flow__viewport")
+  return !!activeViewportElement()
     && rf.getNodes().every((n) => n.hidden || rf.getInternalNode(n.id)?.internals.handleBounds !== undefined);
 }
 
@@ -732,8 +733,8 @@ async function withSchematicPage<T>(rf: ReactFlowInstance, signal: AbortSignal, 
     }
     return result;
   } finally {
-    const { activePage, pages } = st();
-    if (activePage === "schematic" && pages.some((p) => p.id === prev)) {
+    const { activePage, pages, nodes } = st();
+    if (activePage === "schematic" && existingPage(prev, pages, nodes) === prev) {
       st().setActivePage(prev);
       // Leaving the Patch Bay drops these; the user never left as far as they know.
       useSchematicStore.setState({ patchAssignEdgeId, patchTracedEdgeId });
@@ -780,7 +781,7 @@ async function captureScreenshot(params: CaptureScreenshotParams, signal: AbortS
     let region: FlowRect;
     let nodeCount: number;
     if (scope === "view") {
-      const pane = document.querySelector(".react-flow") as HTMLElement | null;
+      const pane = activeCanvasElement();
       if (!pane) throw new CommandError("The schematic canvas is not visible.");
       const r = pane.getBoundingClientRect();
       const a = rf.screenToFlowPosition({ x: r.left, y: r.top }, { snapToGrid: false });
@@ -1974,7 +1975,7 @@ export const mcpBridge = new BridgeController();
 
 /** Mount once (in App). Starts/stops the bridge as the Beta setting changes. */
 export function useMcpBridge() {
-  const rf = useReactFlow();
+  const rf = useActiveFlow();
   useEffect(() => {
     setFlowInstance(rf as unknown as ReactFlowInstance);
     return () => { if (flowInstance === (rf as unknown)) setFlowInstance(null); };

@@ -44,6 +44,9 @@ async function dragEnd(page: Page, edgeId: string, end: "source" | "target", to:
   const grip = page.locator(`.react-flow__edge[data-id="${edgeId}"] .react-flow__edgeupdater-${end}`);
   const r = (await grip.boundingBox())!;
   const from = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  // Start from the grip: on its way from the window's corner the pointer can pass near the
+  // edge of the canvas, which pans it and moves the port being aimed at.
+  await page.mouse.move(from.x, from.y);
   // Other cables can lie over the grip, so press on it directly.
   await grip.dispatchEvent("mousedown", { button: 0, clientX: from.x, clientY: from.y, bubbles: true });
   await page.mouse.move(from.x, from.y + 60, { steps: 5 });

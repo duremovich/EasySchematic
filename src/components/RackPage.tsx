@@ -2,11 +2,10 @@ import { useSchematicStore } from "../store";
 import RackRenderer from "./RackRenderer";
 import RackSidebar from "./RackSidebar";
 
-export default function RackPage() {
-  const activePage = useSchematicStore((s) => s.activePage);
+export default function RackPage({ pageId }: { pageId: string }) {
   const pages = useSchematicStore((s) => s.pages);
 
-  const page = pages.find((p) => p.id === activePage);
+  const page = pages.find((p) => p.id === pageId);
   if (!page || page.type !== "rack-elevation") return null;
 
   return (
