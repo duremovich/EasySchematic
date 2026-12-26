@@ -104,6 +104,27 @@ export default function ConnectionsPage() {
         needs both endpoints anchored in real space to do the math.
       </p>
 
+      <h2>Checking the schematic</h2>
+      <p>
+        <strong>View → Check Schematic</strong> opens a panel beside the canvas that lists what is likely to fail
+        on site, and keeps it up to date while you work. Click an item to see it on the canvas. It never blocks or changes anything by itself.
+      </p>
+      <ul>
+        <li>
+          <strong>Runs that are too long</strong> — cable lengths, or the estimates when none is set, are added up
+          through patch panels, normalled jacks and inline adapters, and compared with the usual maximum over
+          copper: HDMI 15 m, SDI 100 m (12G-SDI reaches less, about 45 m), network 100 m, AES50 100 m, USB 5 m.
+          Other signals, fiber and wireless are not checked
+        </li>
+        <li>
+          <strong>Incomplete runs</strong> — connections that end at a patch panel, and converters with only
+          their input or only their output connected
+        </li>
+      </ul>
+      <p>
+        Connections with no length can't be measured, so the panel tells you how many there are.
+      </p>
+
       <h2>Line styles</h2>
       <p>
         Each connection can have a custom <strong>line style</strong> — solid (default),

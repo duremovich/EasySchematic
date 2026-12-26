@@ -36,6 +36,7 @@ import { isDeviceEditorOpen } from "./deviceEditorHistory";
 import SignalColorPanel from "./components/SignalColorPanel";
 import ShowInfoPanel from "./components/ShowInfoPanel";
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
+import CheckPanel from "./components/CheckPanel";
 import MenuBar from "./components/MenuBar";
 import EdgeContextMenu from "./components/EdgeContextMenu";
 import IncompatibleConnectionDialog from "./components/IncompatibleConnectionDialog";
@@ -2266,6 +2267,7 @@ export default function App() {
             <ShowInfoPanel />
             <SignalColorPanel />
           </div>
+          <CheckPanel />
         </div>
       ) : activePgType === "print-sheet" ? (
         <PrintSheetPage />
