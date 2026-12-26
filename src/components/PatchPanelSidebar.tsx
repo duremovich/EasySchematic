@@ -182,7 +182,7 @@ export default function PatchPanelSidebar() {
                 <button
                   className="font-semibold text-neutral-800 truncate text-left"
                   title="Click to scroll to panel · double-click to rename"
-                  onClick={() => document.getElementById(`ppblk-${p.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                  onClick={(e) => (e.currentTarget.closest("[data-pane-id]") ?? document).querySelector(`[id="ppblk-${p.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
                   onDoubleClick={() => { setRenamingId(p.id); setRenameValue(data.label || ""); }}
                 >
                   {data.label || "Unnamed Panel"}

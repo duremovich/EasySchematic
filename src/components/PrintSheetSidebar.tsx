@@ -1,15 +1,14 @@
 import { useSchematicStore } from "../store";
 import type { RackElevationPage } from "../types";
 
-export default function PrintSheetSidebar() {
+export default function PrintSheetSidebar({ pageId }: { pageId: string }) {
   const pages = useSchematicStore((s) => s.pages);
-  const activePage = useSchematicStore((s) => s.activePage);
   const addViewport = useSchematicStore((s) => s.addViewport);
 
   const elevationPages = pages.filter((p): p is RackElevationPage => p.type === "rack-elevation");
 
-  const handleDragStart = (e: React.DragEvent, pageId: string, rackId: string, kind: "rack-front" | "rack-rear" | "rack-side") => {
-    e.dataTransfer.setData("application/x-print-viewport", JSON.stringify({ pageId, rackId, kind }));
+  const handleDragStart = (e: React.DragEvent, rackPageId: string, rackId: string, kind: "rack-front" | "rack-rear" | "rack-side") => {
+    e.dataTransfer.setData("application/x-print-viewport", JSON.stringify({ pageId: rackPageId, rackId, kind }));
     e.dataTransfer.effectAllowed = "copy";
   };
 
@@ -37,8 +36,7 @@ export default function PrintSheetSidebar() {
                   draggable
                   onDragStart={(e) => handleDragStart(e, ep.id, rack.id, kind)}
                   onClick={() => {
-                    if (!activePage) return;
-                    addViewport(activePage, {
+                    addViewport(pageId, {
                       kind,
                       rackRefPageId: ep.id,
                       rackRefId: rack.id,

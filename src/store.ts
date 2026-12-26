@@ -50,6 +50,7 @@ import { stampNewDevice } from "./deviceWidth";
 import { reanchorWidthChanges } from "./deviceWidthRefit";
 import { transformLabel } from "./labelCaseUtils";
 import { findFreeAdapterSlot, ADAPTER_GAP, DEVICE_W_EST } from "./adapterPlacement";
+import { boxAt, existingPage, roomOfPage, roomView, shiftIntoFrame } from "./roomViews";
 import { adapterLegs, resolveHiddenAdapterIds, syncHiddenAdapterStyles } from "./adapterVisibility";
 import { findPortByHandle, reattachHandles, strippedHandleId } from "./portHandles";
 import { textStubSideForPort, textStubBoxPosition } from "./textStub";
@@ -711,6 +712,9 @@ interface SchematicState {
 
   // Selection
   selectAll: () => void;
+  /** Put nodes back inside a room's frame, as one group, and make them part of the room.
+   *  Takes no undo step: it finishes an edit that has already taken one. */
+  keepInRoom: (nodeIds: readonly string[], roomId: string) => void;
   /** Select exactly the given edge ids (deselecting all other edges and all nodes). */
   selectEdges: (ids: string[]) => void;
 
@@ -5679,10 +5683,48 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
 
   selectAll: () => {
     const state = get();
+    // In a room's tab "all" is what the tab shows: the next key may well be Delete.
+    const roomId = roomOfPage(existingPage(state.activePage, state.pages, state.nodes));
+    const view = roomId ? roomView(roomId, state.nodes, state.edges, state.hiddenAdapterNodeIds) : null;
     set({
-      nodes: state.nodes.map((n) => ({ ...n, selected: n.type !== "room" })),
-      edges: state.edges.map((e) => ({ ...e, selected: true })),
+      nodes: state.nodes.map((n) => ({ ...n, selected: n.type !== "room" && (!view || view.nodeIds.has(n.id)) })),
+      edges: state.edges.map((e) => ({ ...e, selected: !view || view.edgeIds.has(e.id) })),
     });
+  },
+
+  keepInRoom: (nodeIds, roomId) => {
+    const state = get();
+    const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+    const room = nodeMap.get(roomId);
+    if (room?.type !== "room") return;
+    const ids = new Set(nodeIds);
+    // Cable handles sit in canvas coordinates and never belong to a room; anything whose
+    // parent is in the group rides along with it.
+    const moving = state.nodes.filter((n) =>
+      ids.has(n.id) && n.id !== roomId && n.type !== "waypoint" && n.type !== "bundle-junction" && !(n.parentId && ids.has(n.parentId)),
+    );
+    const frame = boxAt(room, getAbsolutePosition(roomId, nodeMap));
+    const at = new Map(moving.map((n) => [n.id, getAbsolutePosition(n.id, nodeMap)]));
+    const { dx, dy } = shiftIntoFrame(moving.map((n) => boxAt(n, at.get(n.id)!)), frame, GRID_SIZE);
+
+    const inRoom = (n: SchematicNode | undefined): boolean => {
+      for (let p = n; p; p = p.parentId ? nodeMap.get(p.parentId) : undefined) if (p.id === roomId) return true;
+      return false;
+    };
+    const placed = new Map<string, SchematicNode>();
+    for (const n of moving) {
+      if (!dx && !dy && inRoom(n)) continue;
+      const abs = { x: at.get(n.id)!.x + dx, y: at.get(n.id)!.y + dy };
+      const center = nodeCenterFromAbsolute(n, abs);
+      const best = findBestEnclosingRoom(n.id, n.type === "room", center.x, center.y, state.nodes, nodeMap);
+      // A room inside this one may take it; a neighbour that overlaps the frame may not.
+      const parentId = best && inRoom(best) ? best.id : roomId;
+      const origin = getAbsolutePosition(parentId, nodeMap);
+      placed.set(n.id, { ...n, parentId, position: { x: abs.x - origin.x, y: abs.y - origin.y } } as SchematicNode);
+    }
+    if (placed.size === 0) return;
+    set({ nodes: sortNodesParentFirst(state.nodes.map((n) => placed.get(n.id) ?? n)) });
+    get().saveToLocalStorage();
   },
 
   selectEdges: (ids) => {
@@ -7081,6 +7123,14 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // StrictMode double-invokes effects (mount → cleanup → mount), and that cleanup
     // wiped an arm set moments earlier by "Patch via Panel..." on the schematic.
     const target = state.pages.find((p) => p.id === pageId);
+    // A selection made on one tab can be out of sight on the next, where Delete would still
+    // act on it. Only room tabs hide anything.
+    if (pageId !== state.activePage && (roomOfPage(pageId) !== null || roomOfPage(state.activePage) !== null)) {
+      set({
+        nodes: state.nodes.some((n) => n.selected) ? state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)) : state.nodes,
+        edges: state.edges.some((e) => e.selected) ? state.edges.map((e) => (e.selected ? { ...e, selected: false } : e)) : state.edges,
+      });
+    }
     set(target?.type === "patch-panel"
       ? { activePage: pageId }
       : { activePage: pageId, patchAssignEdgeId: null, patchTracedEdgeId: null });

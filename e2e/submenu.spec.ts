@@ -67,7 +67,7 @@ async function openConnectionMenu(page: Page, opts: { dark?: boolean; edgeId?: s
     localStorage.setItem("easyschematic-theme", dark ? "dark" : "light");
   }, !!opts.dark);
   const edgeId = opts.edgeId ?? "edge-2";
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1312, height: 800 });
   await openTestFixture(page);
   await page.waitForTimeout(1_000);
   await page.locator(".react-flow__controls-fitview").click();

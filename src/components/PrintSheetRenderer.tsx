@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSchematicStore } from "../store";
+import { inIdlePane } from "../paneStore";
 import type { PrintSheetPage, PrintViewport, RackElevationPage, DeviceData, RackData, TitleBlock, TitleBlockLayout } from "../types";
 import { getPaperSize, PAGE_MARGIN_IN, TITLE_BLOCK_HEIGHT_IN } from "../printConfig";
 import { PX_PER_MM } from "../rackUtils";
@@ -226,6 +227,7 @@ export default function PrintSheetRenderer({ page }: Props) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (inIdlePane(containerRef.current)) return;
       if (e.key === "Control") ctrlHeldRef.current = true;
       if (e.key === " ") {
         if (document.activeElement && (document.activeElement as HTMLElement).tagName === "INPUT") return;

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   BaseEdge,
   useStore,
+  useStoreApi,
   type EdgeProps,
 } from "@xyflow/react";
 import { useSchematicStore } from "../store";
@@ -21,14 +22,15 @@ import { DEFAULT_LINE_WIDTH, effectiveLineWidth } from "../lineWidth";
 import { enterStubLink, leaveStubLink, useStubHover } from "../stubHover";
 import SignalFlowOverlay from "./SignalFlowOverlay";
 
-let labelLayer: { flow: HTMLElement; el: Element } | null = null;
+const labelLayers = new WeakMap<HTMLElement, Element>();
 
-/** The div React Flow puts cable labels in, found once and shared (#437). */
+/** The div React Flow puts cable labels in, found once per canvas and shared (#437). */
 function labelLayerOf(flow: HTMLElement | null): Element | null {
   if (!flow) return null;
-  if (labelLayer?.flow === flow && labelLayer.el.isConnected) return labelLayer.el;
+  const known = labelLayers.get(flow);
+  if (known?.isConnected) return known;
   const el = flow.querySelector(".react-flow__edgelabel-renderer");
-  labelLayer = el && { flow, el };
+  if (el) labelLayers.set(flow, el);
   return el;
 }
 
@@ -65,6 +67,7 @@ function OffsetEdgeComponent({
   });
   const style = liveStroke ? { ...storedStyle, stroke: liveStroke } : storedStyle;
   const debugEdges = useSchematicStore((s) => s.debugEdges);
+  const flowStore = useStoreApi();
   const debugShowLabels = useSchematicStore((s) => s.debugShowLabels);
 
   // Hover state for showing visual reconnect indicators in HTML layer
@@ -79,7 +82,7 @@ function OffsetEdgeComponent({
   const stubLinkHovered = useStubHover((s) => stubLinkId !== null && s.linkId === stubLinkId);
 
   useEffect(() => {
-    const el = document.querySelector(`.react-flow__edge[data-id="${id}"]`);
+    const el = flowStore.getState().domNode?.querySelector(`.react-flow__edge[data-id="${id}"]`);
     if (!el) return;
     const owner = `edge:${id}`;
     const onEnter = () => { setIsHovered(true); enterStubLink(stubLinkId, owner); };
@@ -109,7 +112,7 @@ function OffsetEdgeComponent({
       // go of the stub hover here or the stub stays lit (#405).
       leaveStubLink(owner);
     };
-  }, [id, stubLinkId]);
+  }, [id, stubLinkId, flowStore]);
 
   // Read pre-computed route from store (serialized to string to avoid re-render loops)
   const routeStr = useSchematicStore((s) => {

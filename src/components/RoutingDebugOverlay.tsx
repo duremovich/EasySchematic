@@ -1,5 +1,6 @@
 import { useViewport } from "@xyflow/react";
 import { useSchematicStore } from "../store";
+import { activeCanvasElement } from "../paneStore";
 import { CELL_SIZE } from "../pathfinding";
 
 /** Renders routing debug visuals (obstacles, penalty zones, edge paths) on the canvas.
@@ -36,7 +37,7 @@ export default function RoutingDebugOverlay() {
         <g transform={`translate(${vx}, ${vy}) scale(${zoom})`}>
           {/* A* pathfinding grid — intersections are the nodes A* traverses */}
           {showGrid && (() => {
-            const rfEl = document.querySelector(".react-flow");
+            const rfEl = activeCanvasElement();
             if (!rfEl) return null;
             const rect = rfEl.getBoundingClientRect();
             const flowLeft = -vx / zoom;

@@ -1,6 +1,6 @@
 import { useCallback } from "react";
-import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore } from "../store";
+import { useActiveFlow } from "../paneStore";
 import type { StubLabelData, StubLabelPageMode } from "../types";
 import { selectedConnectionEdges, stubbedLinkIdsOf } from "../stubSelection";
 import { useContextMenuPosition } from "../hooks/useContextMenuPosition";
@@ -18,7 +18,7 @@ const closeMenu = () => useSchematicStore.setState({ stubLabelContextMenu: null 
  *  on a stubbed connection the tags are what's on screen, the legs are short. */
 export default function StubLabelContextMenu() {
   const menu = useSchematicStore((s) => s.stubLabelContextMenu);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition } = useActiveFlow();
   const { ref: menuRef, pos: menuPos } = useContextMenuPosition(
     menu?.screenX ?? 0,
     menu?.screenY ?? 0,

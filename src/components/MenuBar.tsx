@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useReactFlow } from "@xyflow/react";
+import type { ReactFlowInstance } from "@xyflow/react";
 import { useSchematicStore } from "../store";
+import { activeCanvasElement, addToActiveView, onWholeSchematic, useActiveFlow, usePanes } from "../paneStore";
 import { exportImage } from "../exportUtils";
 import { exportDxf } from "../dxfExport";
 import { exportPdf } from "../pdfExport";
@@ -125,6 +126,16 @@ function MenuDropdown({ items, onClose }: { items: MenuEntry[]; onClose: () => v
 
 // ─── Main MenuBar ────────────────────────────────────────────────
 
+/** Where a menu places a new item: mid-window, or mid-pane when there are several. */
+function canvasCenter(flow: ReactFlowInstance): { x: number; y: number } {
+  const box = usePanes.getState().panes.length > 1 ? activeCanvasElement()?.getBoundingClientRect() : null;
+  return flow.screenToFlowPosition(
+    box
+      ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+  );
+}
+
 export default function MenuBar() {
   const {
     schematicName,
@@ -141,7 +152,7 @@ export default function MenuBar() {
   const undoSize = useSchematicStore((s) => s.undoSize);
   const redoSize = useSchematicStore((s) => s.redoSize);
 
-  const reactFlowInstance = useReactFlow();
+  const reactFlowInstance = useActiveFlow();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const archiveInputRef = useRef<HTMLInputElement>(null);
   /** An archive waiting for "replace or keep mine?". */
@@ -487,18 +498,18 @@ export default function MenuBar() {
 
   const doExportPng = () => exportImage(reactFlowInstance, { format: "png", pixelRatio: 4 });
   const doExportSvg = () => exportImage(reactFlowInstance, { format: "svg" });
-  const doExportDxf = () => exportDxf(reactFlowInstance);
+  const doExportDxf = () => onWholeSchematic(() => exportDxf(reactFlowInstance));
   const doExportPdf = () => {
     const state = useSchematicStore.getState();
     const paper = getPaperSize(state.printPaperId, state.printCustomWidthIn, state.printCustomHeightIn);
-    exportPdf(
+    void onWholeSchematic(() => exportPdf(
       reactFlowInstance,
       paper,
       state.printOrientation,
       state.printScale,
       state.titleBlock,
       state.titleBlockLayout,
-    );
+    ));
   };
 
   const doExportRackPdf = async () => {
@@ -540,10 +551,10 @@ export default function MenuBar() {
   const addAnnotation = useCallback((shape: AnnotationData["shape"]) => {
     const state = useSchematicStore.getState();
     state.pushSnapshot();
-    const viewport = reactFlowInstance.getViewport();
     // Place annotation in the center of the current viewport
-    const x = (-viewport.x + window.innerWidth / 2) / viewport.zoom - 100;
-    const y = (-viewport.y + window.innerHeight / 2) / viewport.zoom - 50;
+    const center = canvasCenter(reactFlowInstance);
+    const x = center.x - 100;
+    const y = center.y - 50;
     const isSquare = shape === "circle" || shape === "diamond";
     const newNode: SchematicNode = {
       id: `annotation-${Date.now()}`,
@@ -552,7 +563,7 @@ export default function MenuBar() {
       data: { shape, color: "rgba(59, 130, 246, 0.15)", borderColor: "#3b82f6" } as AnnotationData,
       style: { width: isSquare ? 100 : 200, height: 100 },
     };
-    useSchematicStore.setState({ nodes: [...state.nodes, newNode] });
+    addToActiveView(() => useSchematicStore.setState({ nodes: [...state.nodes, newNode] }));
     state.saveToLocalStorage();
   }, [reactFlowInstance]);
 
@@ -562,8 +573,7 @@ export default function MenuBar() {
     input.accept = "image/*,application/pdf,.pdf";
     input.multiple = true;
     input.onchange = () => {
-      const center = reactFlowInstance.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
-      void insertImageFiles([...(input.files ?? [])], center);
+      void insertImageFiles([...(input.files ?? [])], canvasCenter(reactFlowInstance));
     };
     input.click();
   }, [reactFlowInstance]);
@@ -630,7 +640,7 @@ export default function MenuBar() {
       { type: "item", label: "Redo", shortcut: "Ctrl+Shift+Z", disabled: redoSize === 0, onClick: redo },
       { type: "separator" },
       { type: "item", label: "Copy", shortcut: "Ctrl+C", onClick: () => useSchematicStore.getState().copySelected() },
-      { type: "item", label: "Paste", shortcut: "Ctrl+V", onClick: () => useSchematicStore.getState().pasteClipboard() },
+      { type: "item", label: "Paste", shortcut: "Ctrl+V", onClick: () => addToActiveView(useSchematicStore.getState().pasteClipboard) },
       { type: "item", label: "Delete", shortcut: "Del", onClick: () => useSchematicStore.getState().removeSelected() },
       { type: "separator" },
       { type: "item", label: "Select All", shortcut: "Ctrl+A", onClick: () => useSchematicStore.getState().selectAll() },

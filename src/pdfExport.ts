@@ -15,6 +15,7 @@ import type { TitleBlock, TitleBlockLayout, SchematicNode, ConnectionEdge } from
 import type { RoutedEdge } from "./edgeRouter";
 import { computeCellRects, normalizeSizes, getFieldValue } from "./titleBlockLayout";
 import { useSchematicStore } from "./store";
+import { activeCanvasElement, activeViewportElement } from "./paneStore";
 import { buildCrossingLabelInfo, crossingLabelText } from "./crossingLabels";
 import { transformLabelNow } from "./labelCaseUtils";
 import { collectColorKeyEntries, layoutColorKey, type ColorKeyEntry } from "./colorKeyLayout";
@@ -827,7 +828,7 @@ export async function exportPdf(
   await runExclusiveCapture(async () => {
     // Save current state
     const savedViewport = rfInstance.getViewport();
-    const container = document.querySelector(".react-flow") as HTMLElement;
+    const container = activeCanvasElement()!;
     const savedWidth = container.style.width;
     const savedHeight = container.style.height;
 
@@ -881,7 +882,7 @@ export async function exportPdf(
         await waitForRender(200);
 
         // Capture the viewport element
-        const viewportEl = document.querySelector(".react-flow__viewport") as HTMLElement;
+        const viewportEl = activeViewportElement()!;
         if (!viewportEl) continue;
 
         const stall = stallSignal();

@@ -1,13 +1,13 @@
 import { memo, useCallback, useState, useRef, useEffect, useMemo } from "react";
-import { useReactFlow } from "@xyflow/react";
 import { useSchematicStore } from "../store";
+import { useActiveFlow } from "../paneStore";
 import { PAPER_SIZES, getPaperSize, printTitleBlockHeightIn } from "../printConfig";
 import { computePageGrid } from "../printPageGrid";
 import { exportPdf } from "../pdfExport";
 import { collectColorKeyEntries } from "../colorKeyLayout";
 
 function PrintViewBar() {
-  const rfInstance = useReactFlow();
+  const rfInstance = useActiveFlow();
 
   const printPaperId = useSchematicStore((s) => s.printPaperId);
   const printOrientation = useSchematicStore((s) => s.printOrientation);

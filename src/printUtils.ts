@@ -1,4 +1,5 @@
 import { type ReactFlowInstance, getViewportForBounds } from "@xyflow/react";
+import { activeCanvasElement } from "./paneStore";
 import {
   type PaperSize,
   type Orientation,
@@ -40,7 +41,7 @@ export function executePrint(
   document.head.appendChild(style);
 
   // Find the React Flow container
-  const container = document.querySelector(".react-flow") as HTMLElement;
+  const container = activeCanvasElement()!;
   if (!container) return;
 
   // Save current state
