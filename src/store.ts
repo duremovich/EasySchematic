@@ -51,7 +51,7 @@ import { reanchorWidthChanges } from "./deviceWidthRefit";
 import { transformLabel } from "./labelCaseUtils";
 import { findFreeAdapterSlot, ADAPTER_GAP, DEVICE_W_EST } from "./adapterPlacement";
 import { adapterLegs, resolveHiddenAdapterIds, syncHiddenAdapterStyles } from "./adapterVisibility";
-import { findPortByHandle, strippedHandleId } from "./portHandles";
+import { findPortByHandle, reattachHandles, strippedHandleId } from "./portHandles";
 import { textStubSideForPort, textStubBoxPosition } from "./textStub";
 import { DEFAULT_SCROLL_CONFIG, DEFAULT_LABEL_CASE, DEFAULT_DISTANCE_SETTINGS, DEFAULT_PAN_MODE, DEFAULT_STUB_LABEL_SHOW_ARROW, DEFAULT_STUB_LABEL_SHOW_PORT, DEFAULT_STUB_LABEL_SHOW_ROOM, DEFAULT_STUB_LABEL_PAGE_MODE, DEFAULT_STUB_LABEL_MODE, DEFAULT_CONNECTION_TYPE, portSide } from "./types";
 import {
@@ -2828,15 +2828,17 @@ function revalidateRestoredState(
   return conflicts;
 }
 
+/** Drop connections whose device or port is gone, and point the rest at the handles their
+ *  ports have, so a file saved with stale ones gets its hidden cables back. */
 function removeOrphanedEdges(nodes: SchematicNode[], edges: ConnectionEdge[]): ConnectionEdge[] {
-  return edges.filter((e) => {
+  return reattachHandles(nodes, edges.filter((e) => {
     const srcNode = nodes.find((n) => n.id === e.source);
     const tgtNode = nodes.find((n) => n.id === e.target);
     if (!srcNode || !tgtNode) return false;
     if (srcNode.type === "device" && !getPortFromHandle(nodes, e.source, e.sourceHandle ?? null)) return false;
     if (tgtNode.type === "device" && !getPortFromHandle(nodes, e.target, e.targetHandle ?? null)) return false;
     return true;
-  });
+  }));
 }
 
 function loadCustomTemplates(): DeviceTemplate[] {
@@ -4285,12 +4287,11 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const renamed = !oldNode || data.label !== (oldNode.data as DeviceData).label;
     const baseLabel = renamed ? undefined : (oldNode.data as DeviceData).baseLabel;
 
-    set({
-      nodes: renumberNodes(get().nodes.map((n) => {
-        if (n.id !== nodeId || n.type !== "device") return n;
-        return { ...n, data: { ...data, baseLabel } } as DeviceNode;
-      })),
-    });
+    const nodes = renumberNodes(get().nodes.map((n) => {
+      if (n.id !== nodeId || n.type !== "device") return n;
+      return { ...n, data: { ...data, baseLabel } } as DeviceNode;
+    }));
+    set({ nodes, edges: reattachHandles(nodes, get().edges) });
 
     // Sync directAttach flag on connected edges when port DA changes
     const newPortMap = new Map(data.ports.map((p) => [p.id, p]));
@@ -4487,13 +4488,12 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     const oldPorts = node.data.ports;
 
     pushUndo({ nodes: state.nodes, edges: state.edges });
-    set({
-      nodes: state.nodes.map((n) =>
-        n.id === nodeId && n.type === "device"
-          ? ({ ...n, data: result.updatedData } as DeviceNode)
-          : n,
-      ),
-    });
+    const nodes = state.nodes.map((n) =>
+      n.id === nodeId && n.type === "device"
+        ? ({ ...n, data: result.updatedData } as DeviceNode)
+        : n,
+    );
+    set({ nodes, edges: reattachHandles(nodes, state.edges) });
 
     // Syncing keeps port IDs stable but can change a port's signal type under a live
     // cable, stranding it exactly like a hand edit — so stage the same conflicts
@@ -4557,7 +4557,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       } as DeviceNode;
     });
 
-    set({ nodes: newNodes });
+    set({ nodes: newNodes, edges: reattachHandles(newNodes, state.edges) });
 
     // The propagated port changes can strand these instances' connections exactly like a
     // direct edit, so run the same revalidation over every updated instance and fold the
@@ -9137,7 +9137,12 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     // Hidden adapters splice into one connection drawn straight through, exactly as on
     // the A* path — and the hidden set is published from here too, or nothing hides
     // while auto-route is off (#425).
-    const splice = spliceHiddenAdapters(state.nodes, state.edges, state.edges, state.hideAdapters, true);
+    // Connections of a hidden signal type get no route here either, or drawn ones hop over them.
+    const hiddenSignals = new Set(state.hiddenSignalTypes ? state.hiddenSignalTypes.split(",") : []);
+    const shownEdges = hiddenSignals.size > 0
+      ? state.edges.filter((e) => !hiddenSignals.has(e.data?.signalType ?? ""))
+      : state.edges;
+    const splice = spliceHiddenAdapters(state.nodes, state.edges, shownEdges, state.hideAdapters, true);
 
     // Bundle members route along one shared trunk (straight L-gather + trunk + L-fan, no
     // A*). Tally present members per bundle; a bundle is live only with ≥2 members.

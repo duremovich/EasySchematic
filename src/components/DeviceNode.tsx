@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { DeviceNode as DeviceNodeType, Port } from "../types";
 import { portSide } from "../types";
 import { useSchematicStore } from "../store";
-import { deviceHandleUse } from "../storeLookups";
+import { deviceHandleUse, isSourceHandle } from "../storeLookups";
 import {
   resolveAuxiliaryLine,
   auxRowHeight,
@@ -108,6 +108,10 @@ function DeviceNodeComponent({ id, data, selected }: NodeProps<DeviceNodeType>) 
     () => new Set(connectedHandleStr ? connectedHandleStr.split(",") : []),
     [connectedHandleStr],
   );
+  // Input ports a connection starts from: a cable kept after its output became an input.
+  // React Flow only finds a connection's start on a source handle.
+  const startingInputs = useSchematicStore((s) =>
+    data.ports.filter((p) => p.direction === "input" && isSourceHandle(s.edges, id, p.id)).map((p) => p.id).join(","));
   // Ports sharing an exclusive group with another connected port (#414).
   // Scoped by slot so two identical cards in one frame don't flag each other.
   const exclusiveConflictIds = useMemo(
@@ -235,7 +239,7 @@ function DeviceNodeComponent({ id, data, selected }: NodeProps<DeviceNodeType>) 
     }
     return {
       handleId: port.id,
-      handleType: (port.direction === "input" ? "target" : "source") as "target" | "source",
+      handleType: (port.direction === "input" && !startingInputs.split(",").includes(port.id) ? "target" : "source") as "target" | "source",
     };
   };
 

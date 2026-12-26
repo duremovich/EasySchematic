@@ -65,3 +65,11 @@ const handleUseByDevice = perArray((edges: readonly ConnectionEdge[]) => {
 export function deviceHandleUse(edges: readonly ConnectionEdge[], nodeId: string): DeviceHandleUse {
   return handleUseByDevice(edges).get(nodeId) ?? UNCONNECTED;
 }
+
+const sourceHandles = perArray((edges: readonly ConnectionEdge[]) =>
+  new Set(edges.map((e) => `${e.source}\n${e.sourceHandle ?? ""}`)));
+
+/** Whether a connection starts at this handle. */
+export function isSourceHandle(edges: readonly ConnectionEdge[], nodeId: string, handleId: string): boolean {
+  return sourceHandles(edges).has(`${nodeId}\n${handleId}`);
+}

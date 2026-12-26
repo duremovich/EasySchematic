@@ -868,6 +868,8 @@ describe("Revert to Preset keeps the device's ports and connections (#472)", () 
     revertPreset(id, preset);
     expect(device(id).ports.map((p) => p.id)).toEqual(before.ports.map((p) => p.id));
     expect(device(id).slots).toEqual(before.slots);
-    expect(connectedPorts(id)).toEqual([before.ports[0].id, card.id]);
+    // The QSFP is two-way, so its cable is put on the in side, where it can be drawn.
+    expect(card.direction).toBe("bidirectional");
+    expect(connectedPorts(id)).toEqual([before.ports[0].id, `${card.id}-in`]);
   });
 });
